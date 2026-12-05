@@ -43,7 +43,7 @@ class DownloadEpisodeWorker(
 
             if (directUrl != null) {
                 // Prehraj.to direct MP4 download — skip m3u8 resolution
-                downloadManager.downloadDirectMp4(episode, directUrl) { progress ->
+                downloadManager.downloadDirectMp4(episode, directUrl, source = "manual") { progress ->
                     DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
                     setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
                 }
@@ -63,7 +63,7 @@ class DownloadEpisodeWorker(
                 }
             } else {
                 // TA3/STVR HLS download
-                downloadManager.download(episode) { progress ->
+                downloadManager.download(episode, source = "manual") { progress ->
                     DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
                     setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
                 }

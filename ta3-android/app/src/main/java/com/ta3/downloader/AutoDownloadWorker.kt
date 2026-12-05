@@ -177,7 +177,7 @@ class AutoDownloadWorker(
                                     downloadManager.markPending(episode)
                                     DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
                                     
-                                    downloadManager.download(episode) { progress ->
+                                    downloadManager.download(episode, source = "auto") { progress ->
                                         DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
                                     }
                                     
@@ -248,7 +248,7 @@ class AutoDownloadWorker(
                                 downloadManager.markPending(episode)
                                 DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
 
-                                downloadManager.download(episode) { progress ->
+                                downloadManager.download(episode, source = "auto") { progress ->
                                     DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
                                 }
 
@@ -303,7 +303,7 @@ class AutoDownloadWorker(
                                 downloadManager.markPending(episode)
                                 DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
 
-                                downloadManager.download(episode) { progress ->
+                                downloadManager.download(episode, source = "auto") { progress ->
                                     DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
                                 }
 

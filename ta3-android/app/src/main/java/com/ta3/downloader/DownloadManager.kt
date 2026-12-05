@@ -30,16 +30,16 @@ class DownloadManager(private val context: Context) {
 
     companion object {
         /**
-         * True when auto-delete must leave [entry] alone: anything the user downloaded by hand, every YouTube download
-         * if the user chose to keep them, and any YouTube video whose channel is not one the app auto-downloads from
-         * (so it can only have been a manual one-off, including old entries recorded before `source` existed).
+         * True when auto-delete must leave [entry] alone. Auto-delete only ever removes downloads the app itself
+         * labelled "auto". Everything the user downloaded by hand ("manual"), and everything of unknown origin
+         * (no label: older entries, recovered files, retried pending downloads), is kept. With [keepYoutube] even
+         * auto-downloaded YouTube videos are kept.
          */
-        internal fun isProtectedFromAutoDelete(entry: DownloadedFile, configuredChannelNames: Set<String>, keepYoutube: Boolean): Boolean {
-            if (entry.source == "manual") return true
+        internal fun isProtectedFromAutoDelete(entry: DownloadedFile, keepYoutube: Boolean): Boolean {
+            if (entry.source != "auto") return true
             val isYouTube = entry.episodeUrl.contains("youtube.com") || entry.episodeUrl.contains("youtu.be") ||
                 entry.localPath.contains("/YouTube/")
-            if (!isYouTube) return false
-            return keepYoutube || entry.showName !in configuredChannelNames
+            return keepYoutube && isYouTube
         }
 
         private const val TAG = "DownloadManager"
@@ -211,12 +211,10 @@ class DownloadManager(private val context: Context) {
         val keepYoutube = AppSettings(context).keepYoutubeDownloads
         registryMutex.withLock {
             val registry = loadRegistryInternal().toMutableList()
-            val configuredChannels = CustomChannelManager.getAllYouTubeChannels().map { it.name }.toSet()
             val toRemove = registry.filter { entry ->
-                // Never auto-delete what the user fetched by hand (e.g. a song from any YouTube channel), nor YouTube
-                // videos that no configured channel could have auto-downloaded. Purged URLs are tombstoned, so the
-                // auto-downloader won't fetch them again.
-                if (DownloadManager.isProtectedFromAutoDelete(entry, configuredChannels, keepYoutube)) return@filter false
+                // Only entries the app auto-downloaded can expire. Purged URLs are tombstoned, so the auto-downloader
+                // won't fetch them again.
+                if (isProtectedFromAutoDelete(entry, keepYoutube)) return@filter false
                 val file = File(entry.localPath)
                 if (!file.exists()) return@filter true // Cleanup orphaned registry entries
                 val timeToCompare = if (entry.downloadedAt > 0) entry.downloadedAt else file.lastModified()
@@ -391,6 +389,7 @@ class DownloadManager(private val context: Context) {
      */
     suspend fun download(
         episode: Episode,
+        source: String? = null,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
@@ -535,7 +534,8 @@ class DownloadManager(private val context: Context) {
             date = episode.date,
             showName = episode.showName,
             localPath = outFile.absolutePath,
-            fileSizeBytes = outFile.length()
+            fileSizeBytes = outFile.length(),
+            source = source
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()
@@ -554,6 +554,7 @@ class DownloadManager(private val context: Context) {
     suspend fun downloadDirectMp4(
         episode: Episode,
         directUrl: String,
+        source: String? = null,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
@@ -611,7 +612,8 @@ class DownloadManager(private val context: Context) {
             date = episode.date,
             showName = episode.showName,
             localPath = outFile.absolutePath,
-            fileSizeBytes = outFile.length()
+            fileSizeBytes = outFile.length(),
+            source = source
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()
