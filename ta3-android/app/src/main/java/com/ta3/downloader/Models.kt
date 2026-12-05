@@ -264,19 +264,30 @@ val YOUTUBE_CHANNELS = listOf(
         channelUrl = "https://www.youtube.com/@PortalMarker",
         tab = "videos"
     ),
-    // "Na telo PLUS" is one series on Televízia Markíza's busy channel (dozens of uploads a day), so the plain
+    // "Na telo PLUS" (plus the Sunday "Na telo" duels) is one series on Televízia Markíza's busy channel (dozens of uploads a day), so the plain
     // "videos" tab would push it off the first page within days. The channel's own search lists the series
-    // going back months; the title filter then drops anything else the search returns (notably the separate
-    // Sunday "Na telo" duels, titled "A vs. B | Na telo"). Besides the full episodes (~36-46 min) the series
-    // has 1-minute teaser clips, hence the minimum duration.
+    // going back months; the title filter then drops anything else the search returns. The filter is plain
+    // "Na telo" so it also keeps the Sunday duels, titled "A vs. B | Na telo" (~20 min). Besides the full
+    // episodes the series has 1-minute teaser clips, hence the minimum duration.
     YouTubeChannel(
         name = "na-telo-plus",
-        displayName = "Na telo PLUS",
+        displayName = "Na telo (PLUS + duely)",
         channelId = "",
         channelUrl = "https://www.youtube.com/@TeleviziaMarkiza",
-        tab = "search?query=Na+telo+PLUS",
-        titleFilter = "Na telo PLUS",
+        tab = "search?query=Na+telo",
+        titleFilter = "Na telo",
         defaultMinDurationMinutes = 15
+    ),
+    // "tn live politika" is another Markíza series (~15 min, titled "... | tn live politika"); same search + title
+    // filter approach. The 5 min minimum skips short clips.
+    YouTubeChannel(
+        name = "tn-live-politika",
+        displayName = "tn live politika",
+        channelId = "",
+        channelUrl = "https://www.youtube.com/@TeleviziaMarkiza",
+        tab = "search?query=tn+live+politika",
+        titleFilter = "tn live politika",
+        defaultMinDurationMinutes = 5
     ),
     // "Sme v kaviarni" is a ~90-minute podcast on TV JOJ's channel (titled "24 podcast - Sme v kaviarni: ...").
     // Same approach as above: the channel search reaches back months, the title filter keeps only this series.

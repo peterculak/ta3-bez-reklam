@@ -32,9 +32,20 @@ class YouTubeScraperTest {
             ep("Ani Ronaldo toľkokrát neprestúpil do iného klubu ako Malatinec | NA TELO PLUS"),
             ep("FARMA 18 X-TRA | #E48 | Úprimné priznanie plné bolesti"),
         )
-        val kept = YouTubeScraper.filterByTitle(all, "Na telo PLUS")
-        assertEquals(2, kept.size) // the Sunday "Na telo" duels and unrelated shows are dropped
-        assertTrue(kept.all { it.title.contains("na telo plus", ignoreCase = true) })
+        val kept = YouTubeScraper.filterByTitle(all, "Na telo")
+        assertEquals(4, kept.size) // PLUS episodes and Sunday "Na telo" duels kept; unrelated shows dropped
+        assertTrue(kept.all { it.title.contains("na telo", ignoreCase = true) })
+    }
+
+    @Test
+    fun tnLivePolitikaFilterKeepsOnlyThatSeries() {
+        val all = listOf(
+            ep("Dubéci: Lívia z Republiky cez GTA šírila nenávisť | tn live politika"),
+            ep("Televízne noviny | 14. novembra"),
+        )
+        val c = YOUTUBE_CHANNELS.first { it.name == "tn-live-politika" }
+        assertEquals(1, YouTubeScraper.filterByTitle(all, c.titleFilter).size)
+        assertTrue(c.defaultMinDurationMinutes in AppSettings.MIN_DURATION_OPTIONS)
     }
 
     @Test
@@ -58,11 +69,11 @@ class YouTubeScraperTest {
     @Test
     fun naTeloPlusChannelSkipsShortClipsByDefault() {
         val c = YOUTUBE_CHANNELS.first { it.name == "na-telo-plus" }
-        assertEquals("Na telo PLUS", c.titleFilter)
+        assertEquals("Na telo", c.titleFilter)
         assertTrue("default must be one of the options offered in Settings", c.defaultMinDurationMinutes in AppSettings.MIN_DURATION_OPTIONS)
-        // teaser clips are about a minute, full episodes are 36+ min
+        // teaser clips are about a minute, duels ~20 min, full episodes are 36+ min
         assertTrue(c.defaultMinDurationMinutes * 60 > 2 * 60)
-        assertTrue(c.defaultMinDurationMinutes * 60 < 36 * 60)
+        assertTrue(c.defaultMinDurationMinutes * 60 < 20 * 60)
     }
 
     private fun parseA11yDurationToSeconds(text: String): Int {
