@@ -9,5 +9,6 @@ class TA3App : Application() {
         AppLogger.isEnabled = AppSettings(this).loggingEnabled
         AppLogger.i("TA3App", "Process started pid=${android.os.Process.myPid()}")
         NetworkLogger.start(this)
+        UpdateWorker.sync(this)
     }
 }

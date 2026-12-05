@@ -1,37 +1,26 @@
 package com.ta3.downloader
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.StreamInfo
-import org.schabi.newpipe.extractor.downloader.Downloader
-import org.schabi.newpipe.extractor.downloader.Request
-import org.schabi.newpipe.extractor.downloader.Response
 
-class MockDownloader : Downloader() {
-    override fun execute(request: Request): Response {
-        val url = java.net.URL(request.url())
-        val conn = url.openConnection() as java.net.HttpURLConnection
-        conn.requestMethod = request.httpMethod()
-        request.headers().forEach { (k, v) -> v.forEach { conn.addRequestProperty(k, it) } }
-        val code = conn.responseCode
-        val msg = conn.responseMessage
-        val headers = conn.headerFields.mapValues { it.value.toList() }
-        val body = if (code < 400) conn.inputStream.readBytes() else conn.errorStream?.readBytes() ?: ByteArray(0)
-        return Response(code, msg, headers, String(body), request.url())
-    }
-}
-
+/**
+ * Live integration test: extracts streams through the same OkHttp downloader the app uses.
+ * Hits real YouTube, which blocks many datacenter IPs (e.g. CI runners), so it only runs when LIVE_TESTS=1:
+ *   LIVE_TESTS=1 ./gradlew testDebugUnitTest --tests '*NewPipeTest*'
+ */
 class NewPipeTest {
     @Test
-    fun testExtraction() {
-        NewPipe.init(MockDownloader())
-        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://youtu.be/N4oRw8HmqGw")
-        val audio = info.audioStreams.maxByOrNull { it.averageBitrate }
-        println("URL: " + audio?.content)
-        val fields = audio?.javaClass?.declaredFields
-        fields?.forEach {
-            it.isAccessible = true
-            println("FIELD: " + it.name + " = " + it.get(audio))
-        }
+    fun extractsAudioStreamsUsingTheAppsDownloader() {
+        assumeTrue("set LIVE_TESTS=1 to run", System.getenv("LIVE_TESTS") == "1")
+        NewPipe.init(DownloaderImpl.getInstance())
+        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=pjZDRjg77JI")
+        assertFalse("no audio streams extracted", info.audioStreams.isEmpty())
+        val best = info.audioStreams.maxByOrNull { it.averageBitrate }
+        assertNotNull(best?.content)
     }
 }

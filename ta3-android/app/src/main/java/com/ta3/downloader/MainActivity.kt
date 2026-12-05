@@ -28,7 +28,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        UpdateManager.appVisible = true
+        UpdateWorker.runNow(this)
         viewModel.refreshIfStale()
+    }
+
+    override fun onStop() {
+        UpdateManager.appVisible = false
+        super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -11,6 +11,7 @@ object NotificationHelper {
     private const val CHANNEL_ID = "ta3_downloads"
     private const val CHANNEL_NAME = "TA3 Downloads"
     private const val NOTIF_ID_DOWNLOAD_DONE = 1001
+    private const val NOTIF_ID_UPDATE = 1003
 
     fun createChannel(context: Context) {
         val channel = NotificationChannel(
@@ -41,6 +42,21 @@ object NotificationHelper {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_DOWNLOAD_DONE, notif)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted — silently skip
+        }
+    }
+
+    fun notifyUpdateReady(context: Context, versionName: String, confirmIntent: android.app.PendingIntent) {
+        createChannel(context)
+        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("TA3: update $versionName is ready")
+            .setContentText("Tap to install")
+            .setContentIntent(confirmIntent)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_UPDATE, notif)
+        } catch (_: SecurityException) {
         }
     }
 

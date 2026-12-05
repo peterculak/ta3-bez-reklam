@@ -1,0 +1,75 @@
+name: Android release
+
+# Every push to main that touches the Android app builds a release APK and publishes it as a GitHub Release.
+# The in-app updater (UpdateManager) reads the latest release, so the phone picks it up automatically.
+#
+# One-time setup (repository secrets):
+#   ANDROID_KEYSTORE_B64  base64 of the keystore the installed app is signed with (currently ~/.android/debug.keystore).
+#                         It MUST be the same key as the app already on the phone, otherwise Android refuses the
+#                         update and the only way forward is uninstalling (which wipes app data).
+#   TMDB_API_KEY          optional, same value as tmdb.api.key in local.properties
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ta3-android/**"
+      - ".github/workflows/android-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ta3-android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # versionCode counts commits that touch ta3-android/
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "::error::secret ANDROID_KEYSTORE_B64 is not set"; exit 1; }
+          mkdir -p ~/.android
+          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+
+      - name: Local properties
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: echo "tmdb.api.key=$TMDB_API_KEY" > local.properties
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CODE=$(git rev-list --count HEAD -- .) # same formula as app/build.gradle.kts
+          TAG="v1.0.$CODE"
+          APK="ta3-downloader-$TAG.apk"
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "$APK"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --title "TA3 Downloader $TAG" --generate-notes --target "$GITHUB_SHA" --latest
+          fi

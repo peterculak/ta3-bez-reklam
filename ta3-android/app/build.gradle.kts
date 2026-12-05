@@ -6,6 +6,16 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Monotonic version: number of commits touching ta3-android/ on the checked-out branch (CI needs a full-depth checkout). Local builds and CI
+// builds of the same commit get the same number, and any later commit is higher, so `adb install -r` and the in-app
+// updater never see a "downgrade". Override with -PversionCode=N / -PversionName=X.
+fun gitCommitCount(): Int = try {
+    val p = ProcessBuilder("git", "rev-list", "--count", "HEAD", "--", ".").directory(rootDir).redirectErrorStream(true).start()
+    p.inputStream.bufferedReader().readText().trim().toInt().also { p.waitFor() }
+} catch (e: Exception) { 1 }
+val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: gitCommitCount()
+val appVersionName: String = (project.findProperty("versionName") as String?) ?: "1.0.$appVersionCode"
+
 android {
     namespace = "com.ta3.downloader"
     compileSdk = 36
@@ -14,8 +24,8 @@ android {
         applicationId = "com.ta3.downloader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -89,4 +99,9 @@ dependencies {
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+}
+
+// LIVE_TESTS toggles network tests (see NewPipeTest); make it an input so cached results never mask it.
+tasks.withType<Test>().configureEach {
+    inputs.property("liveTests", providers.environmentVariable("LIVE_TESTS").orElse(""))
 }

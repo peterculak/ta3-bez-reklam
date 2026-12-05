@@ -74,6 +74,7 @@ fun SettingsTab(
         val items = mutableListOf<SettingsRow>()
         items.add(SettingsRow.Static("system_settings"))
         items.add(SettingsRow.Static("storage_settings"))
+        items.add(SettingsRow.Static("app_update"))
 
         state.sectionOrder.forEach { sectionId ->
             when (sectionId) {
@@ -542,6 +543,7 @@ fun RenderStaticSection(
                 }
             }
         }
+        "app_update" -> UpdateCard()
         "storage_settings" -> {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column {

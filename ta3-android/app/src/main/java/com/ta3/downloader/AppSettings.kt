@@ -112,6 +112,13 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("keep_youtube_downloads", false)
         set(v) = prefs.edit { putBoolean("keep_youtube_downloads", v) }
 
+    // ─── App self-update ───────────────────────────────────────────────────────
+
+    /** Download and install new releases from GitHub automatically. Default: true. */
+    var autoUpdateEnabled: Boolean
+        get() = prefs.getBoolean("auto_update_enabled", true)
+        set(v) = prefs.edit { putBoolean("auto_update_enabled", v) }
+
     // ─── Prehraj.to credentials ────────────────────────────────────────────────
 
     var prehrajEmail: String
