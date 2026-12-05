@@ -372,11 +372,18 @@ class AutoDownloadWorker(
                         val job = async {
                             try {
                                 AppLogger.d(TAG, "Downloading YouTube: ${episode.title}")
-                                downloadManager.markPending(episode, source = "auto")
+                                downloadManager.markPending(episode, episode.directUrl, source = "auto")
                                 DownloadStateTracker.addDownload(episode.url, episode.title, channel.displayName)
 
-                                downloadManager.downloadYouTubeAudio(episode, source = "auto") { progress ->
-                                    DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
+                                if (episode.directUrl != null) {
+                                    // website channels (joj24): the episode is a plain MP4
+                                    downloadManager.downloadDirectMp4(episode, episode.directUrl, source = "auto") { progress ->
+                                        DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
+                                    }
+                                } else {
+                                    downloadManager.downloadYouTubeAudio(episode, source = "auto") { progress ->
+                                        DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
+                                    }
                                 }
 
                                 downloadManager.markComplete(episode.url)

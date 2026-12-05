@@ -104,6 +104,11 @@ class DownloadManager(private val context: Context) {
         return File(base, "Prehraj").also { it.mkdirs() }
     }
 
+    private fun joj24DownloadDir(): File {
+        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        return File(base, "JOJ24").also { it.mkdirs() }
+    }
+
     private fun youtubeDownloadDir(showName: String): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         return File(base, "YouTube/$showName").also { it.mkdirs() }
@@ -580,14 +585,15 @@ class DownloadManager(private val context: Context) {
             .take(80)
         val fileName = if (episode.date.isNotEmpty()) "${episode.date}-${safeTitle}.mp4"
                        else "${safeTitle}.mp4"
-        val outFile = File(prehrajDownloadDir(), fileName)
+        val isJoj24 = directUrl.contains("joj.sk")
+        val outFile = File(if (isJoj24) joj24DownloadDir() else prehrajDownloadDir(), fileName)
         if (outFile.exists()) outFile.delete()
 
         // Stream directly via OkHttp — same approach as the JS POC
         val request = Request.Builder()
-            .url(directUrl)
+            .url(if (isJoj24) Joj24Scraper.resolveDownloadUrl(directUrl) else directUrl)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
-            .header("Referer", "https://prehraj.to/")
+            .header("Referer", if (isJoj24) "https://joj24.noviny.sk/" else "https://prehraj.to/")
             .build()
 
         client.newCall(request).execute().use { response ->

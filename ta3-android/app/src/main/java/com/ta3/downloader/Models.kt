@@ -21,7 +21,9 @@ data class Episode(
     val url: String,       // episode page URL
     val showName: String,
     val durationSeconds: Int = 0,
-    val thumbnailUrl: String? = null
+    val thumbnailUrl: String? = null,
+    /** Set when the episode is a plain downloadable file (e.g. joj24 articles): skips stream resolution. Not persisted. */
+    val directUrl: String? = null
 )
 
 /**
@@ -291,6 +293,20 @@ val YOUTUBE_CHANNELS = listOf(
         titleFilter = "Na telo",
         defaultMinDurationMinutes = 15
     ),
+    // JOJ24 shows (joj24.noviny.sk). Listed from the website (see Joj24Scraper) and downloaded as direct MP4, 360p by
+    // default. Politika 24 = one ~50 min episode a week plus many short clips, so 10 min keeps just the full episode;
+    // the other shows are mostly 25-55 min. Note: "Tlačové besedy" overlaps with the YouTube JOJ channel's
+    // "Tlačová beseda" uploads (same press conferences).
+    YouTubeChannel(name = "joj24-politika-24", displayName = "JOJ24 Politika 24", channelId = "",
+        channelUrl = "https://joj24.noviny.sk/politika-24", tab = "videos", defaultMinDurationMinutes = 10),
+    YouTubeChannel(name = "joj24-analyzy-24", displayName = "JOJ24 Analýzy 24", channelId = "",
+        channelUrl = "https://joj24.noviny.sk/analyzy-24", tab = "videos", defaultMinDurationMinutes = 10),
+    YouTubeChannel(name = "joj24-tlacove-besedy", displayName = "JOJ24 Tlačové besedy", channelId = "",
+        channelUrl = "https://joj24.noviny.sk/tlacove-besedy", tab = "videos", defaultMinDurationMinutes = 10),
+    YouTubeChannel(name = "joj24-politicky-suhrn-24", displayName = "JOJ24 Politický súhrn 24", channelId = "",
+        channelUrl = "https://joj24.noviny.sk/politicky-suhrn-24", tab = "videos", defaultMinDurationMinutes = 10),
+    YouTubeChannel(name = "joj24-europa-od-a-po-z", displayName = "JOJ24 Európa od A po Z", channelId = "",
+        channelUrl = "https://joj24.noviny.sk/europa-od-a-po-z", tab = "videos", defaultMinDurationMinutes = 10),
     // TV JOJ's official channel: lots of short clips, so skip anything under 10 minutes.
     YouTubeChannel(
         name = "tvjojofficial",

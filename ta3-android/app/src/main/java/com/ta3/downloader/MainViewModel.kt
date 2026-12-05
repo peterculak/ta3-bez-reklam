@@ -1012,7 +1012,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startYtDownload(episode: Episode) {
         if (_state.value.activeDownloads.containsKey(episode.url)) return
-        DownloadEpisodeWorker.enqueue(getApplication(), episode)
+        DownloadEpisodeWorker.enqueue(getApplication(), episode, directUrl = episode.directUrl)
     }
 
     fun setYtSearchQuery(q: String) = _state.update { it.copy(ytSearchQuery = q) }

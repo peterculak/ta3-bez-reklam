@@ -71,6 +71,7 @@ object YouTubeScraper {
     }
 
     suspend fun fetchEpisodes(channel: YouTubeChannel): List<Episode> = withContext(Dispatchers.IO) {
+        if (Joj24Scraper.handles(channel)) return@withContext Joj24Scraper.fetchEpisodes(channel)
         val streamsUrl = if (channel.channelId.isNotEmpty()) {
             "https://www.youtube.com/channel/${channel.channelId}/${channel.tab}"
         } else {

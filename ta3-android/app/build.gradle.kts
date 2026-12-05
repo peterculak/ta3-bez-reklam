@@ -70,6 +70,11 @@ android {
         jvmTarget = "11"
     }
 
+    testOptions {
+        // android.util.Log (used by AppLogger) returns defaults in plain JVM unit tests instead of throwing
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

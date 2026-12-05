@@ -1228,6 +1228,7 @@ fun DownloadedFileCard(
         file.showName == "prehraj" -> "Prehraj.to"
         TA3_SHOWS.any { it.name == file.showName } -> "TA3 • ${TA3_SHOWS.find { it.name == file.showName }?.displayName}"
         STVR_SHOWS.any { it.name == file.showName } -> "STVR • ${STVR_SHOWS.find { it.name == file.showName }?.displayName}"
+        file.showName.startsWith("joj24") -> "JOJ24 • ${YOUTUBE_CHANNELS.find { it.name == file.showName }?.displayName ?: file.showName}"
         YOUTUBE_CHANNELS.any { it.name == file.showName } -> "YouTube • ${YOUTUBE_CHANNELS.find { it.name == file.showName }?.displayName}"
         else -> file.showName
     }
