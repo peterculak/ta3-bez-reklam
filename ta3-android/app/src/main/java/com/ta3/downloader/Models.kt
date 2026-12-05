@@ -278,6 +278,15 @@ val YOUTUBE_CHANNELS = listOf(
         titleFilter = "Na telo",
         defaultMinDurationMinutes = 15
     ),
+    // TV JOJ's official channel: lots of short clips, so skip anything under 10 minutes.
+    YouTubeChannel(
+        name = "tvjojofficial",
+        displayName = "JOJ",
+        channelId = "",
+        channelUrl = "https://youtube.com/@tvjojofficial",
+        tab = "videos",
+        defaultMinDurationMinutes = 10
+    ),
     // "tn live politika" is another Markíza series (~15 min, titled "... | tn live politika"); same search + title
     // filter approach. The 10 min minimum skips short clips (episodes are ~15 min).
     YouTubeChannel(
@@ -355,7 +364,9 @@ object CustomChannelManager {
     }
 
     fun getAllYouTubeChannels(): List<YouTubeChannel> {
-        return YOUTUBE_CHANNELS + getCustomChannels()
+        // A built-in channel wins over a user-added one with the same name (e.g. a channel that later became built-in).
+        val builtInNames = YOUTUBE_CHANNELS.map { it.name }.toSet()
+        return YOUTUBE_CHANNELS + getCustomChannels().filter { it.name !in builtInNames }
     }
 }
 

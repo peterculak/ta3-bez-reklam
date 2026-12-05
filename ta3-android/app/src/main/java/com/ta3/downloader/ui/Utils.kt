@@ -57,3 +57,38 @@ fun formatFileSize(bytes: Long): String = when {
     bytes >= 1_024         -> "%.1f KB".format(bytes / 1_024.0)
     else                   -> "$bytes B"
 }
+
+
+/** "45 s", "36 min", "1 h 05 min" — compact length for the Downloaded list. */
+fun formatDuration(totalSeconds: Int): String {
+    val h = totalSeconds / 3600
+    val m = (totalSeconds % 3600) / 60
+    return when {
+        h > 0 -> "%d h %02d min".format(h, m)
+        m > 0 -> "$m min"
+        else -> "$totalSeconds s"
+    }
+}
+
+/** Reads a downloaded file's length from the file itself; cached per path+size so scrolling stays cheap. */
+object MediaDuration {
+    private val cache = android.util.LruCache<String, Int>(512)
+
+    suspend fun of(path: String, sizeBytes: Long): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val key = "$path|$sizeBytes"
+        cache.get(key)?.let { return@withContext it.takeIf { d -> d > 0 } }
+        val seconds = try {
+            val r = android.media.MediaMetadataRetriever()
+            try {
+                r.setDataSource(path)
+                ((r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000).toInt()
+            } finally {
+                r.release()
+            }
+        } catch (e: Exception) {
+            0
+        }
+        cache.put(key, seconds)
+        seconds.takeIf { it > 0 }
+    }
+}

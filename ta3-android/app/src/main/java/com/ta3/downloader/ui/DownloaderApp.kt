@@ -1272,7 +1272,13 @@ fun DownloadedFileCard(
                 if (isYouTube && file.source == "manual") {
                     Text("✋ Ručne", color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                Text(formatFileSize(file.fileSizeBytes), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                val durationSec by produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
+                    value = MediaDuration.of(file.localPath, file.fileSizeBytes)
+                }
+                Text(
+                    listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp
+                )
             }
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))

@@ -29,7 +29,7 @@ class AppSettings(context: Context) {
 
     /** The user's choice, else the channel's built-in default (e.g. "Na telo" skips short clips), else 0. */
     fun getMinDurationMinutes(showName: String): Int =
-        prefs.getInt("min_duration_$showName", YOUTUBE_CHANNELS.find { it.name == showName }?.defaultMinDurationMinutes ?: 0)
+        prefs.getInt("min_duration_$showName", defaultMinDurationMinutes(showName))
 
     fun setMinDurationMinutes(showName: String, minutes: Int) =
         prefs.edit { putInt("min_duration_$showName", minutes) }
@@ -149,6 +149,19 @@ class AppSettings(context: Context) {
         const val DEFAULT_INTERVAL_HOURS = 1
         val INTERVAL_OPTIONS = listOf(1, 2, 3, 6, 12, 24)
         val AUTO_DELETE_DAYS_OPTIONS = listOf(3, 7, 14, 30)
+        /** Default minimum length for YouTube channels the user added themselves (they tend to carry lots of short clips). */
+        const val DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES = 10
+
+        /**
+         * Minimum episode length used until the user picks one: the built-in channel's own default, 0 for TA3 / STVR /
+         * .týždeň shows, and [DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES] for any other (custom YouTube) channel.
+         */
+        fun defaultMinDurationMinutes(showName: String): Int {
+            YOUTUBE_CHANNELS.find { it.name == showName }?.let { return it.defaultMinDurationMinutes }
+            val nonYouTube = TA3_SHOWS.any { it.name == showName } || STVR_SHOWS.any { it.name == showName } ||
+                TYZDEN_SHOWS.any { it.name == showName }
+            return if (nonYouTube) 0 else DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES
+        }
         val MIN_DURATION_OPTIONS = listOf(0, 5, 10, 15, 30)
     }
 }

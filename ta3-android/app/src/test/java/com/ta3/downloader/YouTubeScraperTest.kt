@@ -64,6 +64,23 @@ class YouTubeScraperTest {
     }
 
     @Test
+    fun customYouTubeChannelsDefaultToTenMinutesOthersKeepTheirOwn() {
+        assertEquals(10, AppSettings.defaultMinDurationMinutes("tvjojofficial")) // user-added channel
+        assertTrue(AppSettings.DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES in AppSettings.MIN_DURATION_OPTIONS)
+        assertEquals(15, AppSettings.defaultMinDurationMinutes("na-telo-plus")) // built-in keeps its own default
+        assertEquals(0, AppSettings.defaultMinDurationMinutes("brano-zavodsky")) // built-in without a minimum
+        assertEquals(0, AppSettings.defaultMinDurationMinutes(TA3_SHOWS.first().name)) // not a YouTube channel
+    }
+
+    @Test
+    fun tvJojOfficialIsBuiltInWithTenMinuteDefaultAndNoDuplicateNames() {
+        val c = YOUTUBE_CHANNELS.first { it.name == "tvjojofficial" }
+        assertEquals(10, c.defaultMinDurationMinutes)
+        assertEquals(10, AppSettings.defaultMinDurationMinutes("tvjojofficial"))
+        assertEquals(YOUTUBE_CHANNELS.size, YOUTUBE_CHANNELS.map { it.name }.toSet().size)
+    }
+
+    @Test
     fun smeVKaviarniFilterKeepsOnlyThePodcast() {
         val all = listOf(
             ep("24 Podcast - Sme v kaviarni: Pokakaný z Putina"),
