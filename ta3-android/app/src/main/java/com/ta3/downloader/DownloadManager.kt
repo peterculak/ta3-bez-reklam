@@ -29,6 +29,16 @@ class DownloadManager(private val context: Context) {
         .build()
 
     companion object {
+        const val MAX_MANUAL_ATTEMPTS = 5
+
+        /**
+         * Whether an interrupted download should be retried. Downloads the user asked for are retried (a few times)
+         * whatever the date, because the user wants that exact episode. Background downloads only ever fetch today's
+         * episodes, so a leftover from an earlier day is dropped.
+         */
+        fun shouldRetryPending(p: PendingDownload, today: String): Boolean =
+            if (p.source == "manual") p.attemptCount < MAX_MANUAL_ATTEMPTS else p.date == today
+
         /**
          * True when auto-delete must leave [entry] alone. Auto-delete only ever removes downloads the app itself
          * labelled "auto". Everything the user downloaded by hand ("manual"), and everything of unknown origin
@@ -337,7 +347,7 @@ class DownloadManager(private val context: Context) {
         pendingRegistryFile.writeText(gson.toJson(list))
     }
 
-    suspend fun markPending(episode: Episode, directUrl: String? = null) = withContext(Dispatchers.IO) {
+    suspend fun markPending(episode: Episode, directUrl: String? = null, source: String? = null, video: Boolean = false) = withContext(Dispatchers.IO) {
         registryMutex.withLock {
             val list = loadPendingDownloadsInternal().toMutableList()
             val existing = list.find { it.episodeUrl == episode.url }
@@ -345,7 +355,9 @@ class DownloadManager(private val context: Context) {
                 list.remove(existing)
                 list.add(existing.copy(
                     attemptCount = existing.attemptCount + 1,
-                    directUrl = directUrl ?: existing.directUrl
+                    directUrl = directUrl ?: existing.directUrl,
+                    source = source ?: existing.source,
+                    video = video || existing.video
                 ))
             } else {
                 list.add(PendingDownload(
@@ -355,7 +367,9 @@ class DownloadManager(private val context: Context) {
                     time = episode.time,
                     showName = episode.showName,
                     directUrl = directUrl,
-                    attemptCount = 1
+                    attemptCount = 1,
+                    source = source,
+                    video = video
                 ))
             }
             savePendingDownloadsInternal(list)

@@ -39,7 +39,7 @@ class DownloadEpisodeWorker(
             val episode = Episode(title = title, date = date, url = episodeUrl, showName = showName)
             val directUrl = inputData.getString(KEY_DIRECT_URL)
 
-            downloadManager.markPending(episode, directUrl)
+            downloadManager.markPending(episode, directUrl, source = "manual", video = inputData.getBoolean(KEY_IS_VIDEO, false))
 
             if (directUrl != null) {
                 // Prehraj.to direct MP4 download — skip m3u8 resolution
@@ -81,6 +81,9 @@ class DownloadEpisodeWorker(
             Result.success(workDataOf(KEY_PROGRESS to 1f, KEY_STATUS to "done", KEY_TITLE to title))
         } catch (e: kotlinx.coroutines.CancellationException) {
             AppLogger.w(TAG, "UI download STOPPED/cancelled: $title (id=$id)")
+            // Killed (not cancelled by the user): it stays pending, so retry soon instead of waiting for the next hourly run.
+            val cancelledByApp = android.os.Build.VERSION.SDK_INT >= 31 && stopReason == 1 // STOP_REASON_CANCELLED_BY_APP
+            if (!cancelledByApp) AutoDownloadWorker.scheduleWifiRetry(applicationContext)
             throw e
         } catch (e: NoVideoException) {
             AppLogger.i(TAG, "No video on page yet: $title (${e.pageUrl})")

@@ -49,7 +49,11 @@ data class PendingDownload(
     @field:SerializedName(value = "showName", alternate = ["e"]) val showName: String,
     @field:SerializedName(value = "directUrl", alternate = ["f"]) val directUrl: String? = null,
     @field:SerializedName(value = "enqueuedAt", alternate = ["g"]) val enqueuedAt: Long = System.currentTimeMillis(),
-    @field:SerializedName(value = "attemptCount", alternate = ["h"]) val attemptCount: Int = 0
+    @field:SerializedName(value = "attemptCount", alternate = ["h"]) val attemptCount: Int = 0,
+    /** Who started it: "manual" (user tapped), "auto" (background worker) or null (older entries). Decides the retry rule. */
+    @field:SerializedName("source") val source: String? = null,
+    /** True when the user asked for the video (not audio) variant of a YouTube download. */
+    @field:SerializedName("video") val video: Boolean = false
 )
 
 enum class DownloadStatus {

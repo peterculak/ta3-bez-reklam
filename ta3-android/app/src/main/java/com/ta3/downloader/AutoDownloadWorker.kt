@@ -82,6 +82,8 @@ class AutoDownloadWorker(
             return Result.success()
         }
 
+        StaleTempCleaner.run(applicationContext)
+
         val downloaded = mutableListOf<String>() // show display names of successful downloads
 
         kotlinx.coroutines.coroutineScope {
@@ -92,9 +94,8 @@ class AutoDownloadWorker(
             val pending = downloadManager.loadPendingDownloads()
             val pendingUrls = pending.map { it.episodeUrl }.toSet()
             for (p in pending) {
-                // Stop retrying if the episode is no longer from today
-                if (p.date != today) {
-                    AppLogger.w(TAG, "Dropping stale pending download (not today): ${p.title}")
+                if (!DownloadManager.shouldRetryPending(p, today)) {
+                    AppLogger.w(TAG, "Dropping pending download (${p.source ?: "unknown origin"}, ${p.date}, attempt ${p.attemptCount}): ${p.title}")
                     downloadManager.clearPending(p.episodeUrl)
                     continue
                 }
@@ -103,19 +104,25 @@ class AutoDownloadWorker(
                     val episode = Episode(title=p.title, date=p.date, time=p.time, url=p.episodeUrl, showName=p.showName)
                     try {
                         AppLogger.d(TAG, "Retrying pending download: ${episode.title} (Attempt ${p.attemptCount + 1})")
-                        downloadManager.markPending(episode, p.directUrl)
+                        downloadManager.markPending(episode, p.directUrl, source = p.source, video = p.video)
                         DownloadStateTracker.addDownload(episode.url, episode.title, episode.showName)
                         
                         if (p.directUrl != null) {
-                            downloadManager.downloadDirectMp4(episode, p.directUrl) { progress ->
+                            downloadManager.downloadDirectMp4(episode, p.directUrl, source = p.source) { progress ->
                                 DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
                             }
                         } else if (episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || CustomChannelManager.getAllYouTubeChannels().any { it.name == episode.showName }) {
-                            downloadManager.downloadYouTubeAudio(episode) { progress ->
-                                DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
+                            if (p.video) {
+                                downloadManager.downloadYouTubeVideo(episode, source = p.source) { progress ->
+                                    DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
+                                }
+                            } else {
+                                downloadManager.downloadYouTubeAudio(episode, source = p.source) { progress ->
+                                    DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
+                                }
                             }
                         } else {
-                            downloadManager.download(episode) { progress ->
+                            downloadManager.download(episode, source = p.source) { progress ->
                                 DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
                             }
                         }
@@ -174,7 +181,7 @@ class AutoDownloadWorker(
                             val job = async {
                                 try {
                                     AppLogger.d(TAG, "Downloading: ${episode.title}")
-                                    downloadManager.markPending(episode)
+                                    downloadManager.markPending(episode, source = "auto")
                                     DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
                                     
                                     downloadManager.download(episode, source = "auto") { progress ->
@@ -245,7 +252,7 @@ class AutoDownloadWorker(
                         val job = async {
                             try {
                                 AppLogger.d(TAG, "Downloading STVR: ${episode.title}")
-                                downloadManager.markPending(episode)
+                                downloadManager.markPending(episode, source = "auto")
                                 DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
 
                                 downloadManager.download(episode, source = "auto") { progress ->
@@ -300,7 +307,7 @@ class AutoDownloadWorker(
                         val job = async {
                             try {
                                 AppLogger.d(TAG, "Downloading .týždeň: ${episode.title}")
-                                downloadManager.markPending(episode)
+                                downloadManager.markPending(episode, source = "auto")
                                 DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
 
                                 downloadManager.download(episode, source = "auto") { progress ->
@@ -365,7 +372,7 @@ class AutoDownloadWorker(
                         val job = async {
                             try {
                                 AppLogger.d(TAG, "Downloading YouTube: ${episode.title}")
-                                downloadManager.markPending(episode)
+                                downloadManager.markPending(episode, source = "auto")
                                 DownloadStateTracker.addDownload(episode.url, episode.title, channel.displayName)
 
                                 downloadManager.downloadYouTubeAudio(episode, source = "auto") { progress ->

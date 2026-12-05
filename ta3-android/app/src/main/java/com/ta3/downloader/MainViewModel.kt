@@ -351,7 +351,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val episode = YouTubeScraper.resolveSharedVideoDetails(url)
                 
                 // Add it to our registry and trigger the worker exactly as AutoDownloader does
-                downloadManager.markPending(episode)
+                downloadManager.markPending(episode, source = "manual", video = isVideo)
                 DownloadEpisodeWorker.enqueue(getApplication(), episode, isVideo = isVideo)
             } catch (e: Exception) {
                 Log.e("MainViewModel", "Failed to resolve shared video: ${e.message}")

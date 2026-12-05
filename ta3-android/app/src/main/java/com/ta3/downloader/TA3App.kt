@@ -7,6 +7,7 @@ class TA3App : Application() {
         super.onCreate()
         AppLogger.init(this)
         DataBackup.run(this) // before anything reads the state files
+        Thread { StaleTempCleaner.run(this) }.start()
         AppLogger.isEnabled = AppSettings(this).loggingEnabled
         AppLogger.i("TA3App", "Process started pid=${android.os.Process.myPid()}")
         NetworkLogger.start(this)
