@@ -119,6 +119,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("auto_update_enabled", true)
         set(v) = prefs.edit { putBoolean("auto_update_enabled", v) }
 
+    /** Epoch millis of the last completed update check (0 = never). */
+    var lastUpdateCheckMs: Long
+        get() = prefs.getLong("last_update_check_ms", 0L)
+        set(v) = prefs.edit { putLong("last_update_check_ms", v) }
+
     // ─── Prehraj.to credentials ────────────────────────────────────────────────
 
     var prehrajEmail: String

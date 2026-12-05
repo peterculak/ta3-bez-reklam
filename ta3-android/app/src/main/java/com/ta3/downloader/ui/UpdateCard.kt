@@ -37,7 +37,7 @@ fun UpdateCard() {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Automatické aktualizácie", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Text("Sťahovať a inštalovať nové verzie z GitHubu. Dáta a stiahnuté epizódy zostanú zachované.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text("Kontrola raz za 24 hodín, sťahuje a inštaluje nové verzie z GitHubu. Dáta a stiahnuté epizódy zostanú zachované.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 }
                 Switch(checked = autoUpdate, onCheckedChange = {
                     autoUpdate = it
@@ -49,7 +49,10 @@ fun UpdateCard() {
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 val text = when (val s = status) {
-                    UpdateStatus.Idle -> "Posledná kontrola: zatiaľ nebola"
+                    UpdateStatus.Idle -> settings.lastUpdateCheckMs.let {
+                        if (it == 0L) "Posledná kontrola: zatiaľ nebola"
+                        else "Posledná kontrola: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))
+                    }
                     UpdateStatus.Checking -> "Kontrolujem…"
                     UpdateStatus.UpToDate -> "Máte najnovšiu verziu"
                     is UpdateStatus.Available -> "Dostupná verzia ${s.info.versionName}"
@@ -72,7 +75,7 @@ fun UpdateCard() {
                         scope.launch { UpdateManager.downloadAndInstall(context, s.info) }
                     }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Nainštalovať ${s.info.versionName}") }
                     else -> OutlinedButton(onClick = {
-                        scope.launch { UpdateManager.checkForUpdate() }
+                        scope.launch { UpdateManager.checkForUpdate(context) }
                     }, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Skontrolovať aktualizácie") }
                 }
             }

@@ -63,7 +63,7 @@ object UpdateManager {
     fun versionCodeFromTag(tag: String): Int? = tag.trim().substringAfterLast('.').filter { it.isDigit() }.toIntOrNull()
 
     /** Query GitHub for the latest release. Returns the release if it is newer than the installed app, else null. */
-    suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(context: Context): UpdateInfo? = withContext(Dispatchers.IO) {
         _status.value = UpdateStatus.Checking
         try {
             val req = Request.Builder().url(LATEST_URL)
@@ -75,6 +75,7 @@ object UpdateManager {
                 resp.body?.string() ?: error("empty response")
             }
             val info = parseRelease(body)
+            AppSettings(context).lastUpdateCheckMs = System.currentTimeMillis()
             if (info != null && info.versionCode > installedVersionCode()) {
                 AppLogger.i(TAG, "Update available: ${info.versionName} (installed ${installedVersionName()})")
                 _status.value = UpdateStatus.Available(info)
@@ -197,7 +198,7 @@ object UpdateManager {
 
     /** Check and, if a newer release exists, install it. Used by the background worker and on app start. */
     suspend fun checkAndInstall(context: Context) {
-        val info = checkForUpdate() ?: return
+        val info = checkForUpdate(context) ?: return
         downloadAndInstall(context, info)
     }
 }

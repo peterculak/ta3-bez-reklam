@@ -29,3 +29,14 @@ class UpdateManagerTest {
         assertNull(UpdateManager.parseRelease("""{"tag_name":"v1.0.5","assets":[]}"""))
     }
 }
+
+class UpdateScheduleTest {
+    @Test
+    fun checkIsDueOnlyAfter24Hours() {
+        val h = 3_600_000L
+        val now = 100 * h
+        org.junit.Assert.assertTrue(UpdateWorker.isCheckDue(0L, now))
+        org.junit.Assert.assertTrue(UpdateWorker.isCheckDue(now - 24 * h, now))
+        org.junit.Assert.assertFalse(UpdateWorker.isCheckDue(now - 23 * h, now))
+    }
+}
