@@ -17,6 +17,14 @@ class DownloaderImpl private constructor() : Downloader() {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
+        // YouTube binds each stream URL to the IP address that requested it. Looking up IPv4 only keeps that address
+        // the one an external player will also connect from; with IPv6 the player's connection failed on this phone.
+        .dns(object : okhttp3.Dns {
+            override fun lookup(hostname: String): List<java.net.InetAddress> {
+                val all = okhttp3.Dns.SYSTEM.lookup(hostname)
+                return all.filterIsInstance<java.net.Inet4Address>().ifEmpty { all }
+            }
+        })
         .build()
 
     override fun execute(request: Request): Response {

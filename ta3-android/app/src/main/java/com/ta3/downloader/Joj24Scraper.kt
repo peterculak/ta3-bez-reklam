@@ -69,6 +69,16 @@ object Joj24Scraper {
         return contentUrl
     }
 
+    /** For watching: the 720p file when it exists (sharp enough, a fraction of the 1080p size), else the original. */
+    fun resolvePlayUrl(contentUrl: String): String {
+        val candidate = renditionCandidates(contentUrl).firstOrNull { it.contains("-720p.") } ?: return contentUrl
+        if (candidate == contentUrl) return contentUrl
+        return try {
+            val req = Request.Builder().url(candidate).head().header("User-Agent", UA).build()
+            if (client.newCall(req).execute().use { it.isSuccessful }) candidate else contentUrl
+        } catch (e: Exception) { contentUrl }
+    }
+
     private fun get(url: String): String {
         val req = Request.Builder().url(url).header("User-Agent", UA).header("Accept-Language", "sk,en;q=0.8").build()
         return client.newCall(req).execute().use { resp ->

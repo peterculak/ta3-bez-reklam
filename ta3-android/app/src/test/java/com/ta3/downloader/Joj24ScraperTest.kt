@@ -33,6 +33,12 @@ class Joj24ScraperTest {
         assertEquals("$base/1293567-x", e.url)
     }
 
+    @Test fun playbackOfAJoj24EpisodeUsesItsFileNotYoutube() {
+        val e = Joj24Scraper.parseArticle("$base/1293567-x", article(), "joj24-politika-24")!!
+        val url = kotlinx.coroutines.runBlocking { PlayResolver.resolve(e) }
+        assertTrue(url.startsWith("https://nn.geo.joj.sk/") && url.endsWith(".mp4"))
+    }
+
     @Test fun articleWithoutVideoIsSkipped() {
         val noVideo = """<html><script type="application/ld+json">{"@type":"NewsArticle","headline":"x","datePublished":"2026-11-29T13:18:00+01:00"}</script></html>"""
         assertNull(Joj24Scraper.parseArticle("$base/1-x", noVideo, "s"))
