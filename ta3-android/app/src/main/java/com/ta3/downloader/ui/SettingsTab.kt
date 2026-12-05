@@ -106,7 +106,14 @@ fun SettingsTab(
                 "yt" -> {
                     items.add(SettingsRow.SectionHeader("yt", "YOUTUBE", state.expandedSections.contains("yt")))
                     if (state.expandedSections.contains("yt")) {
-                        state.allYtChannels.forEach { items.add(SettingsRow.YtChannelItem(it, state.expandedItems.contains("yt_${it.name}"))) }
+                        state.allYtChannels.filter { !Joj24Scraper.handles(it) }
+                            .forEach { items.add(SettingsRow.YtChannelItem(it, state.expandedItems.contains("yt_${it.name}"))) }
+                    }
+                    // JOJ24 has its own top tab, so it gets its own section too (not reorderable, always after YouTube)
+                    items.add(SettingsRow.SectionHeader("joj24", "JOJ24", state.expandedSections.contains("joj24")))
+                    if (state.expandedSections.contains("joj24")) {
+                        state.allYtChannels.filter { Joj24Scraper.handles(it) }
+                            .forEach { items.add(SettingsRow.YtChannelItem(it, state.expandedItems.contains("yt_${it.name}"))) }
                     }
                 }
             }

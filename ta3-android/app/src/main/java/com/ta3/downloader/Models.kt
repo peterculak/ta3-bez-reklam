@@ -381,10 +381,18 @@ object CustomChannelManager {
         }
     }
 
-    fun getAllYouTubeChannels(): List<YouTubeChannel> {
-        // A built-in channel wins over a user-added one with the same name (e.g. a channel that later became built-in).
-        val builtInNames = YOUTUBE_CHANNELS.map { it.name }.toSet()
-        return YOUTUBE_CHANNELS + getCustomChannels().filter { it.name !in builtInNames }
+    fun getAllYouTubeChannels(): List<YouTubeChannel> = mergeChannels(YOUTUBE_CHANNELS, getCustomChannels())
+
+    /**
+     * Channels the app used to ship (or users added by hand) that are now covered by the JOJ24 site. A copy of one of
+     * them saved in a user's custom_channels.json would otherwise come back to life once the built-in entry is gone.
+     */
+    val RETIRED_CHANNEL_NAMES = setOf("tvjojofficial", "sme-v-kaviarni")
+
+    /** A built-in channel wins over a user-added one with the same name; retired names are dropped. */
+    internal fun mergeChannels(builtIn: List<YouTubeChannel>, custom: List<YouTubeChannel>): List<YouTubeChannel> {
+        val builtInNames = builtIn.map { it.name }.toSet()
+        return builtIn + custom.filter { it.name !in builtInNames && it.name !in RETIRED_CHANNEL_NAMES }
     }
 }
 

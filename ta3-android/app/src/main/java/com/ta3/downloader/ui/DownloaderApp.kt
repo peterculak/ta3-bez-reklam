@@ -128,6 +128,12 @@ fun DownloaderApp(viewModel: MainViewModel) {
                                 selected = state.selectedTab == Tab.YOUTUBE,
                                 onClick = { viewModel.selectTab(Tab.YOUTUBE) }
                             )
+                            Tab.JOJ24 -> TabItem(
+                                icon = Icons.Outlined.Newspaper,
+                                label = "JOJ24",
+                                selected = state.selectedTab == Tab.JOJ24,
+                                onClick = { viewModel.selectTab(Tab.JOJ24) }
+                            )
                             Tab.JOJ -> TabItem(
                                 icon = Icons.Outlined.Tv,
                                 label = "JOJ archív",
@@ -179,6 +185,12 @@ fun DownloaderApp(viewModel: MainViewModel) {
             Tab.YOUTUBE -> YouTubeTab(
                 state = state,
                 viewModel = viewModel,
+                modifier = Modifier.padding(innerPadding)
+            )
+            Tab.JOJ24 -> YouTubeTab(
+                state = state,
+                viewModel = viewModel,
+                joj24 = true,
                 modifier = Modifier.padding(innerPadding)
             )
             Tab.JOJ -> JojTab(
@@ -781,25 +793,28 @@ fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mod
 }
 
 @Composable
-fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
+fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, joj24: Boolean = false) {
     val context = LocalContext.current
+    // This tab shows either the JOJ24 channels or all the other YouTube channels (see MainViewModel.ensureYtGroupSelection)
+    val channels = remember(state.allYtChannels, joj24) { state.allYtChannels.filter { Joj24Scraper.handles(it) == joj24 } }
+    LaunchedEffect(joj24, state.allYtChannels) { viewModel.ensureYtGroupSelection(joj24) }
     Column(modifier = modifier.fillMaxSize()) {
 
-        val lazyListState = LocalScroll.current.list("yt:channels")
+        val lazyListState = LocalScroll.current.list(if (joj24) "yt24:channels" else "yt:channels")
         val selectedChannelName = state.selectedYtChannel?.name
 
         LaunchedEffect(selectedChannelName) {
             if (selectedChannelName == null) return@LaunchedEffect
             // Wait reactively until the channel appears in allYtChannels
             // (refreshYouTubeChannels runs async after the state update)
-            snapshotFlow { state.allYtChannels.indexOfFirst { it.name == selectedChannelName } }
+            snapshotFlow { channels.indexOfFirst { it.name == selectedChannelName } }
                 .filter { it >= 0 }
                 .collect { index ->
                     lazyListState.animateScrollToItem(index)
                 }
         }
 
-        val selectedIndex = state.allYtChannels.indexOfFirst { it.name == selectedChannelName }
+        val selectedIndex = channels.indexOfFirst { it.name == selectedChannelName }
 
         LazyRow(
             state = lazyListState,
@@ -808,7 +823,7 @@ fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mo
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(state.allYtChannels) { channel ->
+            items(channels) { channel ->
                 val selected = channel.name == state.selectedYtChannel?.name
                 FilterChip(
                     selected = selected,

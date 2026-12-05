@@ -114,16 +114,16 @@ data class UiState(
     val customChannelNameInput: String = "",
     val pendingSharedChannel: Pair<String, String>? = null,  // url to displayName
     // Ordering
-    val mainTabs: List<Tab> = listOf(Tab.EPISODES, Tab.STVR, Tab.TYZDEN, Tab.YOUTUBE, Tab.JOJ, Tab.DOWNLOADS, Tab.PREHRAJ, Tab.SETTINGS),
+    val mainTabs: List<Tab> = listOf(Tab.EPISODES, Tab.STVR, Tab.TYZDEN, Tab.YOUTUBE, Tab.JOJ24, Tab.JOJ, Tab.DOWNLOADS, Tab.PREHRAJ, Tab.SETTINGS),
     val sectionOrder: List<String> = listOf("tabs", "ta3", "tyzden", "stvr", "yt"),
     val ta3Shows: List<Show> = TA3_SHOWS,
     val stvrShows: List<Show> = STVR_SHOWS,
     val tyzdenShows: List<Show> = TYZDEN_SHOWS,
-    val expandedSections: Set<String> = setOf("ta3", "stvr", "tyzden", "yt", "tabs"),
+    val expandedSections: Set<String> = setOf("ta3", "stvr", "tyzden", "yt", "joj24", "tabs"),
     val expandedItems: Set<String> = emptySet()
 )
 
-enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ }
+enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24 }
 
 enum class PrehrajLoginStatus { LOGGED_OUT, LOGGING_IN, LOGGED_IN, FAILED }
 
@@ -765,6 +765,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTab(tab: Tab) {
         _state.update { it.copy(selectedTab = tab) }
         if (tab == Tab.JOJ && _state.value.jojShows.isEmpty() && !_state.value.jojShowsLoading) loadJojShows()
+        if (tab == Tab.YOUTUBE) ensureYtGroupSelection(joj24 = false)
+        if (tab == Tab.JOJ24) ensureYtGroupSelection(joj24 = true)
+    }
+
+    /**
+     * The YouTube tab and the JOJ24 tab share one channel list and one episode list; each shows only its own group of
+     * channels. Make sure the selected channel belongs to the tab being shown (remembering the last pick per tab).
+     */
+    fun ensureYtGroupSelection(joj24: Boolean) {
+        val st = _state.value
+        val group = st.allYtChannels.filter { Joj24Scraper.handles(it) == joj24 }
+        if (group.isEmpty()) return
+        val current = st.selectedYtChannel
+        if (current != null && group.any { it.name == current.name }) return
+        selectYtChannel(group.firstOrNull { it.name == settings.selectedChip(if (joj24) "yt24" else "yt") } ?: group.first())
     }
 
     val filteredEpisodes: List<Episode>
@@ -986,7 +1001,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ─── YouTube Channels ──────────────────────────────────────────────────────
 
     fun selectYtChannel(channel: YouTubeChannel) {
-        settings.setSelectedChip("yt", channel.name)
+        settings.setSelectedChip(if (Joj24Scraper.handles(channel)) "yt24" else "yt", channel.name)
         _state.update { it.copy(selectedYtChannel = channel) }
         fetchYtEpisodes(channel)
     }
@@ -1206,8 +1221,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // JOJ has no per-show settings (no fixed list, no auto-download), so unlike the other
             // tabs it isn't part of `sectionOrder` / reorderable in Settings — always right after
             // the reorderable ones.
-            val fixedTabs = listOf(Tab.JOJ, Tab.DOWNLOADS, Tab.SETTINGS)
-            return dynamicTabs + fixedTabs.filter { !dynamicTabs.contains(it) }
+            // JOJ24 (joj24.noviny.sk shows) sits right after YouTube, whose list it shares.
+            val withJoj24 = dynamicTabs.flatMap { if (it == Tab.YOUTUBE) listOf(it, Tab.JOJ24) else listOf(it) }
+            val fixedTabs = listOf(Tab.JOJ24, Tab.JOJ, Tab.DOWNLOADS, Tab.SETTINGS)
+            return withJoj24 + fixedTabs.filter { !withJoj24.contains(it) }
         }
     }
 
