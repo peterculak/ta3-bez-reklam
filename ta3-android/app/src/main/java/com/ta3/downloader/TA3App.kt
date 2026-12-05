@@ -8,6 +8,7 @@ class TA3App : Application() {
         AppLogger.init(this)
         DataBackup.run(this) // before anything reads the state files
         Thread { StaleTempCleaner.run(this) }.start()
+        Thread { CustomChannelManager.purgeRetiredChannels().let { if (it > 0) AppLogger.i("TA3App", "Removed $it retired channel(s) from the saved channel list") } }.start()
         AppLogger.isEnabled = AppSettings(this).loggingEnabled
         AppLogger.i("TA3App", "Process started pid=${android.os.Process.myPid()}")
         NetworkLogger.start(this)
