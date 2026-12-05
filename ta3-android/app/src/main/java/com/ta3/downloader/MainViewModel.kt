@@ -996,7 +996,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(ytLoadingEpisodes = true, ytEpisodeLoadError = null) }
             try {
-                val episodes = YouTubeScraper.fetchEpisodes(channel)
+                val minSeconds = settings.getMinDurationMinutes(channel.name) * 60
+                val episodes = YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(channel), minSeconds)
                 _state.update { it.copy(ytEpisodes = episodes, ytLoadingEpisodes = false) }
             } catch (e: Exception) {
                 _state.update {
@@ -1024,6 +1025,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setYtMinDuration(channelName: String, minutes: Int) {
         settings.setMinDurationMinutes(channelName, minutes)
         _state.update { it.copy(showMinDurationMap = it.showMinDurationMap + (channelName to minutes)) }
+        if (_state.value.selectedYtChannel?.name == channelName) fetchYtEpisodes()
     }
 
     fun addCustomYouTubeChannel(channelUrl: String, displayName: String, minDurationMinutes: Int = 0) {

@@ -49,6 +49,21 @@ class YouTubeScraperTest {
     }
 
     @Test
+    fun minDurationDropsShortClipsButKeepsUnknownDurations() {
+        fun e(sec: Int) = ep("x$sec").copy(durationSeconds = sec)
+        val kept = YouTubeScraper.filterByMinDuration(listOf(e(60), e(0), e(600), e(870)), 10 * 60)
+        assertEquals(listOf(0, 600, 870), kept.map { it.durationSeconds })
+        assertEquals(4, YouTubeScraper.filterByMinDuration(listOf(e(60), e(0), e(600), e(870)), 0).size)
+    }
+
+    @Test
+    fun tnLivePolitikaDefaultMinDurationSkipsShortClips() {
+        val c = YOUTUBE_CHANNELS.first { it.name == "tn-live-politika" }
+        assertTrue(c.defaultMinDurationMinutes * 60 >= 10 * 60)
+        assertTrue(c.defaultMinDurationMinutes * 60 < 14 * 60) // real episode is ~14.5 min
+    }
+
+    @Test
     fun smeVKaviarniFilterKeepsOnlyThePodcast() {
         val all = listOf(
             ep("24 Podcast - Sme v kaviarni: Pokakaný z Putina"),

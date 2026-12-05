@@ -65,7 +65,8 @@ jobs:
       - name: Verify APK is signed with the secret's key
         run: |
           expected=$(keytool -list -v -keystore "$RUNNER_TEMP/release.keystore" -storepass android | grep "SHA256:" | head -1 | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
-          actual=$("$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/release/app-arm64-v8a-release.apk | grep "SHA-256" | head -1 | sed 's/.*: *//')
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          actual=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-arm64-v8a-release.apk | grep "SHA-256" | head -1 | sed 's/.*: *//')
           echo "keystore: $expected"; echo "apk:      $actual"
           test "$expected" = "$actual" || { echo "::error::APK signature differs from the keystore secret"; exit 1; }
 

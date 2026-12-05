@@ -279,7 +279,7 @@ val YOUTUBE_CHANNELS = listOf(
         defaultMinDurationMinutes = 15
     ),
     // "tn live politika" is another Markíza series (~15 min, titled "... | tn live politika"); same search + title
-    // filter approach. The 5 min minimum skips short clips.
+    // filter approach. The 10 min minimum skips short clips (episodes are ~15 min).
     YouTubeChannel(
         name = "tn-live-politika",
         displayName = "tn live politika",
@@ -287,7 +287,7 @@ val YOUTUBE_CHANNELS = listOf(
         channelUrl = "https://www.youtube.com/@TeleviziaMarkiza",
         tab = "search?query=tn+live+politika",
         titleFilter = "tn live politika",
-        defaultMinDurationMinutes = 5
+        defaultMinDurationMinutes = 10
     ),
     // "Sme v kaviarni" is a ~90-minute podcast on TV JOJ's channel (titled "24 podcast - Sme v kaviarni: ...").
     // Same approach as above: the channel search reaches back months, the title filter keeps only this series.

@@ -294,7 +294,8 @@ object YouTubeScraper {
             AppLogger.w(TAG, "ytInitialData not found on streams page — channel=${channel.name}")
         }
 
-        val matching = filterByTitle(episodes, channel.titleFilter)
+        // Channel search results come back in relevance order; show newest first (stable, so same-day items keep YouTube's order).
+        val matching = filterByTitle(episodes, channel.titleFilter).sortedByDescending { it.date }
         val todayCount = matching.count { it.date == todayString() }
         AppLogger.d(TAG, "fetchEpisodes done: channel=${channel.name} total=${episodes.size} afterTitleFilter=${matching.size} matchToday=$todayCount today=${todayString()}")
         if (todayCount == 0 && matching.isNotEmpty()) {
@@ -303,6 +304,10 @@ object YouTubeScraper {
         }
         matching
     }
+
+    /** Drop episodes shorter than [minSeconds]; episodes with unknown duration (0) are kept. */
+    fun filterByMinDuration(episodes: List<Episode>, minSeconds: Int): List<Episode> =
+        if (minSeconds <= 0) episodes else episodes.filter { it.durationSeconds == 0 || it.durationSeconds >= minSeconds }
 
     /** Keep only episodes whose title contains [filter] (case-insensitive); no filter keeps everything. */
     fun filterByTitle(episodes: List<Episode>, filter: String?): List<Episode> =
