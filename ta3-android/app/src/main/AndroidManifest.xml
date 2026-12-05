@@ -50,6 +50,15 @@
             android:name=".UpdateInstallReceiver"
             android:exported="false" />
 
+        <!-- Fires right after this app has been updated (self-update or adb) so we can tell the user -->
+        <receiver
+            android:name=".AppUpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

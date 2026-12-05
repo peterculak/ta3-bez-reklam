@@ -12,6 +12,7 @@ object NotificationHelper {
     private const val CHANNEL_NAME = "TA3 Downloads"
     private const val NOTIF_ID_DOWNLOAD_DONE = 1001
     private const val NOTIF_ID_UPDATE = 1003
+    private const val NOTIF_ID_UPDATED = 1004
 
     fun createChannel(context: Context) {
         val channel = NotificationChannel(
@@ -56,6 +57,24 @@ object NotificationHelper {
             .build()
         try {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_UPDATE, notif)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun notifyAppUpdated(context: Context, versionName: String) {
+        createChannel(context)
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+            android.app.PendingIntent.getActivity(context, 0, it, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        }
+        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("TA3 Downloader updated")
+            .setContentText("Now running version $versionName")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_UPDATED, notif)
         } catch (_: SecurityException) {
         }
     }
