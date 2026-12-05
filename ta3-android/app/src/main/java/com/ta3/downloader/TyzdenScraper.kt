@@ -65,11 +65,28 @@ object TyzdenScraper {
                     title = title,
                     date = dateStr,
                     url = if (episodeUrl.startsWith("/")) "https://www.tyzden.sk$episodeUrl" else episodeUrl,
-                    showName = show.name
+                    showName = show.name,
+                    thumbnailUrl = thumbnailFrom(element)
                 ))
             }
         }
         episodes
+    }
+
+    /**
+     * The picture of a teaser. The page lazy-loads it (`data-original`, relative to the site) and repeats it in a
+     * `<noscript>` fallback (`src`); either gives the same 600x400 crop.
+     */
+    internal fun thumbnailFrom(teaser: org.jsoup.nodes.Element): String? {
+        val raw = teaser.select("img.teaser__image").asSequence()
+            .map { it.attr("data-original").ifEmpty { it.attr("src") } }
+            .firstOrNull { it.isNotBlank() && !it.startsWith("data:") } ?: return null
+        return when {
+            raw.startsWith("http") -> raw
+            raw.startsWith("//") -> "https:$raw"
+            raw.startsWith("/") -> "https://www.tyzden.sk$raw"
+            else -> null
+        }
     }
 
     suspend fun resolveMp3Url(episodeUrl: String): String = withContext(Dispatchers.IO) {
