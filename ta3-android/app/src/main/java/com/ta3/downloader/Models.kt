@@ -293,8 +293,8 @@ val YOUTUBE_CHANNELS = listOf(
         titleFilter = "Na telo",
         defaultMinDurationMinutes = 15
     ),
-    // JOJ24 shows (joj24.noviny.sk). Listed from the website (see Joj24Scraper) and downloaded as direct MP4, 360p by
-    // default. Politika 24 = one ~50 min episode a week plus many short clips, so 10 min keeps just the full episode;
+    // JOJ24 shows (joj24.noviny.sk). Listed from the website (see Joj24Scraper) and downloaded audio-only (m4a, from the 360p file)
+    // into Download/JOJ24. Politika 24 = one ~50 min episode a week plus many short clips, so 10 min keeps just the full episode;
     // the other shows are mostly 25-55 min. Note: "Tlačové besedy" overlaps with the YouTube JOJ channel's
     // "Tlačová beseda" uploads (same press conferences).
     YouTubeChannel(name = "joj24-politika-24", displayName = "JOJ24 Politika 24", channelId = "",

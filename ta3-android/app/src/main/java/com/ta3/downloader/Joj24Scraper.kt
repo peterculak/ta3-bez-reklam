@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  *
  * The listing page only links to articles; every article carries schema.org JSON-LD with a VideoObject that has the
  * duration and a public direct .mp4 (`contentUrl`), so no player/stream resolution is needed. Episodes returned here
- * have [Episode.directUrl] set and are downloaded with DownloadManager.downloadDirectMp4.
+ * have [Episode.directUrl] set and are downloaded audio-only through DownloadManager.download (ffmpeg -vn from the 360p file).
  */
 object Joj24Scraper {
     private const val HOST = "joj24.noviny.sk"
@@ -39,7 +39,8 @@ object Joj24Scraper {
 
     /**
      * The site publishes each video in several sizes (same path, "-1080p.mp4" / "-720p.mp4" / "-360p.mp4"). A 45 min
-     * episode is ~1.7 GB at 1080p but ~310 MB at 360p, which is plenty for talking-head shows, so prefer small ones.
+     * episode is ~1.7 GB at 1080p but ~310 MB at 360p. Only the audio track is kept, and all sizes carry AAC audio
+     * (96 kbps at 360p, 193 kbps at 720p), so the smallest is read.
      */
     val PREFERRED_RENDITIONS = listOf("360p", "720p")
 

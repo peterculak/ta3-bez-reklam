@@ -409,16 +409,21 @@ class DownloadManager(private val context: Context) {
     suspend fun download(
         episode: Episode,
         source: String? = null,
+        directUrl: String? = null,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
 
+        val isJoj24 = directUrl != null && episode.url.contains("joj24.noviny.sk")
         val isStvr = STVR_SHOWS.any { it.name == episode.showName }
         val isTyzden = TYZDEN_SHOWS.any { it.name == episode.showName }
         val isJoj = episode.url.contains("joj.sk")
 
         // 1. Resolve the m3u8 URL
-        val m3u8Url = if (isStvr) {
+        val m3u8Url = if (isJoj24) {
+            // plain MP4 file; the smallest rendition is enough because only the audio track is kept (-vn below)
+            Joj24Scraper.resolveDownloadUrl(directUrl!!)
+        } else if (isStvr) {
             StvScraper.resolveM3u8(episode.url)
         } else if (isTyzden) {
             TyzdenScraper.resolveMp3Url(episode.url)
@@ -432,7 +437,9 @@ class DownloadManager(private val context: Context) {
         // 2. Look up the display name for the show (e.g. "Tlačové besedy")
         //    For JOJ, episode.showName already IS the display name (e.g. "Nevinní") — there's
         //    no fixed show list to look it up in, see JojScraper/JojShow.
-        val showDisplayName = (if (isStvr) {
+        val showDisplayName = (if (isJoj24) {
+            YOUTUBE_CHANNELS.find { it.name == episode.showName }?.displayName
+        } else if (isStvr) {
             STVR_SHOWS.find { it.name == episode.showName }?.displayName
         } else if (isTyzden) {
             TYZDEN_SHOWS.find { it.name == episode.showName }?.displayName
@@ -453,7 +460,9 @@ class DownloadManager(private val context: Context) {
         val ext = if (isMp3) "mp3" else "m4a"
         val fileName = "${safeTitle}.$ext"
         
-        val outFile = if (isStvr) {
+        val outFile = if (isJoj24) {
+            File(joj24DownloadDir(), fileName)
+        } else if (isStvr) {
             File(stvrDownloadDir(episode.showName), fileName)
         } else if (isTyzden) {
             File(tyzdenDownloadDir(episode.showName), fileName)
@@ -575,6 +584,19 @@ class DownloadManager(private val context: Context) {
         directUrl: String,
         source: String? = null,
         onProgress: (Float) -> Unit
+    ): DownloadedFile {
+        // joj24.noviny.sk episodes are audio-only downloads, like every other auto-downloaded show
+        if (directUrl.contains("joj.sk") && episode.url.contains("joj24.noviny.sk")) {
+            return download(episode, source, directUrl, onProgress)
+        }
+        return downloadDirectMp4Impl(episode, directUrl, source, onProgress)
+    }
+
+    private suspend fun downloadDirectMp4Impl(
+        episode: Episode,
+        directUrl: String,
+        source: String?,
+        onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
 
@@ -585,15 +607,14 @@ class DownloadManager(private val context: Context) {
             .take(80)
         val fileName = if (episode.date.isNotEmpty()) "${episode.date}-${safeTitle}.mp4"
                        else "${safeTitle}.mp4"
-        val isJoj24 = directUrl.contains("joj.sk")
-        val outFile = File(if (isJoj24) joj24DownloadDir() else prehrajDownloadDir(), fileName)
+        val outFile = File(prehrajDownloadDir(), fileName)
         if (outFile.exists()) outFile.delete()
 
         // Stream directly via OkHttp — same approach as the JS POC
         val request = Request.Builder()
-            .url(if (isJoj24) Joj24Scraper.resolveDownloadUrl(directUrl) else directUrl)
+            .url(directUrl)
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
-            .header("Referer", if (isJoj24) "https://joj24.noviny.sk/" else "https://prehraj.to/")
+            .header("Referer", "https://prehraj.to/")
             .build()
 
         client.newCall(request).execute().use { response ->
