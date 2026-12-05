@@ -32,6 +32,22 @@ object Scraper {
     }
 
     /**
+     * The picture of an episode block, as the 16:9 variant the cards use. TA3 serves every picture in several shapes
+     * (".../4x3-medium/x.jpg" is what the list links to; the same path with "16x9-medium" exists for all of them).
+     */
+    internal fun thumbnailFrom(articleHtml: String): String? {
+        val src = Regex("""<img[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(articleHtml)?.groupValues?.get(1)
+            ?: return null
+        val abs = when {
+            src.startsWith("http") -> src
+            src.startsWith("//") -> "https:$src"
+            src.startsWith("/") -> "https://www.ta3.com$src"
+            else -> return null
+        }
+        return abs.replace("/4x3-medium/", "/16x9-medium/")
+    }
+
+    /**
      * Fetch episode list for a show — mirrors the CLI's articleRegex approach exactly.
      * Parses raw HTML looking for:  <article ... data-date="YYYY-MM-DD" ...>
      * Then extracts /relacia/... href and heading text.
@@ -89,7 +105,7 @@ object Scraper {
                 }
             }
 
-            episodes.add(Episode(title = title, date = date, time = time, url = url, showName = show.name))
+            episodes.add(Episode(title = title, date = date, time = time, url = url, showName = show.name, thumbnailUrl = thumbnailFrom(content)))
         }
 
         episodes
