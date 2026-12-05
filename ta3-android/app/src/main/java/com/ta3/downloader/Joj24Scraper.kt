@@ -24,7 +24,9 @@ import java.util.concurrent.TimeUnit
  * have [Episode.directUrl] set and are downloaded audio-only through DownloadManager.download (ffmpeg -vn from the 360p file).
  */
 object Joj24Scraper {
-    private const val HOST = "joj24.noviny.sk"
+    private val HOSTS = listOf("joj24.noviny.sk", "plus.noviny.sk")
+    /** Show pages with more than ~20 items between two daily runs (press conferences: ~5 a day). */
+    private val PAGES_BY_CHANNEL = mapOf("joj24-tlacove-besedy" to 4)
     private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -35,7 +37,10 @@ object Joj24Scraper {
     /** Articles never change once published, so a parsed one is kept for the process lifetime. null = page without video. */
     private val articleCache = ConcurrentHashMap<String, java.util.Optional<Episode>>()
 
-    fun handles(channel: YouTubeChannel): Boolean = channel.channelUrl.contains(HOST)
+    fun handles(channel: YouTubeChannel): Boolean = isJoj24Url(channel.channelUrl)
+
+    /** True for show pages and articles of the JOJ24 news site and its podcast section. */
+    fun isJoj24Url(url: String): Boolean = HOSTS.any { url.contains("//$it/") || url.endsWith("//$it") }
 
     /**
      * The site publishes each video in several sizes (same path, "-1080p.mp4" / "-720p.mp4" / "-360p.mp4"). A 45 min
@@ -73,11 +78,11 @@ object Joj24Scraper {
     }
 
     /** Newest first. Reads the first [maxPages] listing pages (about 9 articles each). */
-    suspend fun fetchEpisodes(channel: YouTubeChannel, maxPages: Int = 2): List<Episode> = withContext(Dispatchers.IO) {
+    suspend fun fetchEpisodes(channel: YouTubeChannel, maxPages: Int = PAGES_BY_CHANNEL[channel.name] ?: 2): List<Episode> = withContext(Dispatchers.IO) {
         val base = channel.channelUrl.removeSuffix("/")
         val urls = LinkedHashSet<String>()
         for (page in 1..maxPages) {
-            val listingUrl = if (page == 1) base else "$base/strana-$page"
+            val listingUrl = listingPageUrl(base, page)
             try {
                 urls.addAll(parseListing(get(listingUrl), base))
             } catch (e: Exception) {
@@ -105,7 +110,15 @@ object Joj24Scraper {
             }.awaitAll().filterNotNull()
         }
         // Two articles can embed the very same video (e.g. a topic page and the full episode): keep the first one.
-        episodes.distinctBy { it.directUrl }.sortedByDescending { it.date }
+        // (A channel can also keep only one series out of a mixed page, e.g. "Sme v kaviarni" in the 24 podcast.)
+        YouTubeScraper.filterByTitle(episodes.distinctBy { it.directUrl }, channel.titleFilter).sortedByDescending { it.date }
+    }
+
+    /** Page 1 is the show page itself; later pages are /strana-N, or /archiv/strana-N on the podcast section. */
+    internal fun listingPageUrl(base: String, page: Int): String = when {
+        page == 1 -> base
+        base.contains("//plus.noviny.sk/") -> "$base/archiv/strana-$page"
+        else -> "$base/strana-$page"
     }
 
     /** Article links on a listing page, in page order, without duplicates. */

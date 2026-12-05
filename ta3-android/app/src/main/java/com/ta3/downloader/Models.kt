@@ -293,27 +293,27 @@ val YOUTUBE_CHANNELS = listOf(
         titleFilter = "Na telo",
         defaultMinDurationMinutes = 15
     ),
-    // JOJ24 shows (joj24.noviny.sk). Listed from the website (see Joj24Scraper) and downloaded audio-only (m4a, from the 360p file)
-    // into Download/JOJ24. Politika 24 = one ~50 min episode a week plus many short clips, so 10 min keeps just the full episode;
-    // the other shows are mostly 25-55 min. "Tlačové besedy" (joj24.noviny.sk/tlacove-besedy) is deliberately not
-    // included: the YouTube JOJ channel already downloads the same press conferences.
+    // JOJ24 shows (joj24.noviny.sk, podcast: plus.noviny.sk). Listed from the website (see Joj24Scraper) and downloaded
+    // audio-only (m4a, from the 360p file) into Download/JOJ24. These replace the general TV JOJ YouTube channel and the
+    // "Sme v kaviarni" YouTube search. Politika 24 = one ~50 min episode a week plus many short clips, so 10 min keeps
+    // just the full episode.
     YouTubeChannel(name = "joj24-politika-24", displayName = "JOJ24 Politika 24", channelId = "",
         channelUrl = "https://joj24.noviny.sk/politika-24", tab = "videos", defaultMinDurationMinutes = 10),
     YouTubeChannel(name = "joj24-analyzy-24", displayName = "JOJ24 Analýzy 24", channelId = "",
         channelUrl = "https://joj24.noviny.sk/analyzy-24", tab = "videos", defaultMinDurationMinutes = 10),
+    YouTubeChannel(name = "joj24-studio-24", displayName = "JOJ24 Štúdio 24", channelId = "",
+        channelUrl = "https://joj24.noviny.sk/studio-joj-24", tab = "videos", defaultMinDurationMinutes = 10),
+    YouTubeChannel(name = "joj24-geopolitika-24", displayName = "JOJ24 Geopolitika 24", channelId = "",
+        channelUrl = "https://joj24.noviny.sk/geopolitika-24", tab = "videos", defaultMinDurationMinutes = 10),
+    YouTubeChannel(name = "joj24-tlacove-besedy", displayName = "JOJ24 Tlačové besedy", channelId = "",
+        channelUrl = "https://joj24.noviny.sk/tlacove-besedy", tab = "videos", defaultMinDurationMinutes = 10),
+    // The 24 podcast section (plus.noviny.sk) mixes several podcasts; only "Sme v kaviarni" is wanted.
+    YouTubeChannel(name = "joj24-sme-v-kaviarni", displayName = "Sme v kaviarni", channelId = "",
+        channelUrl = "https://plus.noviny.sk/24podcast", tab = "videos", titleFilter = "Sme v kaviarni", defaultMinDurationMinutes = 10),
     YouTubeChannel(name = "joj24-politicky-suhrn-24", displayName = "JOJ24 Politický súhrn 24", channelId = "",
         channelUrl = "https://joj24.noviny.sk/politicky-suhrn-24", tab = "videos", defaultMinDurationMinutes = 10),
     YouTubeChannel(name = "joj24-europa-od-a-po-z", displayName = "JOJ24 Európa od A po Z", channelId = "",
         channelUrl = "https://joj24.noviny.sk/europa-od-a-po-z", tab = "videos", defaultMinDurationMinutes = 10),
-    // TV JOJ's official channel: lots of short clips, so skip anything under 10 minutes.
-    YouTubeChannel(
-        name = "tvjojofficial",
-        displayName = "JOJ",
-        channelId = "",
-        channelUrl = "https://youtube.com/@tvjojofficial",
-        tab = "videos",
-        defaultMinDurationMinutes = 10
-    ),
     // "tn live politika" is another Markíza series (~15 min, titled "... | tn live politika"); same search + title
     // filter approach. The 10 min minimum skips short clips (episodes are ~15 min).
     YouTubeChannel(
@@ -326,15 +326,6 @@ val YOUTUBE_CHANNELS = listOf(
         defaultMinDurationMinutes = 10
     ),
     // "Sme v kaviarni" is a ~90-minute podcast on TV JOJ's channel (titled "24 podcast - Sme v kaviarni: ...").
-    // Same approach as above: the channel search reaches back months, the title filter keeps only this series.
-    YouTubeChannel(
-        name = "sme-v-kaviarni",
-        displayName = "Sme v kaviarni",
-        channelId = "",
-        channelUrl = "https://www.youtube.com/@TVJOJofficial",
-        tab = "search?query=Sme+v+kaviarni",
-        titleFilter = "Sme v kaviarni"
-    )
 )
 
 object CustomChannelManager {

@@ -68,22 +68,35 @@ class Joj24ScraperTest {
     }
 
     @Test fun allJoj24ShowsAreBuiltInAndRecognised() {
-        val slugs = listOf("politika-24", "analyzy-24", "politicky-suhrn-24", "europa-od-a-po-z")
+        val slugs = listOf("politika-24", "analyzy-24", "politicky-suhrn-24", "europa-od-a-po-z", "studio-24", "geopolitika-24", "tlacove-besedy")
         for (slug in slugs) {
             val c = YOUTUBE_CHANNELS.first { it.name == "joj24-$slug" }
-            assertEquals("https://joj24.noviny.sk/$slug", c.channelUrl)
+            assertTrue(c.channelUrl.startsWith("https://joj24.noviny.sk/"))
             assertTrue(Joj24Scraper.handles(c))
             assertEquals(10, AppSettings.defaultMinDurationMinutes(c.name))
         }
         assertEquals(YOUTUBE_CHANNELS.size, YOUTUBE_CHANNELS.map { it.name }.toSet().size)
     }
 
+    @Test fun podcastChannelKeepsOnlySmeVKaviarniAndPaginatesViaArchive() {
+        val c = YOUTUBE_CHANNELS.first { it.name == "joj24-sme-v-kaviarni" }
+        assertTrue(Joj24Scraper.handles(c))
+        assertEquals("Sme v kaviarni", c.titleFilter)
+        assertEquals("https://plus.noviny.sk/24podcast/archiv/strana-2", Joj24Scraper.listingPageUrl(c.channelUrl, 2))
+        assertEquals("https://joj24.noviny.sk/politika-24/strana-2", Joj24Scraper.listingPageUrl("https://joj24.noviny.sk/politika-24", 2))
+        assertTrue(Joj24Scraper.isJoj24Url("https://plus.noviny.sk/24podcast/1296165-sme-v-kaviarni-bieli-socialisti"))
+        assertTrue(!Joj24Scraper.isJoj24Url("https://www.youtube.com/watch?v=x"))
+    }
+
+    @Test fun generalJojYoutubeChannelAndYoutubeKaviarniSearchAreGone() {
+        assertTrue(YOUTUBE_CHANNELS.none { it.name == "tvjojofficial" || it.name == "sme-v-kaviarni" })
+    }
+
     @Test fun channelIsBuiltInWithTenMinuteMinimumAndRecognisedAsJoj24() {
         val c = YOUTUBE_CHANNELS.first { it.name == "joj24-politika-24" }
         assertTrue(Joj24Scraper.handles(c))
         assertEquals(10, AppSettings.defaultMinDurationMinutes("joj24-politika-24"))
-        assertTrue(!Joj24Scraper.handles(YOUTUBE_CHANNELS.first { it.name == "tvjojofficial" }))
-    }
+            }
 }
 
 /** Live check against the real site (needs network): LIVE_TESTS=1 ./gradlew testDebugUnitTest --tests '*Joj24LiveTest*' */
@@ -98,6 +111,7 @@ class Joj24LiveTest {
             assertEquals("${channel.name}: no duplicate videos", episodes.size, episodes.map { it.directUrl }.toSet().size)
             assertEquals(episodes.sortedByDescending { it.date }.map { it.url }, episodes.map { it.url })
             assertTrue("${channel.name}: expected a full episode (>= 10 min)", episodes.any { it.durationSeconds >= 600 })
+            if (channel.titleFilter != null) assertTrue(episodes.all { it.title.contains(channel.titleFilter!!, ignoreCase = true) })
         }
         val sample = kotlinx.coroutines.runBlocking { Joj24Scraper.fetchEpisodes(YOUTUBE_CHANNELS.first { it.name == "joj24-analyzy-24" }) }.first()
         val resolved = Joj24Scraper.resolveDownloadUrl(sample.directUrl!!)

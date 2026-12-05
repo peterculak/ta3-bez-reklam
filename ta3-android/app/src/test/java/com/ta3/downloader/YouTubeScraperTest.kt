@@ -65,7 +65,7 @@ class YouTubeScraperTest {
 
     @Test
     fun customYouTubeChannelsDefaultToTenMinutesOthersKeepTheirOwn() {
-        assertEquals(10, AppSettings.defaultMinDurationMinutes("tvjojofficial")) // user-added channel
+        assertEquals(10, AppSettings.defaultMinDurationMinutes("some-user-added-channel")) // not built in
         assertTrue(AppSettings.DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES in AppSettings.MIN_DURATION_OPTIONS)
         assertEquals(15, AppSettings.defaultMinDurationMinutes("na-telo-plus")) // built-in keeps its own default
         assertEquals(0, AppSettings.defaultMinDurationMinutes("brano-zavodsky")) // built-in without a minimum
@@ -73,10 +73,7 @@ class YouTubeScraperTest {
     }
 
     @Test
-    fun tvJojOfficialIsBuiltInWithTenMinuteDefaultAndNoDuplicateNames() {
-        val c = YOUTUBE_CHANNELS.first { it.name == "tvjojofficial" }
-        assertEquals(10, c.defaultMinDurationMinutes)
-        assertEquals(10, AppSettings.defaultMinDurationMinutes("tvjojofficial"))
+    fun builtInChannelNamesAreUnique() {
         assertEquals(YOUTUBE_CHANNELS.size, YOUTUBE_CHANNELS.map { it.name }.toSet().size)
     }
 
@@ -87,7 +84,7 @@ class YouTubeScraperTest {
             ep("24 podcast: Sme v kaviarni - Level Tabák"),
             ep("Televízne noviny | 14. novembra"),
         )
-        val c = YOUTUBE_CHANNELS.first { it.name == "sme-v-kaviarni" }
+        val c = YOUTUBE_CHANNELS.first { it.name == "joj24-sme-v-kaviarni" }
         assertEquals(2, YouTubeScraper.filterByTitle(all, c.titleFilter).size)
     }
 

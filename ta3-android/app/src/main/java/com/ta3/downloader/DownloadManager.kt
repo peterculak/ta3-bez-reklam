@@ -414,7 +414,7 @@ class DownloadManager(private val context: Context) {
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
 
-        val isJoj24 = directUrl != null && episode.url.contains("joj24.noviny.sk")
+        val isJoj24 = directUrl != null && Joj24Scraper.isJoj24Url(episode.url)
         val isStvr = STVR_SHOWS.any { it.name == episode.showName }
         val isTyzden = TYZDEN_SHOWS.any { it.name == episode.showName }
         val isJoj = episode.url.contains("joj.sk")
@@ -586,7 +586,7 @@ class DownloadManager(private val context: Context) {
         onProgress: (Float) -> Unit
     ): DownloadedFile {
         // joj24.noviny.sk episodes are audio-only downloads, like every other auto-downloaded show
-        if (directUrl.contains("joj.sk") && episode.url.contains("joj24.noviny.sk")) {
+        if (directUrl.contains("joj.sk") && Joj24Scraper.isJoj24Url(episode.url)) {
             return download(episode, source, directUrl, onProgress)
         }
         return downloadDirectMp4Impl(episode, directUrl, source, onProgress)
