@@ -318,7 +318,7 @@ val YOUTUBE_CHANNELS = listOf(
     // filter approach. The 10 min minimum skips short clips (episodes are ~15 min).
     YouTubeChannel(
         name = "tn-live-politika",
-        displayName = "tn live politika",
+        displayName = "Tn live politika",
         channelId = "",
         channelUrl = "https://www.youtube.com/@TeleviziaMarkiza",
         tab = "search?query=tn+live+politika",
