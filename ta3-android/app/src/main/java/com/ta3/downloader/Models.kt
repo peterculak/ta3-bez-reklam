@@ -2,6 +2,7 @@ package com.ta3.downloader
 
 import android.os.Environment
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import java.io.File
 
@@ -23,27 +24,32 @@ data class Episode(
     val thumbnailUrl: String? = null
 )
 
+/**
+ * PERSISTED (downloads_registry.json). Every field carries an explicit @SerializedName so the file format does not depend
+ * on R8's renaming: new files use the real names, files written by older builds used R8's letters a, b, c, ... in
+ * declaration order, which are accepted as `alternate`. Never reuse or remove a name; add new fields with a new name.
+ */
 data class DownloadedFile(
-    val episodeUrl: String,
-    val title: String,
-    val date: String,
-    val showName: String,
-    val localPath: String,
-    val fileSizeBytes: Long,
-    val downloadedAt: Long = System.currentTimeMillis(),
+    @field:SerializedName(value = "episodeUrl", alternate = ["a"]) val episodeUrl: String,
+    @field:SerializedName(value = "title", alternate = ["b"]) val title: String,
+    @field:SerializedName(value = "date", alternate = ["c"]) val date: String,
+    @field:SerializedName(value = "showName", alternate = ["d"]) val showName: String,
+    @field:SerializedName(value = "localPath", alternate = ["e"]) val localPath: String,
+    @field:SerializedName(value = "fileSizeBytes", alternate = ["f"]) val fileSizeBytes: Long,
+    @field:SerializedName(value = "downloadedAt", alternate = ["g"]) val downloadedAt: Long = System.currentTimeMillis(),
     /** "manual" (tapped in the app), "auto" (background downloader) or null when unknown (older entries, recovered files). */
-    val source: String? = null
+    @field:SerializedName(value = "source", alternate = ["h"]) val source: String? = null
 )
 
 data class PendingDownload(
-    val episodeUrl: String,
-    val title: String,
-    val date: String,
-    val time: String = "",
-    val showName: String,
-    val directUrl: String? = null,
-    val enqueuedAt: Long = System.currentTimeMillis(),
-    val attemptCount: Int = 0
+    @field:SerializedName(value = "episodeUrl", alternate = ["a"]) val episodeUrl: String,
+    @field:SerializedName(value = "title", alternate = ["b"]) val title: String,
+    @field:SerializedName(value = "date", alternate = ["c"]) val date: String,
+    @field:SerializedName(value = "time", alternate = ["d"]) val time: String = "",
+    @field:SerializedName(value = "showName", alternate = ["e"]) val showName: String,
+    @field:SerializedName(value = "directUrl", alternate = ["f"]) val directUrl: String? = null,
+    @field:SerializedName(value = "enqueuedAt", alternate = ["g"]) val enqueuedAt: Long = System.currentTimeMillis(),
+    @field:SerializedName(value = "attemptCount", alternate = ["h"]) val attemptCount: Int = 0
 )
 
 enum class DownloadStatus {
@@ -71,10 +77,10 @@ data class ActiveDownload(
  */
 data class JojShow(
     /** The "<numericId>-<slug>" path segment from /relacie/<id>-<slug>, e.g. "101-nevinni". Doubles as Episode.showName. */
-    val id: String,
-    val title: String,
-    val url: String,
-    val posterUrl: String? = null
+    @field:SerializedName(value = "id", alternate = ["a"]) val id: String,
+    @field:SerializedName(value = "title", alternate = ["b"]) val title: String,
+    @field:SerializedName(value = "url", alternate = ["c"]) val url: String,
+    @field:SerializedName(value = "posterUrl", alternate = ["d"]) val posterUrl: String? = null
 )
 
 /** Hero image + short synopsis from a show's own joj.sk page, fetched lazily when it's opened. */
@@ -97,7 +103,10 @@ object JojShowCache {
     const val MAX_AGE_MS = 3 * 60 * 60 * 1000L
     private val gson = Gson()
 
-    data class Cached(val shows: List<JojShow>, val savedAt: Long)
+    data class Cached(
+        @field:SerializedName(value = "shows", alternate = ["a"]) val shows: List<JojShow>,
+        @field:SerializedName(value = "savedAt", alternate = ["b"]) val savedAt: Long
+    )
 
     private fun file(context: android.content.Context) = File(context.filesDir, FILE_NAME)
 
@@ -232,15 +241,15 @@ val TYZDEN_SHOWS = listOf(
 // ─── YouTube Channel Definitions ─────────────────────────────────────────────
 
 data class YouTubeChannel(
-    val name: String,           // internal key, e.g. "brano-zavodsky"
-    val displayName: String,    // shown in UI, e.g. "Braňo Závodský"
-    val channelId: String,      // YouTube channel ID starting with UC...
-    val channelUrl: String,     // full YouTube channel URL
-    val tab: String = "streams", // which page to scrape: "streams", "videos", or e.g. "search?query=Na+telo"
+    @field:SerializedName(value = "name", alternate = ["a"]) val name: String,           // internal key, e.g. "brano-zavodsky"
+    @field:SerializedName(value = "displayName", alternate = ["b"]) val displayName: String,    // shown in UI, e.g. "Braňo Závodský"
+    @field:SerializedName(value = "channelId", alternate = ["c"]) val channelId: String,      // YouTube channel ID starting with UC...
+    @field:SerializedName(value = "channelUrl", alternate = ["d"]) val channelUrl: String,     // full YouTube channel URL
+    @field:SerializedName(value = "tab", alternate = ["e"]) val tab: String = "streams", // which page to scrape: "streams", "videos", or e.g. "search?query=Na+telo"
     /** If set, only videos whose title contains this text (case-insensitive) are listed/downloaded. */
-    val titleFilter: String? = null,
+    @field:SerializedName(value = "titleFilter", alternate = ["f"]) val titleFilter: String? = null,
     /** Minimum episode length (minutes) used until the user changes it in Settings. */
-    val defaultMinDurationMinutes: Int = 0
+    @field:SerializedName(value = "defaultMinDurationMinutes", alternate = ["g"]) val defaultMinDurationMinutes: Int = 0
 )
 
 val YOUTUBE_CHANNELS = listOf(

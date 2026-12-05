@@ -6,6 +6,7 @@ class TA3App : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
+        DataBackup.run(this) // before anything reads the state files
         AppLogger.isEnabled = AppSettings(this).loggingEnabled
         AppLogger.i("TA3App", "Process started pid=${android.os.Process.myPid()}")
         NetworkLogger.start(this)
