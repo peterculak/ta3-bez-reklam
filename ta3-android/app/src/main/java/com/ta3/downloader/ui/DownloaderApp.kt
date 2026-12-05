@@ -947,7 +947,7 @@ fun EpisodeCard(
         Column {
             if (episode.thumbnailUrl != null) {
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(310f / 180f)
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .then(if (onPlay != null) Modifier.clickable(onClick = onPlay) else Modifier)

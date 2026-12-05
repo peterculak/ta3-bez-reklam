@@ -194,7 +194,8 @@ object YouTubeScraper {
                                             time = "",
                                             url = "https://www.youtube.com/watch?v=$videoId",
                                             showName = channel.name,
-                                            durationSeconds = durationSeconds
+                                            durationSeconds = durationSeconds,
+                                            thumbnailUrl = thumbnailFor(videoId)
                                         )
                                     )
                                 }
@@ -238,7 +239,8 @@ object YouTubeScraper {
                                         time = "",
                                         url = "https://www.youtube.com/watch?v=$videoId",
                                         showName = channel.name,
-                                        durationSeconds = durationSeconds
+                                        durationSeconds = durationSeconds,
+                                        thumbnailUrl = thumbnailFor(videoId)
                                     )
                                 )
                             }
@@ -281,7 +283,8 @@ object YouTubeScraper {
                                         time = "",
                                         url = "https://www.youtube.com/watch?v=$videoId",
                                         showName = channel.name,
-                                        durationSeconds = durationSeconds
+                                        durationSeconds = durationSeconds,
+                                        thumbnailUrl = thumbnailFor(videoId)
                                     )
                                 )
                             }
@@ -307,6 +310,12 @@ object YouTubeScraper {
     }
 
     /** Drop episodes shorter than [minSeconds]; episodes with unknown duration (0) are kept. */
+    /**
+     * YouTube serves a picture for every video at a predictable address, so listing it costs no extra request.
+     * hqdefault (480 px wide) rather than mqdefault (320 px): the black bars it adds top and bottom are cropped by the card.
+     */
+    fun thumbnailFor(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+
     fun filterByMinDuration(episodes: List<Episode>, minSeconds: Int): List<Episode> =
         if (minSeconds <= 0) episodes else episodes.filter { it.durationSeconds == 0 || it.durationSeconds >= minSeconds }
 

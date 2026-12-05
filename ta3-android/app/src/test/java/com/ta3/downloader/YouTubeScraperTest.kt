@@ -89,6 +89,11 @@ class YouTubeScraperTest {
     }
 
     @Test
+    fun youtubeEpisodesGetTheirThumbnailAddress() {
+        assertEquals("https://i.ytimg.com/vi/8aB3Jd4xSag/hqdefault.jpg", YouTubeScraper.thumbnailFor("8aB3Jd4xSag"))
+    }
+
+    @Test
     fun noTitleFilterKeepsEverything() {
         val all = listOf(ep("a"), ep("b"))
         assertEquals(all, YouTubeScraper.filterByTitle(all, null))
