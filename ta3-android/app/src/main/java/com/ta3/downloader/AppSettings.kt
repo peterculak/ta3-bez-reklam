@@ -82,7 +82,7 @@ class AppSettings(context: Context) {
                 if (!order.contains("prehraj")) order.add("prehraj")
                 return order
             }
-            return listOf("ta3", "tyzden", "stvr", "yt", "prehraj")
+            return listOf("ta3", "stvr", "tyzden", "yt", "prehraj")
         }
         set(v) = prefs.edit { putString("section_order", v.joinToString(",")) }
 

@@ -114,7 +114,7 @@ data class UiState(
     val customChannelNameInput: String = "",
     val pendingSharedChannel: Pair<String, String>? = null,  // url to displayName
     // Ordering
-    val mainTabs: List<Tab> = listOf(Tab.EPISODES, Tab.STVR, Tab.TYZDEN, Tab.YOUTUBE, Tab.JOJ24, Tab.JOJ, Tab.DOWNLOADS, Tab.PREHRAJ, Tab.SETTINGS),
+    val mainTabs: List<Tab> = listOf(Tab.EPISODES, Tab.JOJ24, Tab.JOJ, Tab.STVR, Tab.TYZDEN, Tab.YOUTUBE, Tab.PREHRAJ, Tab.DOWNLOADS, Tab.SETTINGS),
     val sectionOrder: List<String> = listOf("tabs", "ta3", "tyzden", "stvr", "yt"),
     val ta3Shows: List<Show> = TA3_SHOWS,
     val stvrShows: List<Show> = STVR_SHOWS,
@@ -1206,9 +1206,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .sortedBy { order.indexOf(it.name).takeIf { idx -> idx >= 0 } ?: Int.MAX_VALUE }
         }
 
-        private fun getSortedMainTabs(settings: AppSettings): List<Tab> {
-            val order = settings.sectionOrder
-            val dynamicTabs = order.mapNotNull {
+        private fun getSortedMainTabs(settings: AppSettings): List<Tab> = orderTabs(settings.sectionOrder)
+
+        /**
+         * Top tab order: the user's saved order of the reorderable sections, with JOJ24 and JOJ archív (which have no
+         * place in that list: no per-show settings of their own to order) pinned right after TA3, then Downloads and
+         * Settings last.
+         */
+        internal fun orderTabs(sectionOrder: List<String>): List<Tab> {
+            val tabs = sectionOrder.mapNotNull {
                 when (it) {
                     "ta3" -> Tab.EPISODES
                     "stvr" -> Tab.STVR
@@ -1217,14 +1223,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     "prehraj" -> Tab.PREHRAJ
                     else -> null
                 }
-            }
-            // JOJ has no per-show settings (no fixed list, no auto-download), so unlike the other
-            // tabs it isn't part of `sectionOrder` / reorderable in Settings — always right after
-            // the reorderable ones.
-            // JOJ24 (joj24.noviny.sk shows) sits right after YouTube, whose list it shares.
-            val withJoj24 = dynamicTabs.flatMap { if (it == Tab.YOUTUBE) listOf(it, Tab.JOJ24) else listOf(it) }
-            val fixedTabs = listOf(Tab.JOJ24, Tab.JOJ, Tab.DOWNLOADS, Tab.SETTINGS)
-            return withJoj24 + fixedTabs.filter { !withJoj24.contains(it) }
+            }.toMutableList()
+            tabs.addAll(tabs.indexOf(Tab.EPISODES) + 1, listOf(Tab.JOJ24, Tab.JOJ)) // no TA3 -> index 0
+            return tabs + listOf(Tab.DOWNLOADS, Tab.SETTINGS)
         }
     }
 
