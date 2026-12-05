@@ -38,6 +38,19 @@ class Joj24ScraperTest {
         assertNull(Joj24Scraper.parseArticle("$base/1-x", noVideo, "s"))
     }
 
+    @Test fun sameConferenceListedTwiceWithDateSuffixIsKeptOnce() {
+        fun ep(title: String, date: String, file: String) = Episode(title = title, date = date, time = "", url = "u/$title", showName = "s", directUrl = file)
+        val list = listOf(
+            ep("Tlačová beseda: Snem po vyhlásení koalície s PS", "2026-12-05", "a.mp4"),
+            ep("Tlačová beseda: Snem po vyhlásení koalície s PS (5.12.2026)", "2026-12-05", "b.mp4"),
+            ep("Tlačová beseda: Snem po vyhlásení koalície s PS", "2026-12-04", "c.mp4"), // same title, other day: different episode
+            ep("Iná beseda", "2026-12-05", "a.mp4"), // same file as the first: dropped
+        )
+        assertEquals(listOf("a.mp4", "c.mp4"), Joj24Scraper.dedupe(list).map { it.directUrl })
+        assertEquals("x", Joj24Scraper.titleKey("X (4.12.2026)"))
+        assertEquals("x (live)", Joj24Scraper.titleKey("X (live)"))
+    }
+
     @Test fun parsesIsoDurations() {
         assertEquals(23, Joj24Scraper.parseIsoDuration("PT0M23S"))
         assertEquals(51 * 60 + 52, Joj24Scraper.parseIsoDuration("PT51M52S"))

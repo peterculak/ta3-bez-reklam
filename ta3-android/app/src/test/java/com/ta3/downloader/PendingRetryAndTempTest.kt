@@ -12,15 +12,21 @@ class PendingRetryAndTempTest {
         PendingDownload(episodeUrl = "u", title = "t", date = date, showName = "s", attemptCount = attempts, source = source)
 
     @Test fun manualDownloadsAreRetriedOnAnyDayUpToTheAttemptLimit() {
-        assertTrue(DownloadManager.shouldRetryPending(pending("manual", "2026-07-24"), today = "2026-12-05"))
-        assertTrue(DownloadManager.shouldRetryPending(pending("manual", attempts = DownloadManager.MAX_MANUAL_ATTEMPTS - 1), "2026-12-05"))
-        assertFalse(DownloadManager.shouldRetryPending(pending("manual", attempts = DownloadManager.MAX_MANUAL_ATTEMPTS), "2026-12-05"))
+        assertTrue(DownloadManager.shouldRetryPending(pending("manual", "2026-07-24"), acceptedDates = setOf("2026-12-05")))
+        assertTrue(DownloadManager.shouldRetryPending(pending("manual", attempts = DownloadManager.MAX_MANUAL_ATTEMPTS - 1), setOf("2026-12-05")))
+        assertFalse(DownloadManager.shouldRetryPending(pending("manual", attempts = DownloadManager.MAX_MANUAL_ATTEMPTS), setOf("2026-12-05")))
     }
 
     @Test fun backgroundDownloadsOnlyRetryOnTheSameDay() {
-        assertTrue(DownloadManager.shouldRetryPending(pending("auto", "2026-12-05"), "2026-12-05"))
-        assertFalse(DownloadManager.shouldRetryPending(pending("auto", "2026-12-04"), "2026-12-05"))
-        assertFalse(DownloadManager.shouldRetryPending(pending(null, "2026-12-04"), "2026-12-05"))
+        assertTrue(DownloadManager.shouldRetryPending(pending("auto", "2026-12-05"), setOf("2026-12-05")))
+        assertFalse(DownloadManager.shouldRetryPending(pending("auto", "2026-12-04"), setOf("2026-12-05")))
+        assertFalse(DownloadManager.shouldRetryPending(pending(null, "2026-12-04"), setOf("2026-12-05")))
+    }
+
+    @Test fun backgroundDownloadsRetryAcrossTheWholeCatchUpWindow() {
+        val window = setOf("2026-12-04", "2026-12-05")
+        assertTrue(DownloadManager.shouldRetryPending(pending("auto", "2026-12-04"), window))
+        assertFalse(DownloadManager.shouldRetryPending(pending("auto", "2026-12-03"), window))
     }
 
     @Test fun oldPendingFilesWithoutTheNewFieldsStillLoad() {

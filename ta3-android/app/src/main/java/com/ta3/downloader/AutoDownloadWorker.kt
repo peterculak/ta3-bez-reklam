@@ -86,15 +86,22 @@ class AutoDownloadWorker(
 
         val downloaded = mutableListOf<String>() // show display names of successful downloads
 
+        val fetchFailed = java.util.concurrent.atomic.AtomicBoolean(false)
+        var runDates: Set<String> = emptySet()
+
         kotlinx.coroutines.coroutineScope {
             val jobs = mutableListOf<kotlinx.coroutines.Deferred<Unit>>()
 
             // --- Retry pending downloads ---
             val today = todayString()
+            // Episodes dated today, yesterday, or any day since the last complete run (phone off / no network).
+            val dates = catchUpDates(today, settings.lastAutoDownloadDay)
+            runDates = dates
+            AppLogger.d(TAG, "Looking for episodes dated ${dates.minOrNull()}..$today (last complete run: ${settings.lastAutoDownloadDay.ifEmpty { "never" }})")
             val pending = downloadManager.loadPendingDownloads()
             val pendingUrls = pending.map { it.episodeUrl }.toSet()
             for (p in pending) {
-                if (!DownloadManager.shouldRetryPending(p, today)) {
+                if (!DownloadManager.shouldRetryPending(p, dates)) {
                     AppLogger.w(TAG, "Dropping pending download (${p.source ?: "unknown origin"}, ${p.date}, attempt ${p.attemptCount}): ${p.title}")
                     downloadManager.clearPending(p.episodeUrl)
                     continue
@@ -162,10 +169,10 @@ class AutoDownloadWorker(
                     try {
                         AppLogger.d(TAG, "Fetching episodes for ${show.displayName}")
                         val episodes = Scraper.fetchEpisodes(show)
-                        AppLogger.d(TAG, "${show.displayName}: ${episodes.size} episodes fetched, ${episodes.count { it.date == today }} from today")
+                        AppLogger.d(TAG, "${show.displayName}: ${episodes.size} episodes fetched, ${episodes.count { it.date in dates }} in the date window")
 
-                        // Only download today's episodes
-                        val recent = episodes.filter { it.date == today }
+                        // Only download recent episodes (today + catch-up window)
+                        val recent = episodes.filter { it.date in dates }
 
                         for (episode in recent) {
                             // Skip if already downloaded, currently pending retry, or previously auto-deleted
@@ -216,6 +223,7 @@ class AutoDownloadWorker(
 
                     } catch (e: Exception) {
                         AppLogger.e(TAG, "Failed to fetch ${show.displayName}: ${e.message}")
+                    fetchFailed.set(true)
                     }
                 }
             }
@@ -228,7 +236,7 @@ class AutoDownloadWorker(
 
                     val minDurationSeconds = settings.getMinDurationMinutes(show.name) * 60
                     // Only download today's episodes that meet duration criteria
-                    val recent = episodes.filter { it.date == today }
+                    val recent = episodes.filter { it.date in dates }
                         .filter {
                             if (it.durationSeconds > 0 && it.durationSeconds < minDurationSeconds) {
                                 AppLogger.i(TAG, "Skipping short STVR video (duration ${it.durationSeconds}s < ${minDurationSeconds}s): ${it.title}")
@@ -282,6 +290,7 @@ class AutoDownloadWorker(
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch STVR ${show.displayName}: ${e.message}")
+                    fetchFailed.set(true)
                 }
             }
             
@@ -291,7 +300,7 @@ class AutoDownloadWorker(
                 try {
                     AppLogger.d(TAG, "Fetching episodes for .týždeň show: ${show.displayName}")
                     val episodes = TyzdenScraper.fetchEpisodes(show, maxPages = 1)
-                    val recent = episodes.filter { it.date == today }
+                    val recent = episodes.filter { it.date in dates }
 
                     for (episode in recent) {
                         // Skip if already downloaded or currently retrying
@@ -337,6 +346,7 @@ class AutoDownloadWorker(
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch .týždeň ${show.displayName}: ${e.message}")
+                    fetchFailed.set(true)
                 }
             }
 
@@ -349,7 +359,7 @@ class AutoDownloadWorker(
 
                     val minDurationSeconds = settings.getMinDurationMinutes(channel.name) * 60
                     // Only download today's episodes that meet duration criteria
-                    val recent = episodes.filter { it.date == today }
+                    val recent = episodes.filter { it.date in dates }
                         .filter {
                             if (it.durationSeconds > 0 && it.durationSeconds < minDurationSeconds) {
                                 AppLogger.i(TAG, "Skipping short YouTube video (duration ${it.durationSeconds}s < ${minDurationSeconds}s): ${it.title}")
@@ -411,6 +421,7 @@ class AutoDownloadWorker(
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch YouTube ${channel.displayName}: ${e.message}")
+                    fetchFailed.set(true)
                 }
             }
 
@@ -421,7 +432,12 @@ class AutoDownloadWorker(
         // If any of today's episodes are still pending (failed this run), schedule a
         // WiFi-triggered retry. WorkManager will fire it automatically when WiFi reconnects,
         // even if the app is not running.
-        val stillPending = downloadManager.loadPendingDownloads().any { it.date == todayString() }
+        val stillPending = downloadManager.loadPendingDownloads().any { it.date in runDates }
+
+        // Remember the day only when every source could be read: otherwise the next run looks back again.
+        if (!inputData.getBoolean("is_retry_only", false) && !fetchFailed.get()) {
+            settings.lastAutoDownloadDay = todayString()
+        }
         if (stillPending) {
             AppLogger.d(TAG, "Some downloads still pending — scheduling WiFi retry")
             scheduleWifiRetry(applicationContext)
@@ -528,6 +544,25 @@ class AutoDownloadWorker(
             wm.cancelUniqueWork(WORK_NAME_IMMEDIATE)
             wm.cancelUniqueWork(WORK_NAME_RETRY)
             AppLogger.d(TAG, "Cancelled all auto-download work")
+        }
+
+        /** How far back a run looks for episodes it missed, at most. */
+        const val MAX_CATCH_UP_DAYS = 7
+
+        /**
+         * Dates (yyyy-MM-dd) whose episodes a run may download: from [lastCompleteDay] (the last run that read every
+         * source without errors; that day is included because the run may have been before the episode came out) or
+         * yesterday, whichever is earlier, up to today and at most [MAX_CATCH_UP_DAYS] back. Without a known last run
+         * (first start) it is just yesterday and today, so an old archive is never pulled in.
+         */
+        fun catchUpDates(today: String, lastCompleteDay: String): Set<String> {
+            val t = java.time.LocalDate.parse(today)
+            var start = t.minusDays(1)
+            val last = runCatching { java.time.LocalDate.parse(lastCompleteDay) }.getOrNull()
+            if (last != null && last.isBefore(start)) start = last
+            val earliest = t.minusDays(MAX_CATCH_UP_DAYS.toLong())
+            if (start.isBefore(earliest)) start = earliest
+            return generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(t) }.map { it.toString() }.toSet()
         }
 
         private fun todayString(): String {

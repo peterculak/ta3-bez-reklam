@@ -33,11 +33,11 @@ class DownloadManager(private val context: Context) {
 
         /**
          * Whether an interrupted download should be retried. Downloads the user asked for are retried (a few times)
-         * whatever the date, because the user wants that exact episode. Background downloads only ever fetch today's
-         * episodes, so a leftover from an earlier day is dropped.
+         * whatever the date, because the user wants that exact episode. Background downloads only fetch episodes from
+         * the catch-up window (see AutoDownloadWorker.catchUpDates), so a leftover older than that is dropped.
          */
-        fun shouldRetryPending(p: PendingDownload, today: String): Boolean =
-            if (p.source == "manual") p.attemptCount < MAX_MANUAL_ATTEMPTS else p.date == today
+        fun shouldRetryPending(p: PendingDownload, acceptedDates: Set<String>): Boolean =
+            if (p.source == "manual") p.attemptCount < MAX_MANUAL_ATTEMPTS else p.date in acceptedDates
 
         /**
          * True when auto-delete must leave [entry] alone. Auto-delete only ever removes downloads the app itself
@@ -218,6 +218,9 @@ class DownloadManager(private val context: Context) {
             deletePhysicalFile(entry.localPath)
             registry.remove(entry)
             saveRegistryInternal(registry)
+            // The user removed it on purpose: the auto-downloader (which now also looks back over missed days)
+            // must not fetch it again. A manual download of the same episode still works.
+            saveDeletedUrlsInternal(loadDeletedUrlsInternal() + episodeUrl)
         }
     }
 

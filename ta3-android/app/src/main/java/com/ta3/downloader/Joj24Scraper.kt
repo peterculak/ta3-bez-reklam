@@ -111,8 +111,18 @@ object Joj24Scraper {
         }
         // Two articles can embed the very same video (e.g. a topic page and the full episode): keep the first one.
         // (A channel can also keep only one series out of a mixed page, e.g. "Sme v kaviarni" in the 24 podcast.)
-        YouTubeScraper.filterByTitle(episodes.distinctBy { it.directUrl }, channel.titleFilter).sortedByDescending { it.date }
+        YouTubeScraper.filterByTitle(dedupe(episodes), channel.titleFilter).sortedByDescending { it.date }
     }
+
+    /**
+     * The site sometimes lists one press conference twice: as "Tlačová beseda: X" and as "Tlačová beseda: X (4.12.2026)",
+     * with two different video files. Keep one per (title without the date suffix, day); also drop identical files.
+     */
+    internal fun dedupe(episodes: List<Episode>): List<Episode> =
+        episodes.distinctBy { it.directUrl }.distinctBy { "${it.date}|${titleKey(it.title)}" }
+
+    internal fun titleKey(title: String): String =
+        title.replace(Regex("""\s*\(\d{1,2}\.\s?\d{1,2}\.\s?\d{4}\)\s*$"""), "").trim().lowercase()
 
     /** Page 1 is the show page itself; later pages are /strana-N, or /archiv/strana-N on the podcast section. */
     internal fun listingPageUrl(base: String, page: Int): String = when {

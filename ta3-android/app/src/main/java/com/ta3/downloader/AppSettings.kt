@@ -124,6 +124,11 @@ class AppSettings(context: Context) {
         get() = prefs.getLong("last_update_check_ms", 0L)
         set(v) = prefs.edit { putLong("last_update_check_ms", v) }
 
+    /** yyyy-MM-dd of the last auto-download run that fetched every source without errors ("" = never). */
+    var lastAutoDownloadDay: String
+        get() = prefs.getString("last_auto_download_day", "") ?: ""
+        set(v) = prefs.edit { putString("last_auto_download_day", v) }
+
     // ─── Prehraj.to credentials ────────────────────────────────────────────────
 
     var prehrajEmail: String
