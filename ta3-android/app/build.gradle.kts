@@ -36,11 +36,24 @@ android {
         buildConfigField("String", "TMDB_API_KEY", "\"${localProps.getProperty("tmdb.api.key", "")}\"")
     }
 
+    // CI passes the keystore explicitly (CI_KEYSTORE); locally the release build keeps using the debug key, which is the
+    // key the app on the phone is signed with. Both MUST be the same key, or Android rejects updates.
+    signingConfigs {
+        System.getenv("CI_KEYSTORE")?.let { path ->
+            create("ci") {
+                storeFile = file(path)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("ci") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

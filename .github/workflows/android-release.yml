@@ -46,8 +46,9 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
           test -n "$KEYSTORE_B64" || { echo "::error::secret ANDROID_KEYSTORE_B64 is not set"; exit 1; }
-          mkdir -p ~/.android
-          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "CI_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$RUNNER_TEMP/release.keystore" -storepass android | grep -E "Alias|SHA256"
 
       - name: Local properties
         env:
@@ -60,6 +61,13 @@ jobs:
 
       - name: Build release APK
         run: ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" assembleRelease
+
+      - name: Verify APK is signed with the secret's key
+        run: |
+          expected=$(keytool -list -v -keystore "$RUNNER_TEMP/release.keystore" -storepass android | grep "SHA256:" | head -1 | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          actual=$("$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/release/app-arm64-v8a-release.apk | grep "SHA-256" | head -1 | sed 's/.*: *//')
+          echo "keystore: $expected"; echo "apk:      $actual"
+          test "$expected" = "$actual" || { echo "::error::APK signature differs from the keystore secret"; exit 1; }
 
       - name: Publish release
         env:
