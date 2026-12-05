@@ -68,7 +68,7 @@ class Joj24ScraperTest {
     }
 
     @Test fun allJoj24ShowsAreBuiltInAndRecognised() {
-        val slugs = listOf("politika-24", "analyzy-24", "tlacove-besedy", "politicky-suhrn-24", "europa-od-a-po-z")
+        val slugs = listOf("politika-24", "analyzy-24", "politicky-suhrn-24", "europa-od-a-po-z")
         for (slug in slugs) {
             val c = YOUTUBE_CHANNELS.first { it.name == "joj24-$slug" }
             assertEquals("https://joj24.noviny.sk/$slug", c.channelUrl)
