@@ -1268,18 +1268,22 @@ fun DownloadedFileCard(
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(channelInfo, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text(channelInfo, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (isYouTube && file.source == "manual") {
+                    Spacer(Modifier.width(8.dp))
                     Text("✋ Ručne", color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                val durationSec by produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
-                    value = MediaDuration.of(file.localPath, file.fileSizeBytes)
-                }
-                Text(
-                    listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp
-                )
             }
+            // length + size get their own line so they never compete with the channel/show name for space
+            val durationSec by produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
+                value = MediaDuration.of(file.localPath, file.fileSizeBytes)
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
+            )
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
             Spacer(Modifier.height(10.dp))

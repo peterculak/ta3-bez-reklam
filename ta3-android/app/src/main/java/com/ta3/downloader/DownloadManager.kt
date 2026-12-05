@@ -29,6 +29,19 @@ class DownloadManager(private val context: Context) {
         .build()
 
     companion object {
+        /**
+         * True when auto-delete must leave [entry] alone: anything the user downloaded by hand, every YouTube download
+         * if the user chose to keep them, and any YouTube video whose channel is not one the app auto-downloads from
+         * (so it can only have been a manual one-off, including old entries recorded before `source` existed).
+         */
+        internal fun isProtectedFromAutoDelete(entry: DownloadedFile, configuredChannelNames: Set<String>, keepYoutube: Boolean): Boolean {
+            if (entry.source == "manual") return true
+            val isYouTube = entry.episodeUrl.contains("youtube.com") || entry.episodeUrl.contains("youtu.be") ||
+                entry.localPath.contains("/YouTube/")
+            if (!isYouTube) return false
+            return keepYoutube || entry.showName !in configuredChannelNames
+        }
+
         private const val TAG = "DownloadManager"
         // YouTube DASH init segment / bogus Content-Length when range metadata is wrong
         private const val YOUTUBE_INIT_SEGMENT_BYTES = 65536L
@@ -198,13 +211,12 @@ class DownloadManager(private val context: Context) {
         val keepYoutube = AppSettings(context).keepYoutubeDownloads
         registryMutex.withLock {
             val registry = loadRegistryInternal().toMutableList()
+            val configuredChannels = CustomChannelManager.getAllYouTubeChannels().map { it.name }.toSet()
             val toRemove = registry.filter { entry ->
-                // YouTube: kept entirely if the user chose so; otherwise purged like everything else, except
-                // episodes known to have been downloaded by hand. Purged URLs are tombstoned, so the
+                // Never auto-delete what the user fetched by hand (e.g. a song from any YouTube channel), nor YouTube
+                // videos that no configured channel could have auto-downloaded. Purged URLs are tombstoned, so the
                 // auto-downloader won't fetch them again.
-                if (CustomChannelManager.getAllYouTubeChannels().any { it.name == entry.showName }) {
-                    if (keepYoutube || entry.source == "manual") return@filter false
-                }
+                if (DownloadManager.isProtectedFromAutoDelete(entry, configuredChannels, keepYoutube)) return@filter false
                 val file = File(entry.localPath)
                 if (!file.exists()) return@filter true // Cleanup orphaned registry entries
                 val timeToCompare = if (entry.downloadedAt > 0) entry.downloadedAt else file.lastModified()
@@ -724,6 +736,7 @@ class DownloadManager(private val context: Context) {
      */
     suspend fun downloadYouTubeVideo(
         episode: Episode,
+        source: String? = null,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
@@ -814,7 +827,8 @@ class DownloadManager(private val context: Context) {
             date = episode.date,
             showName = episode.showName,
             localPath = outFile.absolutePath,
-            fileSizeBytes = outFile.length()
+            fileSizeBytes = outFile.length(),
+            source = source
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()

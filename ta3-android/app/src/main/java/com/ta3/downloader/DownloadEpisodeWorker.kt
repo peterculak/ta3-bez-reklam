@@ -50,7 +50,7 @@ class DownloadEpisodeWorker(
             } else if (episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || CustomChannelManager.getAllYouTubeChannels().any { it.name == episode.showName }) {
                 val isVideo = inputData.getBoolean(KEY_IS_VIDEO, false)
                 if (isVideo) {
-                    downloadManager.downloadYouTubeVideo(episode) { progress ->
+                    downloadManager.downloadYouTubeVideo(episode, source = "manual") { progress ->
                         DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
                         setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
                     }
