@@ -51,6 +51,14 @@ fun playUrlInExternalPlayer(context: Context, url: String, title: String, refere
     }
 }
 
+/**
+ * The picture for a downloaded episode: the one stored with it, or (older YouTube downloads) the one YouTube serves
+ * for that video, which needs no stored address.
+ */
+fun downloadedThumbnail(file: DownloadedFile): String? =
+    file.thumbnailUrl ?: Regex("""(?:youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})""").find(file.episodeUrl)
+        ?.groupValues?.get(1)?.let { com.ta3.downloader.YouTubeScraper.thumbnailFor(it) }
+
 fun formatFileSize(bytes: Long): String = when {
     bytes >= 1_073_741_824 -> "%.1f GB".format(bytes / 1_073_741_824.0)
     bytes >= 1_048_576     -> "%.1f MB".format(bytes / 1_048_576.0)

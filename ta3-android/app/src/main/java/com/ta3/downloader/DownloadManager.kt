@@ -224,6 +224,31 @@ class DownloadManager(private val context: Context) {
         }
     }
 
+    /**
+     * Downloads made before pictures were stored get theirs from any freshly fetched episode list that shows the same
+     * episode. Returns how many entries were updated.
+     */
+    suspend fun backfillThumbnails(episodes: List<Episode>): Int = withContext(Dispatchers.IO) {
+        val thumbs = episodes.mapNotNull { e -> e.thumbnailUrl?.let { e.url to it } }.toMap()
+        if (thumbs.isEmpty()) return@withContext 0
+        registryMutex.withLock {
+            val registry = loadRegistryInternal()
+            var changed = 0
+            val updated = registry.map { f ->
+                val t = if (f.thumbnailUrl == null) thumbs[f.episodeUrl] else null
+                if (t != null) { changed++; f.copy(thumbnailUrl = t) } else f
+            }
+            if (changed > 0) saveRegistryInternal(updated)
+            changed
+        }
+    }
+
+    /** The episodes among [episodes] that are downloaded but have no stored picture yet. */
+    suspend fun episodesNeedingThumbnails(episodes: List<Episode>): List<Episode> = withContext(Dispatchers.IO) {
+        val missing = registryMutex.withLock { loadRegistryInternal() }.filter { it.thumbnailUrl == null }.map { it.episodeUrl }.toHashSet()
+        episodes.filter { it.url in missing }
+    }
+
     suspend fun cleanupOldDownloads(days: Int): Int = withContext(Dispatchers.IO) {
         val cutoffMs = System.currentTimeMillis() - (days * 24L * 60L * 60L * 1000L)
         val keepYoutube = AppSettings(context).keepYoutubeDownloads
@@ -365,7 +390,8 @@ class DownloadManager(private val context: Context) {
                     attemptCount = existing.attemptCount + 1,
                     directUrl = directUrl ?: existing.directUrl,
                     source = source ?: existing.source,
-                    video = video || existing.video
+                    video = video || existing.video,
+                    thumbnailUrl = episode.thumbnailUrl ?: existing.thumbnailUrl
                 ))
             } else {
                 list.add(PendingDownload(
@@ -377,7 +403,8 @@ class DownloadManager(private val context: Context) {
                     directUrl = directUrl,
                     attemptCount = 1,
                     source = source,
-                    video = video
+                    video = video,
+                    thumbnailUrl = episode.thumbnailUrl
                 ))
             }
             savePendingDownloadsInternal(list)
@@ -566,7 +593,8 @@ class DownloadManager(private val context: Context) {
             showName = episode.showName,
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
-            source = source
+            source = source,
+            thumbnailUrl = episode.thumbnailUrl
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()
@@ -657,7 +685,8 @@ class DownloadManager(private val context: Context) {
             showName = episode.showName,
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
-            source = source
+            source = source,
+            thumbnailUrl = episode.thumbnailUrl
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()
@@ -766,7 +795,8 @@ class DownloadManager(private val context: Context) {
             showName = episode.showName,
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
-            source = source
+            source = source,
+            thumbnailUrl = episode.thumbnailUrl
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()
@@ -874,7 +904,8 @@ class DownloadManager(private val context: Context) {
             showName = episode.showName,
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
-            source = source
+            source = source,
+            thumbnailUrl = episode.thumbnailUrl
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()

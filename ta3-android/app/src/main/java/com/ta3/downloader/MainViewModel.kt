@@ -236,6 +236,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val episodes = Scraper.fetchEpisodes(show)
                 _state.update { it.copy(episodes = episodes, loadingEpisodes = false) }
+                backfillThumbnails(episodes)
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
@@ -274,6 +275,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 logFileSize = 0L,
                 logFilePath = file?.absolutePath ?: ""
             )}
+        }
+    }
+
+    /** Downloads made before pictures were stored get theirs when a list that shows the same episode is fetched. */
+    private fun backfillThumbnails(episodes: List<Episode>) {
+        viewModelScope.launch {
+            try {
+                if (downloadManager.backfillThumbnails(episodes) > 0) {
+                    _state.update { it.copy(downloadedFiles = downloadManager.loadRegistry()) }
+                }
+            } catch (e: Exception) {
+                AppLogger.w("MainViewModel", "Picture backfill failed: ${e.message}")
+            }
         }
     }
 
@@ -809,6 +823,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     val withPictures = StvScraper.withPosters(episodes)
                     _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = withPictures) else it }
+                    backfillThumbnails(withPictures)
                 } catch (e: Exception) {
                     AppLogger.w("MainViewModel", "STVR pictures failed: ${e.message}")
                 }
@@ -973,6 +988,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val episodes = TyzdenScraper.fetchEpisodes(show)
                 _state.update { it.copy(tyzdenEpisodes = episodes, tyzdenLoadingEpisodes = false) }
+                backfillThumbnails(episodes)
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
@@ -1021,6 +1037,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val minSeconds = settings.getMinDurationMinutes(channel.name) * 60
                 val episodes = YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(channel), minSeconds)
                 _state.update { it.copy(ytEpisodes = episodes, ytLoadingEpisodes = false) }
+                backfillThumbnails(episodes)
             } catch (e: Exception) {
                 _state.update {
                     it.copy(

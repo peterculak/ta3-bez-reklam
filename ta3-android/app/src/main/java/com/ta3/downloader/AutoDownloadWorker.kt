@@ -108,7 +108,7 @@ class AutoDownloadWorker(
                 }
                 
                 val job = async {
-                    val episode = Episode(title=p.title, date=p.date, time=p.time, url=p.episodeUrl, showName=p.showName)
+                    val episode = Episode(title=p.title, date=p.date, time=p.time, url=p.episodeUrl, showName=p.showName, thumbnailUrl=p.thumbnailUrl)
                     try {
                         AppLogger.d(TAG, "Retrying pending download: ${episode.title} (Attempt ${p.attemptCount + 1})")
                         downloadManager.markPending(episode, p.directUrl, source = p.source, video = p.video)
@@ -169,6 +169,7 @@ class AutoDownloadWorker(
                     try {
                         AppLogger.d(TAG, "Fetching episodes for ${show.displayName}")
                         val episodes = Scraper.fetchEpisodes(show)
+                        backfillThumbnails(episodes)
                         AppLogger.d(TAG, "${show.displayName}: ${episodes.size} episodes fetched, ${episodes.count { it.date in dates }} in the date window")
 
                         // Only download recent episodes (today + catch-up window)
@@ -233,6 +234,11 @@ class AutoDownloadWorker(
                 try {
                     AppLogger.d(TAG, "Fetching episodes for STVR show: ${show.displayName}")
                     val episodes = StvScraper.fetchEpisodes(show, maxPages = 1)
+                    // STVR's list has no pictures: look them up only for what is about to be downloaded, and for
+                    // older downloads that still lack one
+                    try {
+                        backfillThumbnails(StvScraper.withPosters(downloadManager.episodesNeedingThumbnails(episodes), limit = 12))
+                    } catch (e: Exception) { AppLogger.w(TAG, "STVR picture backfill failed: ${e.message}") }
 
                     val minDurationSeconds = settings.getMinDurationMinutes(show.name) * 60
                     // Only download today's episodes that meet duration criteria
@@ -246,7 +252,14 @@ class AutoDownloadWorker(
                             }
                         }
 
-                    for (episode in recent) {
+                    val posters = try {
+                        StvScraper.withPosters(
+                            recent.filter { !downloadManager.isDownloaded(it) && !pendingUrls.contains(it.url) && !deletedUrls.contains(it.url) },
+                            limit = 12
+                        ).associate { it.url to it.thumbnailUrl }
+                    } catch (e: Exception) { emptyMap() }
+
+                    for (episode in recent.map { it.copy(thumbnailUrl = posters[it.url] ?: it.thumbnailUrl) }) {
                         // Skip if already downloaded or currently retrying
                         if (downloadManager.isDownloaded(episode) || pendingUrls.contains(episode.url)) {
                             AppLogger.d(TAG, "Already downloaded or pending retry: ${episode.title}")
@@ -300,6 +313,7 @@ class AutoDownloadWorker(
                 try {
                     AppLogger.d(TAG, "Fetching episodes for .týždeň show: ${show.displayName}")
                     val episodes = TyzdenScraper.fetchEpisodes(show, maxPages = 1)
+                    backfillThumbnails(episodes)
                     val recent = episodes.filter { it.date in dates }
 
                     for (episode in recent) {
@@ -356,6 +370,7 @@ class AutoDownloadWorker(
                 try {
                     AppLogger.d(TAG, "Fetching episodes for YouTube channel: ${channel.displayName}")
                     val episodes = YouTubeScraper.fetchEpisodes(channel)
+                    backfillThumbnails(episodes)
 
                     val minDurationSeconds = settings.getMinDurationMinutes(channel.name) * 60
                     // Only download today's episodes that meet duration criteria
@@ -449,6 +464,11 @@ class AutoDownloadWorker(
 
         AppLogger.i(TAG, "AutoDownloadWorker done — downloaded ${downloaded.size} episodes")
         return Result.success()
+    }
+
+    /** Gives older downloads the picture of their episode when a fresh list shows it. Never fails the run. */
+    private suspend fun backfillThumbnails(episodes: List<Episode>) {
+        try { downloadManager.backfillThumbnails(episodes) } catch (e: Exception) { AppLogger.w(TAG, "Picture backfill failed: ${e.message}") }
     }
 
     companion object {

@@ -22,6 +22,7 @@ class DownloadEpisodeWorker(
         val title = inputData.getString(KEY_TITLE) ?: "Unknown"
         val date = inputData.getString(KEY_DATE) ?: ""
         val showName = inputData.getString(KEY_SHOW_NAME) ?: ""
+        val thumbnailUrl = inputData.getString(KEY_THUMB)
 
         AppLogger.i(TAG, "UI download START: $title (id=$id, attempt=$runAttemptCount, network=${NetworkLogger.describe(applicationContext)})")
         
@@ -36,7 +37,7 @@ class DownloadEpisodeWorker(
         setProgress(workDataOf(KEY_PROGRESS to 0f, KEY_STATUS to "resolving"))
 
         return try {
-            val episode = Episode(title = title, date = date, url = episodeUrl, showName = showName)
+            val episode = Episode(title = title, date = date, url = episodeUrl, showName = showName, thumbnailUrl = thumbnailUrl)
             val directUrl = inputData.getString(KEY_DIRECT_URL)
 
             downloadManager.markPending(episode, directUrl, source = "manual", video = inputData.getBoolean(KEY_IS_VIDEO, false))
@@ -115,6 +116,7 @@ class DownloadEpisodeWorker(
         const val KEY_TITLE = "title"
         const val KEY_DATE = "date"
         const val KEY_SHOW_NAME = "show_name"
+        const val KEY_THUMB = "thumbnail_url"
         const val KEY_DIRECT_URL = "direct_url"  // optional — skip m3u8, use direct MP4
         const val KEY_IS_VIDEO = "is_video"
         const val KEY_PROGRESS = "progress"
@@ -131,6 +133,7 @@ class DownloadEpisodeWorker(
                 .putString(KEY_TITLE, episode.title)
                 .putString(KEY_DATE, episode.date)
                 .putString(KEY_SHOW_NAME, episode.showName)
+                .putString(KEY_THUMB, episode.thumbnailUrl)
                 .putBoolean(KEY_IS_VIDEO, isVideo)
             if (directUrl != null) dataBuilder.putString(KEY_DIRECT_URL, directUrl)
 

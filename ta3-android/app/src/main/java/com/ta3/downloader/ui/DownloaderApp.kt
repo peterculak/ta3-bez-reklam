@@ -1269,6 +1269,27 @@ fun DownloadedFileCard(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
+        Column {
+        val thumbnail = remember(file.thumbnailUrl, file.episodeUrl) { downloadedThumbnail(file) }
+        if (thumbnail != null) {
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { onOpen(file) }
+            ) {
+                coil.compose.AsyncImage(
+                    model = thumbnail, contentDescription = file.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Icon(
+                    Icons.Default.PlayCircle, contentDescription = "Otvoriť",
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.align(Alignment.Center).size(44.dp)
+                )
+            }
+        }
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -1323,6 +1344,7 @@ fun DownloadedFileCard(
                     Icon(Icons.Outlined.Delete, null, modifier = Modifier.size(18.dp))
                 }
             }
+        }
         }
     }
 }

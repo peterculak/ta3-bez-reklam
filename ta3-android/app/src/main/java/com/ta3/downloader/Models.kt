@@ -40,7 +40,9 @@ data class DownloadedFile(
     @field:SerializedName(value = "fileSizeBytes", alternate = ["f"]) val fileSizeBytes: Long,
     @field:SerializedName(value = "downloadedAt", alternate = ["g"]) val downloadedAt: Long = System.currentTimeMillis(),
     /** "manual" (tapped in the app), "auto" (background downloader) or null when unknown (older entries, recovered files). */
-    @field:SerializedName(value = "source", alternate = ["h"]) val source: String? = null
+    @field:SerializedName(value = "source", alternate = ["h"]) val source: String? = null,
+    /** Picture of the episode (address), for the Downloaded list. null for entries saved before this existed. */
+    @field:SerializedName("thumbnailUrl") val thumbnailUrl: String? = null
 )
 
 data class PendingDownload(
@@ -55,7 +57,9 @@ data class PendingDownload(
     /** Who started it: "manual" (user tapped), "auto" (background worker) or null (older entries). Decides the retry rule. */
     @field:SerializedName("source") val source: String? = null,
     /** True when the user asked for the video (not audio) variant of a YouTube download. */
-    @field:SerializedName("video") val video: Boolean = false
+    @field:SerializedName("video") val video: Boolean = false,
+    /** Picture of the episode, carried over to the finished download. */
+    @field:SerializedName("thumbnailUrl") val thumbnailUrl: String? = null
 )
 
 enum class DownloadStatus {
