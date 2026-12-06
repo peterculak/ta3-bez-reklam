@@ -59,6 +59,17 @@ fun downloadedThumbnail(file: DownloadedFile): String? =
     file.thumbnailUrl ?: Regex("""(?:youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})""").find(file.episodeUrl)
         ?.groupValues?.get(1)?.let { com.ta3.downloader.YouTubeScraper.thumbnailFor(it) }
 
+/**
+ * Downloaded list order: newest broadcast first. Ties (several episodes on one day) and entries without a
+ * broadcast date (e.g. Prehraj.to) go by when they were downloaded.
+ */
+fun sortByBroadcast(files: List<DownloadedFile>): List<DownloadedFile> {
+    fun day(f: DownloadedFile): String =
+        f.date.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
+            ?: java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(f.downloadedAt))
+    return files.sortedWith(compareByDescending<DownloadedFile> { day(it) }.thenByDescending { it.downloadedAt })
+}
+
 fun formatFileSize(bytes: Long): String = when {
     bytes >= 1_073_741_824 -> "%.1f GB".format(bytes / 1_073_741_824.0)
     bytes >= 1_048_576     -> "%.1f MB".format(bytes / 1_048_576.0)

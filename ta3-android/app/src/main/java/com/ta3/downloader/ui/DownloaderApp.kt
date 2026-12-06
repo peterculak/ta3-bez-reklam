@@ -1121,6 +1121,7 @@ fun DownloadsTab(
         )
     }
 
+    val sortedDownloads = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles) }
     if (state.downloadedFiles.isEmpty() && state.activeDownloads.isEmpty()) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1183,7 +1184,7 @@ fun DownloadsTab(
                     }
                 }
             }
-            items(state.downloadedFiles, key = { it.episodeUrl }) { file ->
+            items(sortedDownloads, key = { it.episodeUrl }) { file ->
                 DownloadedFileCard(file = file, onOpen = onOpen, onDelete = onDelete)
             }
         }
