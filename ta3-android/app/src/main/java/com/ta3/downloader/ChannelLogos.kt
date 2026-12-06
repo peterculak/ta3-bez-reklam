@@ -1,0 +1,26 @@
+package com.ta3.downloader
+
+import android.content.Context
+
+/**
+ * Small logo of the source an episode came from, shown on the thumbnail in the Downloaded list.
+ * Most are bundled with the app (res/drawable-nodpi/logo_*); .týždeň uses its site icon.
+ * Every YouTube channel shares the YouTube logo.
+ */
+object ChannelLogos {
+    private const val TYZDEN = "https://www.tyzden.sk/favicon-180.png"
+
+    /** A drawable resource id (Int), an image address (String), or null when the show is unknown. */
+    fun fixedLogo(showName: String): Any? = when {
+        showName == "prehraj" -> R.drawable.logo_prehraj
+        TA3_SHOWS.any { it.name == showName } -> R.drawable.logo_ta3
+        STVR_SHOWS.any { it.name == showName } -> R.drawable.logo_stvr
+        TYZDEN_SHOWS.any { it.name == showName } -> TYZDEN
+        showName.startsWith("joj24") -> R.drawable.logo_joj24
+        CustomChannelManager.getAllYouTubeChannels().any { it.name == showName } -> R.drawable.logo_youtube
+        else -> null
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun logoFor(context: Context, showName: String): Any? = fixedLogo(showName)
+}

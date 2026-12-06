@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -1283,6 +1284,25 @@ fun DownloadedFileCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+                val context = LocalContext.current
+                val logo by produceState<Any?>(com.ta3.downloader.ChannelLogos.fixedLogo(file.showName), file.showName) {
+                    value = com.ta3.downloader.ChannelLogos.logoFor(context, file.showName) ?: value
+                }
+                logo?.let {
+                    val shape = RoundedCornerShape(8.dp)
+                    val mod = Modifier.align(Alignment.TopEnd).padding(8.dp).height(26.dp).clip(shape)
+                    if (it is Int) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(it), contentDescription = null,
+                            contentScale = ContentScale.Fit, modifier = mod
+                        )
+                    } else {
+                        coil.compose.AsyncImage(
+                            model = it, contentDescription = null, contentScale = ContentScale.Fit,
+                            modifier = mod.aspectRatio(1f).background(Color(0xFF1C1C1E))
+                        )
+                    }
+                }
                 Icon(
                     Icons.Default.PlayCircle, contentDescription = "Otvoriť",
                     tint = Color.White.copy(alpha = 0.9f),
