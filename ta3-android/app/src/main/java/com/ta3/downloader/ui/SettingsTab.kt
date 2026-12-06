@@ -537,13 +537,18 @@ fun RenderStaticSection(
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text("Kontrolovať každých N hodín", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             AppSettings.INTERVAL_OPTIONS.forEach { hours ->
                                 FilterChip(
                                     selected = hours == state.syncIntervalHours,
                                     enabled = state.autoDownloadEnabled,
                                     onClick = { onIntervalChange(hours) },
-                                    label = { Text("${hours}h", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                                    label = { Text("${hours}h", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
                                 )
                             }
                         }

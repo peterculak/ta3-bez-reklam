@@ -13,6 +13,11 @@ class ChannelLogosTest {
         assertNotNull(ChannelLogos.fixedLogo("prehraj"))
     }
 
+    @Test fun channelsWithTheirLogoInThePictureGetNoBadge() {
+        assertNull(ChannelLogos.fixedLogo("na-telo-plus"))
+        assertNull(ChannelLogos.fixedLogo("tn-live-politika"))
+    }
+
     @Test fun unknownShowsHaveNone() {
         assertNull(ChannelLogos.fixedLogo("something-else"))
     }

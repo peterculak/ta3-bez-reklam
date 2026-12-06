@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.layout.ContentScale
@@ -405,6 +406,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TabItem(
     icon: ImageVector,
@@ -413,8 +415,12 @@ private fun TabItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // keep the selected tab fully visible in the scrolling tab bar
+    val bringIntoView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(selected) { if (selected) bringIntoView.bringIntoView() }
     Box(
         modifier = modifier
+            .bringIntoViewRequester(bringIntoView)
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
             .clickable(onClick = onClick)
@@ -959,11 +965,7 @@ fun EpisodeCard(
                         modifier = Modifier.fillMaxSize()
                     )
                     if (onPlay != null) {
-                        Icon(
-                            Icons.Default.PlayCircle, contentDescription = "Prehrať video online",
-                            tint = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.align(Alignment.Center).size(44.dp)
-                        )
+                        PlayBadge("Prehrať video online", Modifier.align(Alignment.Center))
                     }
                 }
             }
@@ -1056,7 +1058,7 @@ fun EpisodeCard(
                 }
                 else -> {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = onDownload, contentPadding = PaddingValues(0.dp)) {
+                        TextButton(onClick = onDownload, contentPadding = PaddingValues(start = 0.dp, end = 4.dp)) {
                             Icon(Icons.Outlined.Download, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Stiahnuť", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
@@ -1290,7 +1292,7 @@ fun DownloadedFileCard(
                 }
                 logo?.let {
                     val shape = RoundedCornerShape(8.dp)
-                    val mod = Modifier.align(Alignment.TopEnd).padding(8.dp).height(26.dp).clip(shape)
+                    val mod = Modifier.align(Alignment.TopStart).padding(9.dp).height(30.dp).clip(shape)
                     if (it is Int) {
                         androidx.compose.foundation.Image(
                             painter = androidx.compose.ui.res.painterResource(it), contentDescription = null,
@@ -1303,11 +1305,7 @@ fun DownloadedFileCard(
                         )
                     }
                 }
-                Icon(
-                    Icons.Default.PlayCircle, contentDescription = "Otvoriť",
-                    tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.align(Alignment.Center).size(44.dp)
-                )
+                PlayBadge("Otvoriť", Modifier.align(Alignment.Center))
             }
         }
         Column(modifier = Modifier.padding(16.dp)) {
@@ -1728,7 +1726,7 @@ fun PrehrajMovieCard(
                     }
                 }
                 else -> {
-                    TextButton(onClick = onExtractUrl, contentPadding = PaddingValues(0.dp)) {
+                    TextButton(onClick = onExtractUrl, contentPadding = PaddingValues(start = 0.dp, end = 4.dp)) {
                         Icon(Icons.Outlined.Link, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Získať URL", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -1736,5 +1734,17 @@ fun PrehrajMovieCard(
                 }
             }
         }
+    }
+}
+
+
+/** The play button laid over episode pictures: the same dark circle everywhere, readable on any picture. */
+@Composable
+private fun PlayBadge(description: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(52.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.PlayArrow, contentDescription = description, tint = Color.White, modifier = Modifier.size(32.dp))
     }
 }

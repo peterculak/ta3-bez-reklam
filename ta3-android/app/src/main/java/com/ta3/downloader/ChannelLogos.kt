@@ -8,6 +8,9 @@ import android.content.Context
  * Every YouTube channel shares the YouTube logo.
  */
 object ChannelLogos {
+    /** Shows whose pictures already carry the channel logo. */
+    val OWN_LOGO_IN_PICTURE = setOf("na-telo-plus", "tn-live-politika")
+
     private const val TYZDEN = "https://www.tyzden.sk/favicon-180.png"
 
     /** A drawable resource id (Int), an image address (String), or null when the show is unknown. */
@@ -17,6 +20,8 @@ object ChannelLogos {
         STVR_SHOWS.any { it.name == showName } -> R.drawable.logo_stvr
         TYZDEN_SHOWS.any { it.name == showName } -> TYZDEN
         showName.startsWith("joj24") -> R.drawable.logo_joj24
+        // Markíza and Tn live burn their own logo into the top-left of the picture, so no badge there
+        showName in OWN_LOGO_IN_PICTURE -> null
         CustomChannelManager.getAllYouTubeChannels().any { it.name == showName } -> R.drawable.logo_youtube
         else -> null
     }
