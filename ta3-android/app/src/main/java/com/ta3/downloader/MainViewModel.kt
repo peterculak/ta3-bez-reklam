@@ -805,6 +805,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val episodes = StvScraper.fetchEpisodes(show, maxPages = 5)
                 _state.update { it.copy(stvrEpisodes = episodes, stvrLoadingEpisodes = false) }
+                // Pictures arrive a moment later; skip them if the user already switched to another show
+                try {
+                    val withPictures = StvScraper.withPosters(episodes)
+                    _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = withPictures) else it }
+                } catch (e: Exception) {
+                    AppLogger.w("MainViewModel", "STVR pictures failed: ${e.message}")
+                }
             } catch (e: Exception) {
                 _state.update {
                     it.copy(

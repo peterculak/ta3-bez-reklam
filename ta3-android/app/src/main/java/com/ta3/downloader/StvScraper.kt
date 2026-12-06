@@ -3,6 +3,11 @@ package com.ta3.downloader
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -46,6 +51,44 @@ object StvScraper {
      *
      * We walk back [maxPages] months from the current month to build the list.
      */
+    /** Episode address -> poster address. An episode's poster never changes, so it is fetched once per process. */
+    private val posterCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * The calendar the episode list is built from has no pictures. The embedded player page of each episode
+     * (/embed/archive/<show>/<episode>) names its own poster: `poster: 'https://www.stvr.sk/media/.../x.jpg'`.
+     */
+    internal fun parsePoster(embedHtml: String): String? =
+        Regex("""poster:\s*['"](https?://[^'"]+)['"]""").find(embedHtml)?.groupValues?.get(1)
+
+    internal fun embedUrlFor(episodeUrl: String): String = episodeUrl.replace("/televizia/archiv/", "/embed/archive/")
+
+    /**
+     * Fills in thumbnails for the newest [limit] episodes (one small request each, four at a time, cached). Older
+     * ones get the newest poster found, so the show still looks the same all the way down. Used by the browse list
+     * only: the background downloader never needs pictures.
+     */
+    suspend fun withPosters(episodes: List<Episode>, limit: Int = 12): List<Episode> = withContext(Dispatchers.IO) {
+        val head = episodes.take(limit)
+        val gate = Semaphore(4)
+        val posters = coroutineScope {
+            head.map { ep ->
+                async {
+                    posterCache[ep.url] ?: gate.withPermit {
+                        try {
+                            parsePoster(get(embedUrlFor(ep.url)))?.also { posterCache[ep.url] = it }
+                        } catch (e: Exception) {
+                            AppLogger.w("StvScraper", "Poster failed for ${ep.url}: ${e.message}")
+                            null
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        val fallback = posters.firstOrNull { it != null }
+        episodes.mapIndexed { i, ep -> ep.copy(thumbnailUrl = (if (i < head.size) posters[i] else null) ?: fallback) }
+    }
+
     suspend fun fetchEpisodes(show: Show, maxPages: Int = 5): List<Episode> = withContext(Dispatchers.IO) {
         val showId = show.url.substringAfterLast("/")
         val episodes = mutableListOf<Episode>()
