@@ -318,13 +318,15 @@ val YOUTUBE_CHANNELS = listOf(
         channelUrl = "https://joj24.noviny.sk/politicky-suhrn-24", tab = "videos", defaultMinDurationMinutes = 10),
     YouTubeChannel(name = "joj24-europa-od-a-po-z", displayName = "Európa od A po Z", channelId = "",
         channelUrl = "https://joj24.noviny.sk/europa-od-a-po-z", tab = "videos", defaultMinDurationMinutes = 10),
-    // "tn live politika" is another Markíza series (~15 min, titled "... | tn live politika"); same search + title
-    // filter approach. The 10 min minimum skips short clips (episodes are ~15 min).
+    // "tn live politika" lives on its own channel "tn live" (@tnlive-sk) as full ~45-50 min episodes, titled
+    // "... | tn live Politika"; same search + title filter approach. Televízia Markíza's channel only carries
+    // shorter cuts (14-22 min) and misses some episodes, so it is no longer searched. The 10 min minimum skips
+    // the 1-2 min clips.
     YouTubeChannel(
         name = "tn-live-politika",
         displayName = "Tn live politika",
         channelId = "",
-        channelUrl = "https://www.youtube.com/@TeleviziaMarkiza",
+        channelUrl = "https://www.youtube.com/@tnlive-sk",
         tab = "search?query=tn+live+politika",
         titleFilter = "tn live politika",
         defaultMinDurationMinutes = 10
