@@ -60,6 +60,9 @@ class DownloadManager(private val context: Context) {
 
         // Where new downloads are written, under the public Download directory. Nothing scans these names: the folders
         // to look in come from the show config and the tracked downloads, see [knownFolders].
+        /** Shared by every DownloadManager in the process (the app and the background workers each make their own). */
+        private val musicTagMutex = kotlinx.coroutines.sync.Mutex()
+
         const val ROOT_TA3 = "TA3"
         const val ROOT_STVR = "STVR"
         const val ROOT_TYZDEN = "Tyzden"
@@ -328,26 +331,31 @@ class DownloadManager(private val context: Context) {
         episodes.filter { it.url in missing }
     }
 
-    /** Show name as printed on a cover when the episode has no picture of its own. */
-    private fun displayNameFor(showName: String): String =
-        TA3_SHOWS.find { it.name == showName }?.displayName
-            ?: STVR_SHOWS.find { it.name == showName }?.displayName
-            ?: TYZDEN_SHOWS.find { it.name == showName }?.displayName
-            ?: CustomChannelManager.getAllYouTubeChannels().find { it.name == showName }?.displayName
-            ?: showName
+    /** Tags a freshly downloaded file for music apps (see [MusicLibrary]); the key to store with it, or null. */
+    private suspend fun tagForMusicApps(file: File, showName: String): String? =
+        MusicLibrary.apply(context, file, MusicLibrary.placementFor(context, showName, file))
 
     /**
-     * Gives downloads made before covers existed (or whose picture was unreachable at the time) their cover. A run
-     * stops after [budgetMs] (the next run carries on) so a big library never keeps a background worker busy for long.
-     * Returns how many files got one.
+     * Brings every tracked audio file's artist, album and cover up to date (see [MusicLibrary]): older downloads, files
+     * whose show picture was unreachable at the time, and all files after the tagging changes. Files missed by
+     * recovery are adopted at app start, so the registry covers everything. A run stops after [budgetMs] (the next
+     * run carries on) so a big library never keeps a background worker busy for long. Returns how many files changed.
      */
-    suspend fun embedMissingCovers(limit: Int = Int.MAX_VALUE, budgetMs: Long = 5 * 60 * 1000L): Int = withContext(Dispatchers.IO) {
+    suspend fun updateMusicTags(budgetMs: Long = 5 * 60 * 1000L): Int = withContext(Dispatchers.IO) {
+        // the app and the background downloader both start this; one pass at a time, the other just skips
+        if (!musicTagMutex.tryLock()) return@withContext 0
+        try { updateMusicTagsLocked(budgetMs) } finally { musicTagMutex.unlock() }
+    }
+
+    private suspend fun updateMusicTagsLocked(budgetMs: Long): Int {
         var done = 0
         val deadline = System.currentTimeMillis() + budgetMs
         for (f in loadRegistryInternal()) {
-            if (done >= limit || System.currentTimeMillis() > deadline) break
+            if (System.currentTimeMillis() > deadline) break
             val file = File(f.localPath)
-            if (!CoverArt.isEmbeddable(file) || !file.isFile || CoverArt.hasCover(file)) continue
+            if (!MusicLibrary.isEmbeddable(file) || !file.isFile) continue
+            val placement = MusicLibrary.placementFor(context, f.showName, file)
+            if (f.coverKey == placement.key) continue
             if (!isPlayable(file)) {
                 // a download killed midway that was taken for a finished one: remove it so the episode can come again
                 AppLogger.w("DownloadManager", "Removed unreadable download ${file.name} (${file.length()} bytes)")
@@ -355,29 +363,14 @@ class DownloadManager(private val context: Context) {
                 registryMutex.withLock { saveRegistryInternal(loadRegistryInternal().filter { it.localPath != f.localPath }) }
                 continue
             }
-            if (CoverArt.embed(context, file, f.thumbnailUrl, f.date, displayNameFor(f.showName))) {
-                done++
-                notifyMediaStore(file)
+            val key = MusicLibrary.apply(context, file, placement) ?: continue
+            registryMutex.withLock {
+                saveRegistryInternal(loadRegistryInternal().map { if (it.localPath == f.localPath) it.copy(coverKey = key) else it })
             }
+            notifyMediaStore(file)
+            done++
         }
-        // Audio files in the download folders (see [knownFolders]) that the registry doesn't know get the plain cover
-        // with the show name and the date from the file name or time.
-        val registry = loadRegistryInternal()
-        val tracked = registry.map { it.localPath }.toHashSet()
-        val dateRegex = Regex("""\d{4}-\d{2}-\d{2}""")
-        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
-        for ((dir, show) in knownFolders(registry)) {
-            for (file in dir.listFiles { f -> f.isFile }.orEmpty()) {
-                if (done >= limit || System.currentTimeMillis() > deadline) return@withContext done
-                if (file.absolutePath in tracked || !CoverArt.isEmbeddable(file) || CoverArt.hasCover(file)) continue
-                val date = dateRegex.find(file.name)?.value ?: fmt.format(java.util.Date(file.lastModified()))
-                if (CoverArt.embed(context, file, null, date, displayNameFor(show ?: dir.name))) {
-                    done++
-                    notifyMediaStore(file)
-                }
-            }
-        }
-        done
+        return done
     }
 
     suspend fun cleanupOldDownloads(days: Int): Int = withContext(Dispatchers.IO) {
@@ -706,8 +699,8 @@ class DownloadManager(private val context: Context) {
             }
         }
 
-        // Cover picture for music apps (best effort; the backfill retries later if the picture is unreachable)
-        CoverArt.embed(context, outFile, episode.thumbnailUrl, episode.date, showDisplayName)
+        // Artist (channel), album (show) and the show's cover for music apps; the backfill retries if this fails
+        val coverKey = tagForMusicApps(outFile, episode.showName)
 
         // Parse date for setting file modification time
         try {
@@ -734,7 +727,8 @@ class DownloadManager(private val context: Context) {
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
             source = source,
-            thumbnailUrl = episode.thumbnailUrl
+            thumbnailUrl = episode.thumbnailUrl,
+            coverKey = coverKey
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()
@@ -917,8 +911,8 @@ class DownloadManager(private val context: Context) {
 
         onProgress(1.0f)
 
-        // Cover picture for music apps (best effort; the backfill retries later if the picture is unreachable)
-        CoverArt.embed(context, outFile, episode.thumbnailUrl, episode.date, showDisplayName)
+        // Artist (channel), album (show) and the show's cover for music apps; the backfill retries if this fails
+        val coverKey = tagForMusicApps(outFile, episode.showName)
 
         // 7. Set file modification time from episode date
         try {
@@ -942,7 +936,8 @@ class DownloadManager(private val context: Context) {
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
             source = source,
-            thumbnailUrl = episode.thumbnailUrl
+            thumbnailUrl = episode.thumbnailUrl,
+            coverKey = coverKey
         )
         registryMutex.withLock {
             val registry = loadRegistryInternal().filter { it.episodeUrl != episode.url }.toMutableList()

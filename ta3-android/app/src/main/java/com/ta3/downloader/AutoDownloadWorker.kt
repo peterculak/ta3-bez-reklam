@@ -459,9 +459,9 @@ class AutoDownloadWorker(
         }
 
         try {
-            val covers = downloadManager.embedMissingCovers()
-            if (covers > 0) AppLogger.i(TAG, "Added cover pictures to $covers older download(s)")
-        } catch (e: Exception) { AppLogger.w(TAG, "Cover backfill failed: ${e.message}") }
+            val tagged = downloadManager.updateMusicTags()
+            if (tagged > 0) AppLogger.i(TAG, "Updated artist/album/cover of $tagged download(s)")
+        } catch (e: Exception) { AppLogger.w(TAG, "Music tag update failed: ${e.message}") }
 
         if (downloaded.isNotEmpty()) {
             NotificationHelper.notifyDownloadsComplete(applicationContext, downloaded.size, downloaded)

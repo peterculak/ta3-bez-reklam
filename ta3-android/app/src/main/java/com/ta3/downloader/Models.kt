@@ -42,7 +42,9 @@ data class DownloadedFile(
     /** "manual" (tapped in the app), "auto" (background downloader) or null when unknown (older entries, recovered files). */
     @field:SerializedName(value = "source", alternate = ["h"]) val source: String? = null,
     /** Picture of the episode (address), for the Downloaded list. null for entries saved before this existed. */
-    @field:SerializedName("thumbnailUrl") val thumbnailUrl: String? = null
+    @field:SerializedName("thumbnailUrl") val thumbnailUrl: String? = null,
+    /** Artist/album/cover the file was last tagged with (see MusicLibrary.Placement.key); null = not yet. */
+    @field:SerializedName("coverKey") val coverKey: String? = null
 )
 
 data class PendingDownload(

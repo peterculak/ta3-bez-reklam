@@ -300,6 +300,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (downloadManager.recoverUntrackedFiles() > 0) {
                     _state.update { it.copy(downloadedFiles = downloadManager.loadRegistry()) }
                 }
+                // bring artist/album/cover of older downloads up to date for music apps (one pass, in the background)
+                try {
+                    val tagged = downloadManager.updateMusicTags()
+                    if (tagged > 0) AppLogger.i("MainViewModel", "Updated artist/album/cover of $tagged download(s)")
+                } catch (e: Exception) { AppLogger.w("MainViewModel", "Music tag update failed: ${e.message}") }
             }
         }
     }
