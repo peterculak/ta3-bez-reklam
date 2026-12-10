@@ -108,6 +108,11 @@ dependencies {
     implementation(libs.ffmpeg.kit.https)
     implementation(libs.androidx.appcompat)
     implementation(libs.newpipe.extractor)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.hls)
+    implementation(libs.media3.dash)
     implementation(libs.calvin.reorderable)
 
     testImplementation(libs.junit)

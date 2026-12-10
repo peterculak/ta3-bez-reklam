@@ -1,0 +1,164 @@
+package com.ta3.downloader.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.ta3.downloader.DownloadedFile
+import com.ta3.downloader.ui.channelLabel
+import com.ta3.downloader.ui.downloadedThumbnail
+import com.ta3.downloader.ui.sortByBroadcast
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * The app's handle on [PlaybackService]: starts downloaded files and online streams in the app's own player
+ * ([PlayerActivity]) and reports what is playing for the player bar.
+ */
+object Playback {
+    data class NowPlaying(val id: String, val title: String, val artworkUri: Uri?)
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
+    val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying
+
+    /** Extra request headers (e.g. Referer) a stream's server wants, by host; read by [PlaybackService]. */
+    private val headersByHost = ConcurrentHashMap<String, Map<String, String>>()
+    fun headersFor(uri: Uri): Map<String, String>? = uri.host?.let { headersByHost[it] }
+
+    /** Connects to the playback service (once) and hands the controller to [block] on the main thread. */
+    fun withController(context: Context, block: (MediaController) -> Unit) {
+        val app = context.applicationContext
+        val future = controllerFuture ?: MediaController.Builder(
+            app, SessionToken(app, ComponentName(app, PlaybackService::class.java))
+        ).buildAsync().also { f ->
+            controllerFuture = f
+            f.addListener({
+                try {
+                    f.get().addListener(object : Player.Listener {
+                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { publish(f.get()) }
+                        override fun onPlaybackStateChanged(state: Int) { publish(f.get()) }
+                    })
+                    publish(f.get())
+                } catch (_: Exception) { controllerFuture = null }
+            }, ContextCompat.getMainExecutor(app))
+        }
+        future.addListener({
+            try { block(future.get()) } catch (_: Exception) { controllerFuture = null }
+        }, ContextCompat.getMainExecutor(app))
+    }
+
+    /** The controller if already connected (for reading position/state in the UI), else null. */
+    fun controllerOrNull(): MediaController? =
+        controllerFuture?.takeIf { it.isDone }?.let { try { it.get() } catch (_: Exception) { null } }
+
+    private fun publish(c: MediaController) {
+        val item = c.currentMediaItem
+        _nowPlaying.value = if (item == null || c.playbackState == Player.STATE_IDLE) null
+        else NowPlaying(item.mediaId, item.mediaMetadata.title?.toString() ?: "", item.mediaMetadata.artworkUri)
+    }
+
+    /**
+     * Plays a downloaded file from where it was left, queued with the other downloaded episodes of its show
+     * (newest broadcast first), so playback carries on with the next older episode.
+     */
+    fun play(context: Context, file: DownloadedFile, all: List<DownloadedFile>) {
+        if (!File(file.localPath).exists()) {
+            android.widget.Toast.makeText(context, "Súbor sa nenašiel", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val show = sortByBroadcast(all.filter { it.showName == file.showName && File(it.localPath).exists() })
+        val queue = show.takeIf { q -> q.any { it.localPath == file.localPath } } ?: listOf(file)
+        start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == file.localPath })
+    }
+
+    /** Streams an online video/audio [url] in the app's player. [id] identifies it for resuming. */
+    fun playStream(
+        context: Context, id: String, title: String, url: String,
+        subtitle: String? = null, artworkUrl: String? = null, headers: Map<String, String>? = null
+    ) {
+        val uri = Uri.parse(url)
+        if (headers != null) uri.host?.let { headersByHost[it] = headers }
+        val mime = when {
+            url.contains(".m3u8") -> MimeTypes.APPLICATION_M3U8
+            url.contains(".mpd") -> MimeTypes.APPLICATION_MPD
+            else -> null
+        }
+        val item = MediaItem.Builder()
+            .setMediaId(id)
+            .setUri(uri)
+            .apply { if (mime != null) setMimeType(mime) }
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+                    .setArtworkUri(artworkUrl?.let(Uri::parse))
+                    .build()
+            )
+            .build()
+        start(context, listOf(item), 0)
+    }
+
+    private fun itemFor(file: DownloadedFile): MediaItem = MediaItem.Builder()
+        .setMediaId(File(file.localPath).absolutePath)
+        .setUri(Uri.fromFile(File(file.localPath)))
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(file.title)
+                .setArtist(channelLabel(file.showName))
+                .setSubtitle(listOf(channelLabel(file.showName), file.date).filter { it.isNotBlank() }.joinToString(" · "))
+                .setArtworkUri(downloadedThumbnail(file)?.let(Uri::parse))
+                .build()
+        )
+        .build()
+
+    private fun start(context: Context, items: List<MediaItem>, index: Int) {
+        val i = index.coerceIn(0, items.lastIndex)
+        withController(context) { c ->
+            val sameQueue = c.mediaItemCount == items.size &&
+                items.indices.all { c.getMediaItemAt(it).mediaId == items[it].mediaId }
+            if (sameQueue && c.currentMediaItemIndex == i) {
+                // already loaded: just carry on
+            } else if (sameQueue) {
+                jumpTo(context, c, i)
+            } else {
+                c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
+                c.setMediaItems(items, i, PlaybackPositions.resumeAt(context, items[i].mediaId))
+                c.prepare()
+            }
+            c.play()
+        }
+        openPlayer(context)
+    }
+
+    fun openPlayer(context: Context) {
+        context.startActivity(Intent(context, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Jumps to another item of the queue (episode list in the player), remembering where the current one was left. */
+    fun jumpTo(context: Context, c: MediaController, index: Int) {
+        if (index != c.currentMediaItemIndex) {
+            c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
+            c.seekTo(index, PlaybackPositions.resumeAt(context, c.getMediaItemAt(index).mediaId))
+        }
+        c.play()
+    }
+
+    /** Stops and clears the player (the bar's close button). */
+    fun stop(context: Context) = withController(context) { c ->
+        c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
+        c.pause()
+        c.clearMediaItems()
+        c.stop()
+    }
+}

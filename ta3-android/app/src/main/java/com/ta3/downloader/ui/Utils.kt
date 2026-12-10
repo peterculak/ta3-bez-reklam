@@ -1,54 +1,27 @@
 package com.ta3.downloader.ui
 
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.FileProvider
 import com.ta3.downloader.DownloadedFile
-import java.io.File
 
-/**
- * Open a downloaded .ts file with the user's preferred media player (VLC, MX Player, etc.)
- * The file is served via FileProvider so any app can read it regardless of where it's stored.
- */
-fun openFileWithPlayer(context: Context, file: DownloadedFile) {
-    val f = File(file.localPath)
-    if (!f.exists()) return
+/** Plays a downloaded file in the app's own player, queued with the rest of its show (newest first). */
+fun openFileWithPlayer(context: Context, file: DownloadedFile, all: List<DownloadedFile>) =
+    com.ta3.downloader.player.Playback.play(context, file, all)
 
-    val uri = try {
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-    } catch (e: Exception) {
-        android.widget.Toast.makeText(context, "Súbor sa nepodarilo otvoriť: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
-        return
-    }
+/** Streams a direct video/audio URL in the app's own player. */
+fun playUrl(context: Context, url: String, title: String, referer: String? = "https://prehraj.to/", artworkUrl: String? = null) =
+    com.ta3.downloader.player.Playback.playStream(
+        context, id = url, title = title, url = url, artworkUrl = artworkUrl,
+        headers = referer?.let { mapOf("Referer" to it) }
+    )
 
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        // audio/mp4 is the correct MIME type for .m4a files
-        setDataAndType(uri, "audio/mp4")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-
-    try {
-        context.startActivity(Intent.createChooser(intent, "Otvoriť v prehrávači").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (e: Exception) {
-        android.widget.Toast.makeText(context, "Nenašiel sa žiadny prehrávač", android.widget.Toast.LENGTH_SHORT).show()
-    }
-}
-
-/** Stream a direct video URL in the phone's default video player (chooser if several). */
-fun playUrlInExternalPlayer(context: Context, url: String, title: String, referer: String? = "https://prehraj.to/") {
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(android.net.Uri.parse(url), "video/*")
-        putExtra("title", title)
-        // MX Player-style request headers; prehraj.to's CDN is fetched with this Referer by the downloader too
-        if (referer != null) putExtra("headers", arrayOf("Referer", referer, "User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"))
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    try {
-        context.startActivity(Intent.createChooser(intent, "Prehrať vo videoprehrávači").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (e: Exception) {
-        android.widget.Toast.makeText(context, "Nenašiel sa žiadny prehrávač", android.widget.Toast.LENGTH_SHORT).show()
-    }
+/** "TA3 • Kráľ na ťahu": channel and show of a download, for cards and the player. */
+fun channelLabel(showName: String): String = when {
+    showName == "prehraj" -> "Prehraj.to"
+    com.ta3.downloader.TA3_SHOWS.any { it.name == showName } -> "TA3 • ${com.ta3.downloader.TA3_SHOWS.find { it.name == showName }?.displayName}"
+    com.ta3.downloader.STVR_SHOWS.any { it.name == showName } -> "STVR • ${com.ta3.downloader.STVR_SHOWS.find { it.name == showName }?.displayName}"
+    showName.startsWith("joj24") -> "JOJ24 • ${com.ta3.downloader.YOUTUBE_CHANNELS.find { it.name == showName }?.displayName ?: showName}"
+    com.ta3.downloader.YOUTUBE_CHANNELS.any { it.name == showName } -> "YouTube • ${com.ta3.downloader.YOUTUBE_CHANNELS.find { it.name == showName }?.displayName}"
+    else -> showName
 }
 
 /**

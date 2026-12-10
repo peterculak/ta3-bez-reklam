@@ -216,7 +216,7 @@ fun MovieDetailScreen(
                             resolvedUrl = state.prehrajResolvedUrls[movie.pageUrl],
                             onExtractUrl = { onExtractUrl(movie) },
                             onDownload = { url -> onDownload(movie, url) },
-                            onPlay = { url -> playUrlInExternalPlayer(context, url, movie.title) },
+                            onPlay = { url -> playUrl(context, url, movie.title) },
                             onShare = { url ->
                                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                     type = "text/plain"

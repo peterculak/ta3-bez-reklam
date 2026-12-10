@@ -159,7 +159,7 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
                                 activeDownload = state.activeDownloads[episode.url],
                                 onDownload = { viewModel.startDownload(episode) },
                                 onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it) } },
+                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
                                 onCancelDownload = { viewModel.cancelDownload(episode.url) },
                                 onShare = { viewModel.shareEpisode(context, episode) }
                             )

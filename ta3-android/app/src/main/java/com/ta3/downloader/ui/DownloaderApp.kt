@@ -64,6 +64,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
     Scaffold(
         modifier = Modifier.nestedScroll(headerCollapse),
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = { MiniPlayer() },
         topBar = {
           Column(
               modifier = Modifier
@@ -203,7 +204,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             Tab.DOWNLOADS -> DownloadsTab(
                 state = state,
                 onDelete = { viewModel.deleteDownload(it.episodeUrl) },
-                onOpen = { openFileWithPlayer(context, it) },
+                onOpen = { openFileWithPlayer(context, it, state.downloadedFiles) },
                 onClearAll = { viewModel.clearAllDownloads() },
                 modifier = Modifier.padding(innerPadding)
             )
@@ -556,7 +557,7 @@ fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = M
                                 activeDownload = state.activeDownloads[episode.url],
                                 onDownload = { viewModel.startDownload(episode) },
                                 onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it) } },
+                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
                                 onCancelDownload = { viewModel.cancelDownload(episode.url) }
                             )
                         }
@@ -672,7 +673,7 @@ fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modif
                                 activeDownload = state.activeDownloads[episode.url],
                                 onDownload = { viewModel.startStvrDownload(episode) },
                                 onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it) } },
+                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
                                 onCancelDownload = { viewModel.cancelDownload(episode.url) }
                             )
                         }
@@ -788,7 +789,7 @@ fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mod
                                 activeDownload = state.activeDownloads[episode.url],
                                 onDownload = { viewModel.startTyzdenDownload(episode) },
                                 onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it) } },
+                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
                                 onCancelDownload = { viewModel.cancelDownload(episode.url) }
                             )
                         }
@@ -923,7 +924,7 @@ fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mo
                                 activeDownload = state.activeDownloads[episode.url],
                                 onDownload = { viewModel.startYtDownload(episode) },
                                 onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it) } },
+                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
                                 onCancelDownload = { viewModel.cancelDownload(episode.url) }
                             )
                         }
@@ -1243,14 +1244,7 @@ fun DownloadedFileCard(
 ) {
     var showConfirm by remember { mutableStateOf(false) }
 
-    val channelInfo = when {
-        file.showName == "prehraj" -> "Prehraj.to"
-        TA3_SHOWS.any { it.name == file.showName } -> "TA3 • ${TA3_SHOWS.find { it.name == file.showName }?.displayName}"
-        STVR_SHOWS.any { it.name == file.showName } -> "STVR • ${STVR_SHOWS.find { it.name == file.showName }?.displayName}"
-        file.showName.startsWith("joj24") -> "JOJ24 • ${YOUTUBE_CHANNELS.find { it.name == file.showName }?.displayName ?: file.showName}"
-        YOUTUBE_CHANNELS.any { it.name == file.showName } -> "YouTube • ${YOUTUBE_CHANNELS.find { it.name == file.showName }?.displayName}"
-        else -> file.showName
-    }
+    val channelInfo = channelLabel(file.showName)
 
     val isYouTube = remember(file.showName) { com.ta3.downloader.CustomChannelManager.getAllYouTubeChannels().any { it.name == file.showName } }
 
@@ -1593,7 +1587,7 @@ fun PrehrajTab(
                             resolvedUrl = resolvedUrl,
                             onExtractUrl = { onExtractUrl(movie) },
                             onDownload = { url -> onDownload(movie, url) },
-                            onPlay = { url -> playUrlInExternalPlayer(context, url, movie.title) },
+                            onPlay = { url -> playUrl(context, url, movie.title) },
                             onShare = { url ->
                                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                     type = "text/plain"
