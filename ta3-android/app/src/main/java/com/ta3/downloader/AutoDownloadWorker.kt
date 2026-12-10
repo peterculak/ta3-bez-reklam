@@ -458,6 +458,11 @@ class AutoDownloadWorker(
             scheduleWifiRetry(applicationContext)
         }
 
+        try {
+            val covers = downloadManager.embedMissingCovers()
+            if (covers > 0) AppLogger.i(TAG, "Added cover pictures to $covers older download(s)")
+        } catch (e: Exception) { AppLogger.w(TAG, "Cover backfill failed: ${e.message}") }
+
         if (downloaded.isNotEmpty()) {
             NotificationHelper.notifyDownloadsComplete(applicationContext, downloaded.size, downloaded)
         }

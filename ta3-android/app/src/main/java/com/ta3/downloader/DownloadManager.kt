@@ -52,6 +52,21 @@ class DownloadManager(private val context: Context) {
             return keepYoutube && isYouTube
         }
 
+        /** True when the file is a readable audio or video file with a length (a killed download has none). */
+        fun isPlayable(file: File): Boolean = try {
+            val d = com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(file.absolutePath).mediaInformation?.duration
+            (d?.toDoubleOrNull() ?: 0.0) > 0.0
+        } catch (_: Exception) { false }
+
+        // Where new downloads are written, under the public Download directory. Nothing scans these names: the folders
+        // to look in come from the show config and the tracked downloads, see [knownFolders].
+        const val ROOT_TA3 = "TA3"
+        const val ROOT_STVR = "STVR"
+        const val ROOT_TYZDEN = "Tyzden"
+        const val ROOT_JOJ = "JOJ"
+        const val ROOT_JOJ24 = "JOJ24"
+        const val ROOT_YOUTUBE = "YouTube"
+
         private const val TAG = "DownloadManager"
         // YouTube DASH init segment / bogus Content-Length when range metadata is wrong
         private const val YOUTUBE_INIT_SEGMENT_BYTES = 65536L
@@ -81,22 +96,22 @@ class DownloadManager(private val context: Context) {
      */
     private fun showDownloadDir(showName: String): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "TA3/$showName").also { it.mkdirs() }
+        return File(base, "$ROOT_TA3/$showName").also { it.mkdirs() }
     }
 
     private fun stvrDownloadDir(showName: String): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "STVR/$showName").also { it.mkdirs() }
+        return File(base, "$ROOT_STVR/$showName").also { it.mkdirs() }
     }
 
     private fun tyzdenDownloadDir(showName: String): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "Tyzden/$showName").also { it.mkdirs() }
+        return File(base, "$ROOT_TYZDEN/$showName").also { it.mkdirs() }
     }
 
     private fun jojDownloadDir(showName: String): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "JOJ/$showName").also { it.mkdirs() }
+        return File(base, "$ROOT_JOJ/$showName").also { it.mkdirs() }
     }
 
     private fun prehrajDownloadDir(): File {
@@ -106,12 +121,12 @@ class DownloadManager(private val context: Context) {
 
     private fun joj24DownloadDir(): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "JOJ24").also { it.mkdirs() }
+        return File(base, ROOT_JOJ24).also { it.mkdirs() }
     }
 
     private fun youtubeDownloadDir(showName: String): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "YouTube/$showName").also { it.mkdirs() }
+        return File(base, "$ROOT_YOUTUBE/$showName").also { it.mkdirs() }
     }
 
     private val registryMutex = kotlinx.coroutines.sync.Mutex()
@@ -139,36 +154,100 @@ class DownloadManager(private val context: Context) {
         }
     }
 
+    /** Where downloads of a show from the config are saved (not created); null for a show the config doesn't list. */
+    private fun configuredFolder(showName: String): File? {
+        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        return when {
+            TA3_SHOWS.any { it.name == showName } -> File(base, "$ROOT_TA3/$showName")
+            STVR_SHOWS.any { it.name == showName } -> File(base, "$ROOT_STVR/$showName")
+            TYZDEN_SHOWS.any { it.name == showName } -> File(base, "$ROOT_TYZDEN/$showName")
+            else -> CustomChannelManager.getAllYouTubeChannels().find { it.name == showName }?.let {
+                if (Joj24Scraper.handles(it)) File(base, ROOT_JOJ24) else File(base, "$ROOT_YOUTUBE/$showName")
+            }
+        }
+    }
+
+    /**
+     * Every folder downloads live in, with the show they belong to (null when several shows share it): the folders
+     * of every show in the config (built-in shows and channels, and channels the user added) plus the folders of
+     * every tracked download (manual ones, JOJ shows, movies). No other place is looked at.
+     */
+    private fun knownFolders(registry: List<DownloadedFile>): List<Pair<File, String?>> {
+        val shows = LinkedHashMap<String, MutableSet<String>>()
+        val configured = TA3_SHOWS.map { it.name } + STVR_SHOWS.map { it.name } + TYZDEN_SHOWS.map { it.name } +
+            CustomChannelManager.getAllYouTubeChannels().map { it.name }
+        for (name in configured) configuredFolder(name)?.let { shows.getOrPut(it.path) { mutableSetOf() }.add(name) }
+        for (f in registry) File(f.localPath).parentFile?.let { shows.getOrPut(it.path) { mutableSetOf() }.add(f.showName) }
+        return shows.map { (path, names) -> File(path) to names.singleOrNull() }
+    }
+
+    /** The folders downloads live in (see [knownFolders]); StaleTempCleaner looks for abandoned partial files there. */
+    fun downloadFolders(): List<File> = knownFolders(loadRegistryInternal()).map { it.first }
+
+    /**
+     * Where a download is written until it is complete: the same folder under a ".part.tmp" name (distinct from the ".tmp" the
+     * YouTube download itself streams into), so a download that is
+     * killed midway never looks like a finished file (StaleTempCleaner removes what is left).
+     */
+    private fun partFile(outFile: File) = File(outFile.parentFile, outFile.name + ".part.tmp")
+
+    /** ffmpeg picks the format from the file name, which a ".tmp" name doesn't give. */
+    private fun muxerFor(outFile: File) = when (outFile.extension.lowercase()) {
+        "mp3" -> "-f mp3"
+        "mp4" -> "-f mp4"
+        else -> "-f ipod"
+    }
+
+    /**
+     * Moves a finished download [part] into place as [outFile]. A file that can't be played is deleted and the download
+     * fails, so it stays pending and is retried instead of being taken for a finished download.
+     */
+    private fun finish(part: File, outFile: File) {
+        if (!isPlayable(part)) {
+            val size = part.length()
+            part.delete()
+            throw Exception("Download produced an unreadable file ($size bytes)")
+        }
+        if (outFile.exists()) outFile.delete()
+        if (!part.renameTo(outFile)) {
+            part.delete()
+            throw Exception("Could not move the finished download into place")
+        }
+    }
+
     /**
      * The registry lives in the app's private storage, so it is lost when the app is uninstalled, while the
-     * audio files in Download/ survive. Re-register every audio file under <Download>/{TA3,STVR,Tyzden,YouTube}/<show>/
+     * audio files in Download/ survive. Re-register every audio file in the download folders (see [knownFolders])
      * that the registry doesn't know about. The original episode URL isn't recoverable, so a file:// URL stands in.
      * Returns how many files were added.
      */
     suspend fun recoverUntrackedFiles(): Int = withContext(Dispatchers.IO) {
         registryMutex.withLock {
-            val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val registry = loadRegistryInternal().toMutableList()
             val known = registry.map { it.localPath }.toHashSet()
             val dateRegex = Regex("""\d{4}-\d{2}-\d{2}""")
             val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
             var added = 0
-            for (root in listOf("TA3", "STVR", "Tyzden", "YouTube")) {
-                for (showDir in File(base, root).listFiles { f -> f.isDirectory }.orEmpty()) {
-                    for (f in showDir.listFiles { f -> f.isFile }.orEmpty()) {
-                        if (f.extension.lowercase() !in setOf("m4a", "mp3", "mp4")) continue
-                        if (f.absolutePath in known) continue
-                        registry.add(DownloadedFile(
-                            episodeUrl = "file://" + f.absolutePath,
-                            title = f.nameWithoutExtension.replace('_', ' ').trim(),
-                            date = dateRegex.find(f.name)?.value ?: fmt.format(java.util.Date(f.lastModified())),
-                            showName = showDir.name,
-                            localPath = f.absolutePath,
-                            fileSizeBytes = f.length(),
-                            downloadedAt = f.lastModified()
-                        ))
-                        added++
+            for ((dir, show) in knownFolders(registry)) {
+                for (f in dir.listFiles { f -> f.isFile }.orEmpty()) {
+                    if (f.extension.lowercase() !in setOf("m4a", "mp3", "mp4")) continue
+                    if (f.absolutePath in known) continue
+                    if (!isPlayable(f)) {
+                        // left behind by a download that was killed midway: nothing can play it, so don't adopt it
+                        AppLogger.w("DownloadManager", "Deleted unreadable leftover ${f.name} (${f.length()} bytes)")
+                        f.delete()
+                        continue
                     }
+                    registry.add(DownloadedFile(
+                        episodeUrl = "file://" + f.absolutePath,
+                        title = f.nameWithoutExtension.replace('_', ' ').trim(),
+                        date = dateRegex.find(f.name)?.value ?: fmt.format(java.util.Date(f.lastModified())),
+                        showName = show ?: dir.name,
+                        localPath = f.absolutePath,
+                        fileSizeBytes = f.length(),
+                        downloadedAt = f.lastModified()
+                    ))
+                    added++
                 }
             }
             if (added > 0) {
@@ -247,6 +326,58 @@ class DownloadManager(private val context: Context) {
     suspend fun episodesNeedingThumbnails(episodes: List<Episode>): List<Episode> = withContext(Dispatchers.IO) {
         val missing = registryMutex.withLock { loadRegistryInternal() }.filter { it.thumbnailUrl == null }.map { it.episodeUrl }.toHashSet()
         episodes.filter { it.url in missing }
+    }
+
+    /** Show name as printed on a cover when the episode has no picture of its own. */
+    private fun displayNameFor(showName: String): String =
+        TA3_SHOWS.find { it.name == showName }?.displayName
+            ?: STVR_SHOWS.find { it.name == showName }?.displayName
+            ?: TYZDEN_SHOWS.find { it.name == showName }?.displayName
+            ?: CustomChannelManager.getAllYouTubeChannels().find { it.name == showName }?.displayName
+            ?: showName
+
+    /**
+     * Gives downloads made before covers existed (or whose picture was unreachable at the time) their cover. A run
+     * stops after [budgetMs] (the next run carries on) so a big library never keeps a background worker busy for long.
+     * Returns how many files got one.
+     */
+    suspend fun embedMissingCovers(limit: Int = Int.MAX_VALUE, budgetMs: Long = 5 * 60 * 1000L): Int = withContext(Dispatchers.IO) {
+        var done = 0
+        val deadline = System.currentTimeMillis() + budgetMs
+        for (f in loadRegistryInternal()) {
+            if (done >= limit || System.currentTimeMillis() > deadline) break
+            val file = File(f.localPath)
+            if (!CoverArt.isEmbeddable(file) || !file.isFile || CoverArt.hasCover(file)) continue
+            if (!isPlayable(file)) {
+                // a download killed midway that was taken for a finished one: remove it so the episode can come again
+                AppLogger.w("DownloadManager", "Removed unreadable download ${file.name} (${file.length()} bytes)")
+                file.delete()
+                registryMutex.withLock { saveRegistryInternal(loadRegistryInternal().filter { it.localPath != f.localPath }) }
+                continue
+            }
+            if (CoverArt.embed(context, file, f.thumbnailUrl, f.date, displayNameFor(f.showName))) {
+                done++
+                notifyMediaStore(file)
+            }
+        }
+        // Audio files in the download folders (see [knownFolders]) that the registry doesn't know get the plain cover
+        // with the show name and the date from the file name or time.
+        val registry = loadRegistryInternal()
+        val tracked = registry.map { it.localPath }.toHashSet()
+        val dateRegex = Regex("""\d{4}-\d{2}-\d{2}""")
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        for ((dir, show) in knownFolders(registry)) {
+            for (file in dir.listFiles { f -> f.isFile }.orEmpty()) {
+                if (done >= limit || System.currentTimeMillis() > deadline) return@withContext done
+                if (file.absolutePath in tracked || !CoverArt.isEmbeddable(file) || CoverArt.hasCover(file)) continue
+                val date = dateRegex.find(file.name)?.value ?: fmt.format(java.util.Date(file.lastModified()))
+                if (CoverArt.embed(context, file, null, date, displayNameFor(show ?: dir.name))) {
+                    done++
+                    notifyMediaStore(file)
+                }
+            }
+        }
+        done
     }
 
     suspend fun cleanupOldDownloads(days: Int): Int = withContext(Dispatchers.IO) {
@@ -521,7 +652,9 @@ class DownloadManager(private val context: Context) {
         val durationStr = mediaInfo.mediaInformation?.duration
         val durationMs = (durationStr?.toDoubleOrNull() ?: 0.0) * 1000.0
 
-        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+        val part = partFile(outFile)
+        if (part.exists()) part.delete()
+        try { kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
             // Use -map_metadata -1 to discard the 1970 creation_time from the stream
             val session = com.arthenica.ffmpegkit.FFmpegKit.executeAsync(
                 "-y -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -i \"$m3u8Url\" -vn -c:a copy -map_metadata -1 " +
@@ -529,7 +662,7 @@ class DownloadManager(private val context: Context) {
                     "-metadata album=\"$safeMetaArtist\" " +
                     "-metadata title=\"$safeMetaTitle\" " +
                     "-metadata date=\"$isoDateTime\" " +
-                    "\"${outFile.absolutePath}\"",
+                    "${muxerFor(outFile)} \"${part.absolutePath}\"",
                 { session ->
                     if (com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
                         cont.resumeWith(Result.success(Unit))
@@ -552,7 +685,11 @@ class DownloadManager(private val context: Context) {
             cont.invokeOnCancellation {
                 com.arthenica.ffmpegkit.FFmpegKit.cancel(session.sessionId)
             }
+        } } catch (e: Throwable) {
+            part.delete()
+            throw e
         }
+        finish(part, outFile)
 
         // Verify that the output duration matches the expected duration
         if (durationMs > 0 && outFile.exists() && outFile.length() > 0) {
@@ -568,6 +705,9 @@ class DownloadManager(private val context: Context) {
                 }
             }
         }
+
+        // Cover picture for music apps (best effort; the backfill retries later if the picture is unreachable)
+        CoverArt.embed(context, outFile, episode.thumbnailUrl, episode.date, showDisplayName)
 
         // Parse date for setting file modification time
         try {
@@ -656,7 +796,7 @@ class DownloadManager(private val context: Context) {
 
             var lastReportedProgress = 0f
             val buffer = ByteArray(256 * 1024)  // 256 KB chunks — reduces syscall overhead vs 8 KB
-            java.io.BufferedOutputStream(FileOutputStream(outFile), 256 * 1024).use { out ->
+            java.io.BufferedOutputStream(FileOutputStream(partFile(outFile)), 256 * 1024).use { out ->
                 val input = response.body!!.byteStream()
                 var bytes = input.read(buffer)
                 while (bytes >= 0) {
@@ -676,6 +816,7 @@ class DownloadManager(private val context: Context) {
             }
         }
 
+        finish(partFile(outFile), outFile)
         notifyMediaStoreVideo(outFile)
 
         val record = DownloadedFile(
@@ -763,16 +904,21 @@ class DownloadManager(private val context: Context) {
                 "-metadata album=\"$safeMetaArtist\" " +
                 "-metadata title=\"$safeMetaTitle\" " +
                 "-metadata date=\"$isoDateTime\" " +
-                "\"${outFile.absolutePath}\""
+                "${muxerFor(outFile)} \"${partFile(outFile).absolutePath}\""
         )
         tempFile.delete()
 
         if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
+            partFile(outFile).delete()
             val failLog = session.failStackTrace ?: "Unknown error"
             throw Exception("FFmpeg metadata application failed: ${session.returnCode} - $failLog")
         }
+        finish(partFile(outFile), outFile)
 
         onProgress(1.0f)
+
+        // Cover picture for music apps (best effort; the backfill retries later if the picture is unreachable)
+        CoverArt.embed(context, outFile, episode.thumbnailUrl, episode.date, showDisplayName)
 
         // 7. Set file modification time from episode date
         try {
@@ -874,14 +1020,16 @@ class DownloadManager(private val context: Context) {
                 "-metadata album=\"$safeMetaArtist\" " +
                 "-metadata title=\"$safeMetaTitle\" " +
                 "-metadata date=\"$isoDateTime\" " +
-                "\"${outFile.absolutePath}\""
+                "${muxerFor(outFile)} \"${partFile(outFile).absolutePath}\""
         )
         tempVideo.delete()
         tempAudio.delete()
 
         if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
+            partFile(outFile).delete()
             throw Exception("FFmpeg muxing failed: ${session.returnCode} - ${session.failStackTrace}")
         }
+        finish(partFile(outFile), outFile)
 
         onProgress(1.0f)
 

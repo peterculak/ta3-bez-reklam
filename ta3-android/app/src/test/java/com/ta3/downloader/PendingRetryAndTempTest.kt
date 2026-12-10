@@ -43,14 +43,14 @@ class PendingRetryAndTempTest {
         assertFalse(StaleTempCleaner.isStale("x.m4a", now - 500 * h, now))   // finished files are never touched
     }
 
-    @Test fun cleanerRemovesOnlyStaleTmpFilesInChannelFolders() {
+    @Test fun cleanerRemovesOnlyStaleTmpFilesInDownloadFolders() {
         val root = Files.createTempDirectory("yt").toFile()
         val ch = File(root, "tvjojofficial").apply { mkdirs() }
         val now = System.currentTimeMillis()
         val dead = File(ch, "dead.m4a.tmp").apply { writeText("x"); setLastModified(now - 5 * 3_600_000L) }
         val live = File(ch, "live.m4a.tmp").apply { writeText("x"); setLastModified(now - 60_000L) }
         val done = File(ch, "done.m4a").apply { writeText("x"); setLastModified(now - 500 * 3_600_000L) }
-        assertEquals(1, StaleTempCleaner.cleanDir(root, now) { })
+        assertEquals(1, StaleTempCleaner.cleanFolders(listOf(ch), now) { })
         assertFalse(dead.exists()); assertTrue(live.exists()); assertTrue(done.exists())
         root.deleteRecursively()
     }
