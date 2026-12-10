@@ -118,9 +118,18 @@ object Playback {
                 .setArtist(channelLabel(file.showName))
                 .setSubtitle(listOf(channelLabel(file.showName), file.date).filter { it.isNotBlank() }.joinToString(" · "))
                 .setArtworkUri(downloadedThumbnail(file)?.let(Uri::parse))
+                .setExtras(android.os.Bundle().apply {
+                    putString(EXTRA_WHEN, listOfNotNull(file.date.takeIf { it.isNotBlank() }, file.time).joinToString(" "))
+                    putLong(EXTRA_SIZE, file.fileSizeBytes)
+                })
                 .build()
         )
         .build()
+
+    /** Broadcast date and time of a queue item ("2026-12-10 18:03"), for the player's episode list. */
+    const val EXTRA_WHEN = "when"
+    /** File size, the key for [com.ta3.downloader.ui.MediaDuration]'s cache. */
+    const val EXTRA_SIZE = "size"
 
     private fun start(context: Context, items: List<MediaItem>, index: Int) {
         val i = index.coerceIn(0, items.lastIndex)

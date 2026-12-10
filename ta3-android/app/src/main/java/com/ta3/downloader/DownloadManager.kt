@@ -312,13 +312,19 @@ class DownloadManager(private val context: Context) {
      */
     suspend fun backfillThumbnails(episodes: List<Episode>): Int = withContext(Dispatchers.IO) {
         val thumbs = episodes.mapNotNull { e -> e.thumbnailUrl?.let { e.url to it } }.toMap()
-        if (thumbs.isEmpty()) return@withContext 0
+        // broadcast times too: downloads saved before times were stored get theirs from the episode list
+        val times = episodes.mapNotNull { e -> e.time.takeIf { it.isNotBlank() }?.let { e.url to it } }.toMap()
+        if (thumbs.isEmpty() && times.isEmpty()) return@withContext 0
         registryMutex.withLock {
             val registry = loadRegistryInternal()
             var changed = 0
             val updated = registry.map { f ->
                 val t = if (f.thumbnailUrl == null) thumbs[f.episodeUrl] else null
-                if (t != null) { changed++; f.copy(thumbnailUrl = t) } else f
+                val time = if (f.time == null) times[f.episodeUrl] else null
+                if (t != null || time != null) {
+                    changed++
+                    f.copy(thumbnailUrl = t ?: f.thumbnailUrl, time = time ?: f.time)
+                } else f
             }
             if (changed > 0) saveRegistryInternal(updated)
             changed
@@ -727,6 +733,7 @@ class DownloadManager(private val context: Context) {
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
             source = source,
+            time = episode.time.takeIf { it.isNotBlank() },
             thumbnailUrl = episode.thumbnailUrl,
             coverKey = coverKey
         )
@@ -821,6 +828,7 @@ class DownloadManager(private val context: Context) {
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
             source = source,
+            time = episode.time.takeIf { it.isNotBlank() },
             thumbnailUrl = episode.thumbnailUrl
         )
         registryMutex.withLock {
@@ -936,6 +944,7 @@ class DownloadManager(private val context: Context) {
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
             source = source,
+            time = episode.time.takeIf { it.isNotBlank() },
             thumbnailUrl = episode.thumbnailUrl,
             coverKey = coverKey
         )
@@ -1048,6 +1057,7 @@ class DownloadManager(private val context: Context) {
             localPath = outFile.absolutePath,
             fileSizeBytes = outFile.length(),
             source = source,
+            time = episode.time.takeIf { it.isNotBlank() },
             thumbnailUrl = episode.thumbnailUrl
         )
         registryMutex.withLock {

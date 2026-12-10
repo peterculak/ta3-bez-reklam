@@ -33,14 +33,23 @@ fun downloadedThumbnail(file: DownloadedFile): String? =
         ?.groupValues?.get(1)?.let { com.ta3.downloader.YouTubeScraper.thumbnailFor(it) }
 
 /**
- * Downloaded list order: newest broadcast first. Ties (several episodes on one day) and entries without a
- * broadcast date (e.g. Prehraj.to) go by when they were downloaded.
+ * Downloaded list order: newest broadcast first, by date and then broadcast time where the source gives one.
+ * Without a broadcast time (STVR, JOJ archív, .týždeň, YouTube give only a date) the download time stands in;
+ * entries without a broadcast date (e.g. Prehraj.to) go by the day they were downloaded.
  */
 fun sortByBroadcast(files: List<DownloadedFile>): List<DownloadedFile> {
     fun day(f: DownloadedFile): String =
         f.date.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
             ?: java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(f.downloadedAt))
-    return files.sortedWith(compareByDescending<DownloadedFile> { day(it) }.thenByDescending { it.downloadedAt })
+    // Within a day: broadcast time ("HH:MM") where known, else the time of day it was downloaded, so entries
+    // with and without a broadcast time still interleave sensibly
+    fun clock(f: DownloadedFile): String =
+        f.time ?: java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(f.downloadedAt))
+    return files.sortedWith(
+        compareByDescending<DownloadedFile> { day(it) }
+            .thenByDescending { clock(it) }
+            .thenByDescending { it.downloadedAt }
+    )
 }
 
 fun formatFileSize(bytes: Long): String = when {

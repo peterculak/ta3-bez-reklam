@@ -153,6 +153,10 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
 
     @Suppress("UNUSED_EXPRESSION") tick // read so the values below refresh on player events
     val queue: List<MediaItem> = remember(tick) { (0 until c.mediaItemCount).map { c.getMediaItemAt(it) } }
+    // The same picture on every episode (a show logo) tells them apart no better than the title: then leave it out.
+    // Compared by the images themselves, since each episode often has its own link to an identical picture.
+    val artworks = remember(queue) { queue.mapNotNull { it.mediaMetadata.artworkUri }.distinct().take(6) }
+    val showPictures by androidx.compose.runtime.produceState(false, artworks) { value = picturesDiffer(context, artworks) }
     val current = c.currentMediaItemIndex
 
     Column(Modifier.fillMaxSize().background(if (landscape) Color.Black else MaterialTheme.colorScheme.background)) {
@@ -185,7 +189,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
                         )
                     }
                     itemsIndexed(queue, key = { i, it -> "$i|${it.mediaId}" }) { i, item ->
-                        EpisodeRow(item, playing = i == current, tick = tick) { Playback.jumpTo(context, c, i) }
+                        EpisodeRow(item, playing = i == current, tick = tick, showPicture = showPictures) { Playback.jumpTo(context, c, i) }
                     }
                 }
             }
@@ -241,13 +245,19 @@ private fun VideoArea(
         // Tap shows/hides the controls; double tap on the right/left half skips 10 s forward/back
         Box(
             Modifier.fillMaxSize().pointerInput(width) {
-                detectTapGestures(
-                    onTap = { controlsVisible = !controlsVisible; lastTouch = System.currentTimeMillis() },
-                    onDoubleTap = { o ->
+                // No onDoubleTap: that would hold every single tap back ~300 ms waiting for a second one.
+                // A tap toggles the controls at once; a second tap soon after undoes that toggle and skips instead.
+                var lastTap = 0L
+                detectTapGestures(onTap = { o ->
+                    val now = System.currentTimeMillis()
+                    controlsVisible = !controlsVisible
+                    lastTouch = now
+                    if (now - lastTap < 300) {
                         if (o.x > width / 2f) { c.seekForward(); skipFlash = 1 } else { c.seekBack(); skipFlash = -1 }
-                        skipAt = System.currentTimeMillis()
-                    }
-                )
+                        skipAt = now
+                        lastTap = 0L
+                    } else lastTap = now
+                })
             }
         )
         if (skipFlash != 0) {
@@ -258,7 +268,7 @@ private fun VideoArea(
                 Icon(if (skipFlash > 0) Icons.Filled.Forward10 else Icons.Filled.Replay10, null, tint = Color.White, modifier = Modifier.size(36.dp))
             }
         }
-        AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(controlsVisible, enter = fadeIn(androidx.compose.animation.core.tween(90)), exit = fadeOut(androidx.compose.animation.core.tween(150)), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
                 val touch = { lastTouch = System.currentTimeMillis() }
                 // Top: close · speed
@@ -318,37 +328,47 @@ private fun VideoArea(
 }
 
 @Composable
-private fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, onClick: () -> Unit) {
+private fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPicture: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     @Suppress("UNUSED_EXPRESSION") tick
     val finished = PlaybackPositions.isFinished(context, item.mediaId)
     val resumeAt = PlaybackPositions.resumeAt(context, item.mediaId)
+    val extras = item.mediaMetadata.extras
+    val whenText = extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }
+    val size = extras?.getLong(Playback.EXTRA_SIZE) ?: 0L
+    val seconds by androidx.compose.runtime.produceState<Int?>(null, item.mediaId) {
+        value = if (item.mediaId.startsWith("/")) com.ta3.downloader.ui.MediaDuration.of(item.mediaId, size) else null
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .background(if (playing) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            coil.compose.AsyncImage(
-                model = item.mediaMetadata.artworkUri, contentDescription = null,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-            )
-            if (playing) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
+        if (showPicture) {
+            Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                coil.compose.AsyncImage(
+                    model = item.mediaMetadata.artworkUri, contentDescription = null,
+                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+        } else {
+            // no picture: a play mark on the playing one, a tick on watched ones, so the column still reads at a glance
+            Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+                when {
+                    playing -> Icon(Icons.Filled.PlayArrow, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    finished -> Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 item.mediaMetadata.title?.toString() ?: "", style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal,
-                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                maxLines = 2, overflow = TextOverflow.Ellipsis
+                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
             )
             val status = when {
                 playing -> "Prehráva sa"
@@ -356,18 +376,11 @@ private fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, onClick: ()
                 resumeAt > 0 -> "Pokračovať od ${formatTime(resumeAt)}"
                 else -> null
             }
-            val date = item.mediaMetadata.subtitle?.toString()?.substringAfterLast(" · ")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (finished && !playing) {
-                    Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(
-                    listOfNotNull(date, status).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                listOfNotNull(whenText, seconds?.let { com.ta3.downloader.ui.formatDuration(it) }, status).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -408,4 +421,29 @@ private fun SeekBar(fraction: Float, onDrag: (Float) -> Unit, onDragEnd: () -> U
                 .background(accent)
         )
     }
+}
+
+/** Whether the pictures behind [uris] look different from each other (tiny grey thumbnails compared). */
+private suspend fun picturesDiffer(context: android.content.Context, uris: List<android.net.Uri>): Boolean {
+    if (uris.size < 2) return false
+    val loader = coil.Coil.imageLoader(context)
+    val prints = uris.mapNotNull { uri ->
+        val result = loader.execute(
+            coil.request.ImageRequest.Builder(context).data(uri).size(16, 9)
+                .scale(coil.size.Scale.FILL).allowHardware(false).build()
+        )
+        val bmp = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@mapNotNull null
+        val small = android.graphics.Bitmap.createScaledBitmap(bmp, 16, 9, true)
+        IntArray(16 * 9) { i ->
+            val p = small.getPixel(i % 16, i / 16)
+            (android.graphics.Color.red(p) + android.graphics.Color.green(p) + android.graphics.Color.blue(p)) / 3
+        }
+    }
+    if (prints.size < 2) return false
+    val first = prints.first()
+    // average brightness difference per point; identical pictures stay near 0 even when re-encoded
+    // measured: one show template with other text/crops 0-25, real episode pictures 30-90
+    val diffs = prints.drop(1).map { p -> p.indices.sumOf { kotlin.math.abs(p[it] - first[it]) } / p.size }
+    com.ta3.downloader.AppLogger.d("Player", "picture diffs ${uris.size} uris, ${prints.size} loaded: $diffs")
+    return diffs.any { it > 28 }
 }

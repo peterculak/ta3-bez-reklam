@@ -18,6 +18,25 @@ class SortByBroadcastTest {
         assertEquals(listOf("b", "c", "a"), sortByBroadcast(list).map { it.title })
     }
 
+    @Test fun sameDayGoesByBroadcastTimeBeforeDownloadTime() {
+        val list = listOf(
+            f("18:06", "2026-12-10", 900).copy(time = "18:06"),
+            f("18:29", "2026-12-10", 100).copy(time = "18:29"),
+            f("13:57", "2026-12-10", 999).copy(time = "13:57")
+        )
+        assertEquals(listOf("18:29", "18:06", "13:57"), sortByBroadcast(list).map { it.title })
+    }
+
+    @Test fun missingBroadcastTimeUsesDownloadTimeOfDay() {
+        fun at(hm: String) = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).parse("2026-12-10 $hm")!!.time
+        val list = listOf(
+            f("aired 18:00", "2026-12-10", at("23:00")).copy(time = "18:00"),
+            f("no time, got 20:00", "2026-12-10", at("20:00")),
+            f("aired 21:00", "2026-12-10", at("23:30")).copy(time = "21:00")
+        )
+        assertEquals(listOf("aired 21:00", "no time, got 20:00", "aired 18:00"), sortByBroadcast(list).map { it.title })
+    }
+
     @Test fun missingDateFallsBackToDownloadDay() {
         val dec6 = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).parse("2026-12-06 12:00")!!.time
         val list = listOf(f("film", "", dec6), f("tv", "2026-12-05", dec6 + 1))
