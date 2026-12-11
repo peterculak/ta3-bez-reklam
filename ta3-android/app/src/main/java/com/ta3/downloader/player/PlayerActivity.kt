@@ -63,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -241,8 +242,8 @@ private fun VideoArea(
     @Suppress("UNUSED_EXPRESSION") tick
     var controlsVisible by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var skipFlash by remember { mutableIntStateOf(0) } // -1 back, +1 forward, 0 none
-    var skipAt by remember { mutableLongStateOf(0L) }
+    // double tap: Prime's pill and the seek bar with its times on their own, on Prime's measured timeline
+    val skip = rememberSkipFeedback()
     var dragging by remember { mutableStateOf<Float?>(null) }
     val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
     val duration = c.duration.takeIf { it > 0 } ?: 0L
@@ -253,7 +254,6 @@ private fun VideoArea(
         if (controlsVisible && playing) { delay(3500); controlsVisible = false }
     }
     LaunchedEffect(panelOpen) { if (panelOpen) controlsVisible = false }
-    LaunchedEffect(skipAt) { if (skipAt > 0) { delay(650); skipFlash = 0 } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val width = constraints.maxWidth
@@ -289,27 +289,29 @@ private fun VideoArea(
                     onDragEnd = { if (pulled < -48.dp.toPx()) swipeUp?.invoke() }
                 ) { _, dy -> pulled += dy }
             }.pointerInput(width) {
-                // No onDoubleTap: that would hold every single tap back ~300 ms waiting for a second one.
-                // A tap toggles the controls at once; a second tap soon after undoes that toggle and skips instead.
-                var lastTap = 0L
-                detectTapGestures(onTap = { o ->
-                    val now = System.currentTimeMillis()
-                    controlsVisible = !controlsVisible
-                    lastTouch = now
-                    if (now - lastTap < 300) {
-                        if (o.x > width / 2f) { c.seekForward(); skipFlash = 1 } else { c.seekBack(); skipFlash = -1 }
-                        skipAt = now
-                        lastTap = 0L
-                    } else lastTap = now
-                })
+                // Prime: a double tap never flashes the controls (a single tap waits for a possible second one)
+                // and hides them if they were up
+                detectTapGestures(
+                    onTap = { controlsVisible = !controlsVisible; lastTouch = System.currentTimeMillis() },
+                    onDoubleTap = { o ->
+                        if (o.x > width / 2f) { c.seekForward(); skip.trigger(1) } else { c.seekBack(); skip.trigger(-1) }
+                        controlsVisible = false
+                    }
+                )
             }
         )
-        if (skipFlash != 0) {
-            Box(
-                Modifier.align(if (skipFlash > 0) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 40.dp)
-                    .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(16.dp)
+        // Prime, sideways: the pill on the screen's middle line, centred at 20% / 79.5% of its width
+        SkipPillAt(skip, left = 0.2f, right = 0.795f)
+        // the seek bar and the time on their own while a double tap's feedback shows (the controls are hidden)
+        if (!controlsVisible && skip.bar.value > 0f) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp)
+                    .graphicsLayer { alpha = skip.bar.value }
             ) {
-                Icon(if (skipFlash > 0) Icons.Filled.Forward10 else Icons.Filled.Replay10, null, tint = Color.White, modifier = Modifier.size(36.dp))
+                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
+                    Text("${formatTime(position)} / ${formatTime(duration)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                }
+                SeekBar(fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f, active = false, onDrag = {}, onDragEnd = {})
             }
         }
         AnimatedVisibility(controlsVisible, enter = fadeIn(androidx.compose.animation.core.tween(90)), exit = fadeOut(androidx.compose.animation.core.tween(150)), modifier = Modifier.fillMaxSize()) {

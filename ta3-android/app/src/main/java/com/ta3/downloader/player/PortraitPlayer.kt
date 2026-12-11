@@ -121,6 +121,42 @@ private fun measuredTween(at: IntArray, v: FloatArray) = androidx.compose.animat
     for (i in at.indices) v[i] at at[i] using LinearEasing
 }
 
+/** The double-tap feedback: which way, the pill's and the seek bar's opacity, run on Prime's measured timeline. */
+internal class SkipFeedback(val pill: Animatable<Float, *>, val bar: Animatable<Float, *>) {
+    var dir by mutableIntStateOf(0)
+    var key by mutableLongStateOf(0L)
+    fun trigger(direction: Int) { dir = direction; key = System.nanoTime() }
+}
+
+@Composable
+internal fun rememberSkipFeedback(): SkipFeedback {
+    val fb = remember { SkipFeedback(Animatable(0f), Animatable(0f)) }
+    LaunchedEffect(fb.key) {
+        if (fb.key == 0L) return@LaunchedEffect
+        coroutineScope {
+            launch { fb.pill.snapTo(0f); fb.pill.animateTo(1f, measuredTween(SKIP_PILL_IN_AT, SKIP_PILL_IN)) }
+            launch { fb.bar.animateTo(1f, measuredTween(SKIP_BAR_IN_AT, SKIP_BAR_IN)) }
+            delay(SKIP_HOLD_MS)
+        }
+        fb.pill.snapTo(0f)        // the pill goes in one frame
+        fb.dir = 0
+        fb.bar.animateTo(0f, measuredTween(SKIP_BAR_OUT_AT, SKIP_BAR_OUT))
+    }
+    return fb
+}
+
+/** The pill, centred vertically in the parent, its centre at [left] or [right] of the parent's width. */
+@Composable
+internal fun SkipPillAt(fb: SkipFeedback, left: Float, right: Float) {
+    val dir = fb.dir
+    if (dir == 0) return
+    SkipPill(dir, Modifier.graphicsLayer { alpha = fb.pill.value }.layout { m, k ->
+        val pl = m.measure(k.copy(minWidth = 0, minHeight = 0))
+        val cx = k.maxWidth * (if (dir > 0) right else left)
+        layout(k.maxWidth, k.maxHeight) { pl.place((cx - pl.width / 2f).toInt(), (k.maxHeight - pl.height) / 2) }
+    })
+}
+
 /** Prime's skip pill: 104 px tall on its 1080 px screen, 14 dp either side, 44 px digits, a 34x30 px double triangle. */
 @Composable
 private fun SkipPill(dir: Int, modifier: Modifier) {
@@ -201,25 +237,11 @@ internal fun PortraitPlayer(
     var controlsVisible by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // double tap: Prime's pill ("+10 ▶▶" / "◀◀ -10") and its seek bar, timed as measured (see SKIP_*)
-    var skipDir by remember { mutableIntStateOf(0) }
-    var skipKey by remember { mutableLongStateOf(0L) }
-    val skipPill = remember { Animatable(0f) }
-    val skipBar = remember { Animatable(0f) }
+    val skip = rememberSkipFeedback()
     var seeking by remember { mutableStateOf<Float?>(null) }
     val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
     val duration = c.duration.takeIf { it > 0 } ?: 0L
     LaunchedEffect(controlsVisible, lastTouch, playing) { if (controlsVisible && playing) { delay(3500); controlsVisible = false } }
-    LaunchedEffect(skipKey) {
-        if (skipKey == 0L) return@LaunchedEffect
-        coroutineScope {
-            launch { skipPill.snapTo(0f); skipPill.animateTo(1f, measuredTween(SKIP_PILL_IN_AT, SKIP_PILL_IN)) }
-            launch { skipBar.animateTo(1f, measuredTween(SKIP_BAR_IN_AT, SKIP_BAR_IN)) }
-            delay(SKIP_HOLD_MS)
-        }
-        skipPill.snapTo(0f)        // the pill goes in one frame
-        skipDir = 0
-        skipBar.animateTo(0f, measuredTween(SKIP_BAR_OUT_AT, SKIP_BAR_OUT))
-    }
     val touch = { lastTouch = System.currentTimeMillis() }
     // 0 = normal, 1 = cinema; a little past either end while the finger pulls further
     val p = remember { Animatable(0f) }
@@ -377,9 +399,8 @@ internal fun PortraitPlayer(
                             detectTapGestures(
                                 onTap = { controlsVisible = !controlsVisible; lastTouch = System.currentTimeMillis() },
                                 onDoubleTap = { o ->
-                                    if (o.x > half) { c.seekForward(); skipDir = 1 } else { c.seekBack(); skipDir = -1 }
+                                    if (o.x > half) { c.seekForward(); skip.trigger(1) } else { c.seekBack(); skip.trigger(-1) }
                                     controlsVisible = false
-                                    skipKey = System.nanoTime()
                                 }
                             )
                         }
@@ -387,12 +408,8 @@ internal fun PortraitPlayer(
             }
             // dimmed while the controls show
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = controls }.background(Color.Black.copy(alpha = 0.45f)))
-            if (skipDir != 0) SkipPill(skipDir, Modifier.graphicsLayer { alpha = skipPill.value }.layout { m, k ->
-                // centred on the picture's middle line, at 22.3% / 76.7% of its width (Prime)
-                val pl = m.measure(k.copy(minWidth = 0, minHeight = 0))
-                val cx = k.maxWidth * (if (skipDir > 0) 0.767f else 0.223f)
-                layout(k.maxWidth, k.maxHeight) { pl.place((cx - pl.width / 2f).toInt(), (k.maxHeight - pl.height) / 2) }
-            })
+            // centred on the picture's middle line, at 22.3% / 76.7% of its width (Prime, upright)
+            SkipPillAt(skip, left = 0.223f, right = 0.767f)
             if (controls > 0f) IconButton(
                 onClick = { touch(); onFullscreen(true) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp).graphicsLayer { alpha = controls }
@@ -436,7 +453,7 @@ internal fun PortraitPlayer(
             }
 
         }
-        val barShown = maxOf(controls, skipBar.value)
+        val barShown = maxOf(controls, skip.bar.value)
         if (barShown > 0f) {
             // seek bar: Prime's measured path and fade (see SEEK_*); a double tap shows it on its own
             val barHalf = with(density) { 14.dp.toPx() }
@@ -445,7 +462,7 @@ internal fun PortraitPlayer(
                 Modifier.fillMaxWidth()
                     .offset { IntOffset(0, barY().toInt()) }
                     .padding(horizontal = 12.dp)
-                    .graphicsLayer { alpha = maxOf(controls, skipBar.value) * curve(p.value, SEEK_AT, SEEK_ALPHA) }
+                    .graphicsLayer { alpha = maxOf(controls, skip.bar.value) * curve(p.value, SEEK_AT, SEEK_ALPHA) }
             ) {
                 SeekBar(
                     fraction = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
