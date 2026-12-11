@@ -5,12 +5,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -67,14 +63,14 @@ fun DownloaderApp(viewModel: MainViewModel) {
     // The old collapsing header is gone (bottom bar instead); the helper stays off for screens that still use it
     val headerCollapse = remember { HeaderCollapse() }
 
-    // Screen changes animate through one seekable transition, so the back swipe can drive it with the finger
+    // Screen changes fade, like Prime
     val screen = screenOf(state)
     val nav = remember { SeekableTransitionState(screen) }
     LaunchedEffect(screen) {
         if (nav.currentState == screen && nav.targetState == screen) return@LaunchedEffect
         if (nav.targetState != screen) {
-            // Put the new screen up at its start position first and let that (slow) first frame pass; otherwise the
-            // slide's clock runs while the page is being built and it pops in at the end instead of sliding.
+            // Put the new screen up (invisible) first and let that slow first frame pass; otherwise the fade's
+            // clock runs while the page is being built and it pops in at the end instead of fading.
             nav.seekTo(0f, screen)
             withFrameNanos { }
             withFrameNanos { }
@@ -82,18 +78,8 @@ fun DownloaderApp(viewModel: MainViewModel) {
         nav.animateTo(screen)
     }
 
-    // back: show → channel → channels → Home. While swiping, the page shrinks over the one back leads to (Prime does this);
-    // let go to go back, swipe away to stay. The film page handles its own back on top of this.
-    PredictiveBackHandler(enabled = viewModel.backOf(state) != null) { progress ->
-        val target = viewModel.backOf(viewModel.state.value)?.let(::screenOf)
-        try {
-            progress.collect { e -> if (target != null && target != nav.currentState) nav.seekTo(e.progress, target) }
-            viewModel.back()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            scope.launch { nav.animateTo(nav.currentState) }
-            throw e
-        }
-    }
+    // back: show → channel → channels → Home (the film page handles its own back on top of this)
+    androidx.activity.compose.BackHandler(enabled = viewModel.backOf(state) != null) { viewModel.back() }
 
     CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse) {
     Scaffold(
@@ -261,32 +247,20 @@ private fun screenOf(st: UiState): Screen {
 }
 
 /**
- * How one screen replaces another. Going deeper (channel → show) the new page slides in a little from the right;
- * going back the page shrinks away with rounded corners over the one under it, like Prime. Bottom-bar switches just fade.
+ * How one screen replaces another, copied from Prime: opening something dims the page to dark and the new one fades
+ * in after it; back is a plain crossfade. Nothing slides or shrinks.
  */
 private fun AnimatedContentTransitionScope<Screen>.navTransform(): ContentTransform {
     val from = initialState
     val to = targetState
-    return when {
-        // a different bottom-bar place fades, unless something was opened from it (a show from Home or Search)
-        from.depth == to.depth || (from.dest != to.dest && to.depth < from.depth) ->
-            fadeIn(tween(160, delayMillis = 40)) togetherWith fadeOut(tween(110))
-        to.depth > from.depth ->
-            // the new page turns solid fast, so the two pages' text never shows through each other for long
-            (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(100))) togetherWith
-                (scaleOut(tween(280), targetScale = 0.96f) + fadeOut(tween(1, delayMillis = 279)))
-        else ->
-            ((scaleIn(tween(300), initialScale = 0.96f) + fadeIn(tween(300), initialAlpha = 0.35f)) togetherWith
-                // the page stays solid while it shrinks (no see-through text over the page beneath); it fades only at the very end
-                (scaleOut(tween(300, easing = LinearEasing), targetScale = 0.7f) + slideOutHorizontally(tween(300, easing = LinearEasing)) { it / 10 } +
-                    fadeOut(tween(90, delayMillis = 210, easing = LinearEasing))))
-                .apply { targetContentZIndex = -1f }   // the page we go back to sits under the one shrinking away
-    }
+    val opening = to.depth > from.depth
+    return if (opening) fadeIn(tween(200, delayMillis = 120)) togetherWith fadeOut(tween(150))
+    else fadeIn(tween(250)) togetherWith fadeOut(tween(250))
 }
 
 /**
- * The screens with their transitions. A screen on its way out is drawn with the state it last had (so a show page
- * doesn't go blank while it shrinks away), and the one the back swipe reveals with the state back will lead to.
+ * The screens with their transitions. A screen on its way out is drawn with the state it last had, so a show page
+ * doesn't go blank while it fades out.
  * Each screen keeps its remembered UI state (saveable) while it's off screen.
  */
 @Composable
@@ -306,10 +280,7 @@ private fun AnimatedScreens(state: UiState, viewModel: MainViewModel, nav: Seeka
             screen -> state
             else -> viewModel.backOf(state)?.takeIf { screenOf(it) == key } ?: lastState[key] ?: state
         }
-        // rounded corners only on a page shrinking away on back
-        val goingBack = nav.targetState.dest == key.dest && nav.targetState.depth < key.depth
-        val corner by transition.animateDp(transitionSpec = { tween(300, easing = LinearEasing) }, label = "corner") { if (goingBack && it == EnterExitState.PostExit) 40.dp else 0.dp }
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(bg)) {
+        Box(Modifier.fillMaxSize().background(bg)) {
             saveable.SaveableStateProvider(key.toString()) {
                 ScreenContent(shown, viewModel, pad)
             }
