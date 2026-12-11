@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -89,7 +91,15 @@ private val PILL_GREY = Color(0xFF33373D)
 private const val SETTLE_DOWN_STIFFNESS = 260f
 private const val SETTLE_UP_STIFFNESS = 200f
 private const val FADE_MS = 200          // the sheet and the bottom strip fading in or out
-private const val SHEET_SPEED = 0.55f    // the sheet sinks this much faster than the picture
+// The sheet, measured on Prime: while a swipe down is under way its top edge sits 24 px plus 0.523 x the picture's
+// travel below the picture (the handle turns into a ^ and the contents drop 7 px, within one frame of the swipe
+// starting); otherwise it hangs right on the picture. It stays fully visible while the finger moves, fades out over
+// 160 ms after letting go into cinema mode, and fades back in over 210 ms, 30 ms after letting go on the way up.
+private const val SHEET_SPEED = 0.523f
+private const val SHEET_DRAG_DROP = 24f       // px on Prime's screen (see PRIME_VIDEO_H)
+private const val SHEET_CONTENT_DROP = 7f
+// the picture may be pulled up to 60 px under the dark band behind the status bar (Prime)
+private const val OVERSHOOT_UP = 60f
 
 /*
  * Prime's play row and seek bar during the swipe, measured frame by frame from a screen recording of Prime on this
@@ -152,6 +162,9 @@ internal fun PortraitPlayer(
     val p = remember { Animatable(0f) }
     var focused by remember { mutableStateOf(false) }
     var travel by remember { mutableStateOf(1f) }
+    var overshootUp by remember { mutableStateOf(0.075f) }
+    // a swipe down from the normal layout is under way (the sheet's "dragging" look)
+    var sheetDragging by remember { mutableStateOf(false) }
     // velocity: the finger's speed on letting go, in px/s (down positive)
     val settle: (Boolean, Float) -> Unit = { on, velocity ->
         focused = on
@@ -161,17 +174,26 @@ internal fun PortraitPlayer(
                 androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = if (on) SETTLE_DOWN_STIFFNESS else SETTLE_UP_STIFFNESS, visibilityThreshold = 0.0005f),
                 initialVelocity = velocity / travel
             )
+            sheetDragging = false
         }
     }
     val drag = FocusDrag(
         // a finger on the screen keeps the controls up (or hidden) as they are: restart their hide timer
-        move = { dy -> lastTouch = System.currentTimeMillis(); scope.launch { p.snapTo((p.value + dy / travel).coerceIn(-0.035f, 1.05f)) } },
+        move = { dy ->
+            lastTouch = System.currentTimeMillis()
+            if (!focused) sheetDragging = true
+            scope.launch { p.snapTo((p.value + dy / travel).coerceIn(-overshootUp, 1.05f)) }
+        },
         end = { v -> settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 0.65f; else -> p.value > 0.35f }, v) }
     )
     BackHandler(enabled = focused) { settle(false, 0f) }
 
     val controls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(if (controlsVisible) 90 else 150), label = "controls")
-    val sheetAlpha by animateFloatAsState(if (focused) 0f else 1f, tween(FADE_MS), label = "sheet")
+    val sheetAlpha by animateFloatAsState(
+        if (focused) 0f else 1f,
+        if (focused) tween(160, easing = LinearEasing) else tween(210, delayMillis = 30, easing = LinearEasing),
+        label = "sheet"
+    )
     val stripAlpha by animateFloatAsState(if (focused) 1f else 0f, tween(FADE_MS), label = "strip")
 
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
@@ -189,6 +211,8 @@ internal fun PortraitPlayer(
         // cinema: the picture in the middle between the status bar and the navigation bar
         val centreTop = statusTop + (screenH - navBottom - statusTop - videoH) / 2f
         travel = (centreTop - statusTop).coerceAtLeast(1f)
+        val scale = videoH / PRIME_VIDEO_H
+        overshootUp = OVERSHOOT_UP * scale / travel
         val videoTop = { statusTop + p.value * travel }
         val ramp = { from: Float, width: Float -> ((p.value - from) / width).coerceIn(0f, 1f) }
 
@@ -196,20 +220,31 @@ internal fun PortraitPlayer(
         if (sheetAlpha > 0f) {
             val listState = rememberLazyListState()
             LaunchedEffect(current) { if (current >= 3) listState.animateScrollToItem(current + 1) }
+            val dragGap = { if (sheetDragging) SHEET_DRAG_DROP * scale + (videoTop() - statusTop) * SHEET_SPEED else 0f }
             Column(
                 Modifier.fillMaxWidth().height(dp(screenH - statusTop - videoH))
-                    .offset { IntOffset(0, (videoTop() + videoH + (videoTop() - statusTop) * SHEET_SPEED).toInt()) }
+                    .offset { IntOffset(0, (videoTop() + videoH + dragGap()).toInt()) }
                     .graphicsLayer { alpha = sheetAlpha }
                     .background(SHEET_BG)
+                    // the contents drop only 7 px when the sheet's edge drops 24
+                    .graphicsLayer { translationY = if (sheetDragging) (SHEET_CONTENT_DROP - SHEET_DRAG_DROP) * scale else 0f }
             ) {
-                Box(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(35.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(HANDLE))
+                // Prime: handle 41-50 px under the sheet's edge, pill top at 74 px, pill 109 px tall (2.875 px per dp)
+                Box(Modifier.fillMaxWidth().padding(top = 14.6.dp, bottom = 7.95.dp).height(3.5.dp), contentAlignment = Alignment.Center) {
+                    if (sheetDragging) androidx.compose.foundation.Canvas(Modifier.requiredSize(30.dp, 8.dp).offset(y = (-2).dp)) {
+                        val w = 3.dp.toPx()
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w / 2, size.height - w / 2); lineTo(size.width / 2, w / 2); lineTo(size.width - w / 2, size.height - w / 2)
+                        }
+                        drawPath(path, HANDLE, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                    } else Box(Modifier.width(35.dp).height(3.5.dp).clip(RoundedCornerShape(2.dp)).background(HANDLE))
                 }
                 LazyColumn(state = listState, userScrollEnabled = !focused, contentPadding = PaddingValues(bottom = dp(navBottom.toFloat()) + 8.dp)) {
                     if (queue.size > 1) item {
                         Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
-                            Text("Epizódy", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).padding(horizontal = 14.dp, vertical = 5.dp))
+                            Box(Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(horizontal = 15.5.dp), contentAlignment = Alignment.Center) {
+                                Text("Epizódy", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            }
                         }
                     }
                     // like Prime's sheet: straight into the list, no title block (a lone item is the list's one row)
@@ -283,6 +318,9 @@ internal fun PortraitPlayer(
             ) { Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp)) }
         }
 
+        // the dark band behind the status bar stays on top: the picture slides under it when pulled up too far
+        Box(Modifier.fillMaxWidth().height(dp(statusTop.toFloat())).background(PLAYER_BG))
+
         if (controls > 0f) {
             // top row: fixed at the top of the screen in both modes
             Row(
@@ -318,7 +356,6 @@ internal fun PortraitPlayer(
 
             // seek bar: Prime's measured path and fade (see SEEK_*)
             val barHalf = with(density) { 14.dp.toPx() }
-            val scale = videoH / PRIME_VIDEO_H
             val barY = { videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - barHalf }
             Column(
                 Modifier.fillMaxWidth()
