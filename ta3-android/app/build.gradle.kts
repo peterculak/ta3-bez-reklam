@@ -14,7 +14,7 @@ fun gitCommitCount(): Int = try {
     p.inputStream.bufferedReader().readText().trim().toInt().also { p.waitFor() }
 } catch (e: Exception) { 1 }
 val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: gitCommitCount()
-val appVersionName: String = (project.findProperty("versionName") as String?) ?: "1.0.$appVersionCode"
+val appVersionName: String = (project.findProperty("versionName") as String?) ?: "2.0.$appVersionCode"
 
 android {
     namespace = "com.ta3.downloader"

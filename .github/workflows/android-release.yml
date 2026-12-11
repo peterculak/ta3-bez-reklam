@@ -75,7 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           CODE=$(git rev-list --count HEAD -- .) # same formula as app/build.gradle.kts
-          TAG="v1.0.$CODE"
+          TAG="v2.0.$CODE"
           APK="ta3-downloader-$TAG.apk"
           cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "$APK"
           if gh release view "$TAG" >/dev/null 2>&1; then
