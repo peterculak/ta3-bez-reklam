@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,6 +102,8 @@ private const val SHEET_DRAG_DROP = 24f       // px on Prime's screen (see PRIME
 private const val SHEET_CONTENT_DROP = 7f
 // the picture may be pulled up to 60 px under the dark band behind the status bar (Prime)
 private const val OVERSHOOT_UP = 60f
+private const val TAP_GLIDE_MS = 600
+private const val TAP_FADE_MS = 200
 
 /*
  * Prime's play row and seek bar during the swipe, measured frame by frame from a screen recording of Prime on this
@@ -181,11 +184,25 @@ internal fun PortraitPlayer(
             sheetDragging = false
         }
     }
+    // A tap (Prime's X-Ray pill, or the ^ strip in cinema mode) glides the picture on a fixed curve, measured on
+    // Prime: cubic-bezier(0.4, 0, 0, 1) over 600 ms both ways; the sheet fades over 200 ms from the tap and keeps
+    // the ^ and the gap until the picture is home.
+    var byTap by remember { mutableStateOf(false) }
+    val glide: (Boolean) -> Unit = { on ->
+        focused = on
+        byTap = true
+        sheetDragging = true
+        scope.launch {
+            p.animateTo(if (on) 1f else 0f, tween(TAP_GLIDE_MS, easing = CubicBezierEasing(0.4f, 0f, 0f, 1f)))
+            sheetDragging = false
+        }
+    }
     val drag = FocusDrag(
         // a finger on the screen keeps the controls up (or hidden) as they are: restart their hide timer
         move = { dy ->
             lastTouch = System.currentTimeMillis()
             sheetDragging = true
+            byTap = false
             scope.launch { p.snapTo((p.value + dy / travel).coerceIn(-overshootUp, 1.05f)) }
         },
         end = { v -> settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 0.65f; else -> p.value > 0.35f }, v) }
@@ -195,7 +212,11 @@ internal fun PortraitPlayer(
     val controls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(if (controlsVisible) 90 else 150), label = "controls")
     val sheetAlpha by animateFloatAsState(
         if (focused) 0f else 1f,
-        if (focused) tween(160, easing = LinearEasing) else tween(210, delayMillis = 30, easing = LinearEasing),
+        when {
+            byTap -> tween(TAP_FADE_MS, easing = LinearEasing)
+            focused -> tween(160, easing = LinearEasing)
+            else -> tween(210, delayMillis = 30, easing = LinearEasing)
+        },
         label = "sheet"
     )
     val stripAlpha by animateFloatAsState(if (focused) 1f else 0f, tween(FADE_MS), label = "strip")
@@ -246,7 +267,8 @@ internal fun PortraitPlayer(
                 LazyColumn(state = listState, userScrollEnabled = !focused, contentPadding = PaddingValues(bottom = dp(navBottom.toFloat()) + 8.dp)) {
                     if (queue.size > 1) item {
                         Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
-                            Box(Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(horizontal = 15.5.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(Color.White)
+                                .clickable(enabled = !focused) { glide(true) }.padding(horizontal = 15.5.dp), contentAlignment = Alignment.Center) {
                                 Text("Epizódy", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                             }
                         }
@@ -401,7 +423,7 @@ internal fun PortraitPlayer(
                         .offset { IntOffset(0, (videoTop() - centreTop).toInt().coerceAtMost(0)) }
                         .padding(bottom = dp(navBottom.toFloat()) + 14.dp)
                         .graphicsLayer { alpha = strip }
-                        .pointerInput(Unit) { detectTapGestures { settle(false, 0f) } },
+                        .pointerInput(Unit) { detectTapGestures { glide(false) } },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(Icons.Filled.KeyboardArrowUp, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(30.dp))
