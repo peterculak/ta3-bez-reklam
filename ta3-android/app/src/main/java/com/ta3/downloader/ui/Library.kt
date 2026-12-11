@@ -171,8 +171,17 @@ fun channelPicture(tab: Tab, vm: MainViewModel, state: UiState): String? = when 
 
 /** A show's picture: the one kept from its last list, else its newest downloaded episode's. */
 fun showPicture(ref: ShowRef, state: UiState): String? =
-    state.showPictures[ref.name]
-        ?: sortByBroadcast(state.downloadedFiles.filter { it.showName == ref.name }).firstNotNullOfOrNull { downloadedThumbnail(it) }
+    state.showPictures[ref.name] ?: newestPictures(state.downloadedFiles)[ref.name]
+
+/** Each show's newest downloaded picture, worked out once per downloads list (tiles ask for it on every draw). */
+private fun newestPictures(files: List<com.ta3.downloader.DownloadedFile>): Map<String, String> {
+    lastPictures?.let { (list, map) -> if (list === files) return map }
+    val map = HashMap<String, String>()
+    for (f in sortByBroadcast(files)) if (f.showName !in map) downloadedThumbnail(f)?.let { map[f.showName] = it }
+    lastPictures = files to map
+    return map
+}
+@Volatile private var lastPictures: Pair<List<com.ta3.downloader.DownloadedFile>, Map<String, String>>? = null
 
 /** A tile with its name and one grey line under it. */
 @Composable

@@ -29,7 +29,7 @@ fun channelLabel(showName: String): String = when {
  * for that video, which needs no stored address.
  */
 fun downloadedThumbnail(file: DownloadedFile): String? =
-    file.thumbnailUrl ?: Regex("""(?:youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})""").find(file.episodeUrl)
+    file.thumbnailUrl ?: YOUTUBE_ID.find(file.episodeUrl)
         ?.groupValues?.get(1)?.let { com.ta3.downloader.YouTubeScraper.thumbnailFor(it) }
 
 /**
@@ -38,20 +38,27 @@ fun downloadedThumbnail(file: DownloadedFile): String? =
  * entries without a broadcast date (e.g. Prehraj.to) go by the day they were downloaded.
  */
 fun sortByBroadcast(files: List<DownloadedFile>): List<DownloadedFile> {
-    fun day(f: DownloadedFile): String =
-        f.date.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
-            ?: java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(f.downloadedAt))
+    // Each file's sort key is worked out once (not on every comparison: that made Home take ~150 ms to appear).
     // Within a day: broadcast time ("HH:MM") where known, else the time of day it was downloaded, so entries
-    // with and without a broadcast time still interleave sensibly
-    fun clock(f: DownloadedFile): String =
-        f.time ?: java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(f.downloadedAt))
-    return files.sortedWith(
-        compareByDescending<DownloadedFile> { day(it) }
-            .thenByDescending { clock(it) }
-            .thenByDescending { it.downloadedAt }
-    )
+    // with and without a broadcast time still interleave sensibly.
+    val zone = java.time.ZoneId.systemDefault()
+    fun key(f: DownloadedFile): String {
+        val at by lazy { java.time.Instant.ofEpochMilli(f.downloadedAt).atZone(zone) }
+        val day = f.date.takeIf { ISO_DAY.matches(it) } ?: DAY_FORMAT.format(at)
+        val clock = f.time ?: CLOCK_FORMAT.format(at)
+        return "$day $clock"
+    }
+    return files.map { it to key(it) }
+        .sortedWith(compareByDescending<Pair<DownloadedFile, String>> { it.second }.thenByDescending { it.first.downloadedAt })
+        .map { it.first }
 }
 
+private val TITLE_SEPARATOR = Regex("""^\s*[:|–—-]\s+""")
+private val TITLE_COLON = Regex("""^:\s*""")
+private val YOUTUBE_ID = Regex("""(?:youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})""")
+private val ISO_DAY = Regex("""\d{4}-\d{2}-\d{2}""")
+private val DAY_FORMAT = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd", java.util.Locale.US)
+private val CLOCK_FORMAT = java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.US)
 fun formatFileSize(bytes: Long): String = when {
     bytes >= 1_073_741_824 -> "%.1f GB".format(bytes / 1_073_741_824.0)
     bytes >= 10_485_760    -> "%.0f MB".format(bytes / 1_048_576.0)
@@ -97,14 +104,15 @@ fun formatWhen(date: String, time: String, today: java.time.LocalDate = java.tim
  */
 fun episodeTitle(title: String, showTitle: String, today: java.time.LocalDate = java.time.LocalDate.now()): String {
     // a bare date as the title (STVR "Komentáre dňa"): say it in words
-    runCatching { java.time.LocalDate.parse(title.trim()) }.getOrNull()?.let { d ->
+    // (checked by shape first: parsing every title and catching the failure is slow on long lists)
+    title.trim().takeIf { ISO_DAY.matches(it) }?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }?.let { d ->
         val day = listOf("Pondelok", "Utorok", "Streda", "Štvrtok", "Piatok", "Sobota", "Nedeľa")[d.dayOfWeek.value - 1]
         val month = listOf("januára", "februára", "marca", "apríla", "mája", "júna", "júla", "augusta", "septembra", "októbra", "novembra", "decembra")[d.monthValue - 1]
         return "$day ${d.dayOfMonth}. $month" + if (d.year != today.year) " ${d.year}" else ""
     }
     if (showTitle.isBlank() || !title.startsWith(showTitle, ignoreCase = true)) return title
     val rest = title.substring(showTitle.length)
-    val m = Regex("""^\s*[:|–—-]\s+""").find(rest) ?: Regex("""^:\s*""").find(rest) ?: return title
+    val m = TITLE_SEPARATOR.find(rest) ?: TITLE_COLON.find(rest) ?: return title
     val stripped = rest.substring(m.range.last + 1).trim()
     return if (stripped.length < 3) title else episodeTitle(stripped.replaceFirstChar { it.uppercase() }, "", today)
 }

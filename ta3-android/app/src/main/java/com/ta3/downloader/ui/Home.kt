@@ -186,9 +186,11 @@ fun CardText(title: String, subtitle: String?, size: androidx.compose.ui.unit.Te
     }
 }
 
+private val ACCENTS = Regex("\\p{Mn}+")
+
 /** Lower case without accents, so "spravy" finds "Správy". */
 fun fold(s: String): String =
-    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
+    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
 
 /**
  * Search across the app: shows of every channel, JOJ archív shows, downloaded episodes and the episode lists loaded

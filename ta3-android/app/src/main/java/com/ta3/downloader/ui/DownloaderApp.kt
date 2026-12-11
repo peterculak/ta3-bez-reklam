@@ -73,7 +73,6 @@ fun DownloaderApp(viewModel: MainViewModel) {
             // clock runs while the page is being built and it pops in at the end instead of fading.
             nav.seekTo(0f, screen)
             withFrameNanos { }
-            withFrameNanos { }
         }
         nav.animateTo(screen)
     }
@@ -254,8 +253,12 @@ private fun AnimatedContentTransitionScope<Screen>.navTransform(): ContentTransf
     val from = initialState
     val to = targetState
     val opening = to.depth > from.depth
-    return if (opening) fadeIn(tween(200, delayMillis = 120)) togetherWith fadeOut(tween(150))
-    else fadeIn(tween(250)) togetherWith fadeOut(tween(250))
+    // kept short: the user wants it snappy; a bottom-bar switch is quickest
+    return when {
+        opening -> fadeIn(tween(150, delayMillis = 60)) togetherWith fadeOut(tween(100))
+        from.dest != to.dest -> fadeIn(tween(120)) togetherWith fadeOut(tween(80))
+        else -> fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+    } using null   // every screen fills the window: no size animation (it re-measured the screens on each frame)
 }
 
 /**

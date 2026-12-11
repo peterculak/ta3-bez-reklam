@@ -329,8 +329,10 @@ private fun VideoArea(
 }
 
 /** "2026-12-10 22:26" anywhere in a line becomes "Včera 22:26"; "•" becomes "·". */
+private val DATE_IN_TEXT = Regex("""(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2}))?""")
+
 private fun readable(text: String): String =
-    Regex("""(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2}))?""").replace(text.replace(" • ", " · ")) {
+    DATE_IN_TEXT.replace(text.replace(" • ", " · ")) {
         com.ta3.downloader.ui.formatWhen(it.groupValues[1], it.groupValues[2])
     }
 
