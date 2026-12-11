@@ -1,7 +1,6 @@
 package com.ta3.downloader.player
 
 import android.graphics.Color as AndroidColor
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -207,7 +206,7 @@ internal fun PortraitPlayer(
         },
         end = { v -> settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 0.65f; else -> p.value > 0.35f }, v) }
     )
-    BackHandler(enabled = focused) { settle(false, 0f) }
+    // Back in cinema mode closes the player, as on Prime (measured: no glide back first); the activity handles it
 
     val controls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(if (controlsVisible) 90 else 150), label = "controls")
     val sheetAlpha by animateFloatAsState(
