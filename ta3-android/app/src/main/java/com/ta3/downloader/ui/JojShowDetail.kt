@@ -31,7 +31,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val show = state.jojSelectedShow ?: return
-    BackHandler(onBack = { viewModel.backToJojShows() })
 
     val context = LocalContext.current
     val bg = MaterialTheme.colorScheme.background

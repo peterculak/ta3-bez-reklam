@@ -268,14 +268,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** System back: show → channel → channel list → Home. False when there is nowhere left to go back to. */
     fun back(): Boolean {
-        val st = _state.value
-        when {
-            st.dest == Dest.CHANNELS && st.showOpen -> _state.update { it.copy(showOpen = false) }
-            st.dest == Dest.CHANNELS && st.openChannel != null -> _state.update { it.copy(openChannel = null) }
-            st.dest != Dest.HOME -> _state.update { it.copy(dest = Dest.HOME) }
-            else -> return false
-        }
+        val next = backOf(_state.value) ?: return false
+        _state.update { next }
         return true
+    }
+
+    /** Where back leads from [st], without going there (the back swipe shows that screen behind the current one). */
+    fun backOf(st: UiState): UiState? = when {
+        st.dest == Dest.CHANNELS && st.showOpen -> st.copy(showOpen = false)
+        st.dest == Dest.CHANNELS && st.openChannel == Tab.JOJ && st.jojSelectedShow != null -> st.copy(jojSelectedShow = null, jojShowDetail = null)
+        st.dest == Dest.CHANNELS && st.openChannel != null -> st.copy(openChannel = null)
+        st.dest != Dest.HOME -> st.copy(dest = Dest.HOME)
+        else -> null
     }
 
     fun setGridView(grid: Boolean) {

@@ -5,6 +5,15 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -58,8 +67,33 @@ fun DownloaderApp(viewModel: MainViewModel) {
     // The old collapsing header is gone (bottom bar instead); the helper stays off for screens that still use it
     val headerCollapse = remember { HeaderCollapse() }
 
-    // back: show → channel → channels → Home (the JOJ and film pages handle their own back on top of this)
-    androidx.activity.compose.BackHandler(enabled = state.dest != Dest.HOME || state.openChannel != null) { viewModel.back() }
+    // Screen changes animate through one seekable transition, so the back swipe can drive it with the finger
+    val screen = screenOf(state)
+    val nav = remember { SeekableTransitionState(screen) }
+    LaunchedEffect(screen) {
+        if (nav.currentState == screen && nav.targetState == screen) return@LaunchedEffect
+        if (nav.targetState != screen) {
+            // Put the new screen up at its start position first and let that (slow) first frame pass; otherwise the
+            // slide's clock runs while the page is being built and it pops in at the end instead of sliding.
+            nav.seekTo(0f, screen)
+            withFrameNanos { }
+            withFrameNanos { }
+        }
+        nav.animateTo(screen)
+    }
+
+    // back: show → channel → channels → Home. While swiping, the page shrinks over the one back leads to (Prime does this);
+    // let go to go back, swipe away to stay. The film page handles its own back on top of this.
+    PredictiveBackHandler(enabled = viewModel.backOf(state) != null) { progress ->
+        val target = viewModel.backOf(viewModel.state.value)?.let(::screenOf)
+        try {
+            progress.collect { e -> if (target != null && target != nav.currentState) nav.seekTo(e.progress, target) }
+            viewModel.back()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            scope.launch { nav.animateTo(nav.currentState) }
+            throw e
+        }
+    }
 
     CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse) {
     Scaffold(
@@ -73,106 +107,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
         }
     ) { innerPadding ->
         val pad = Modifier.padding(innerPadding)
-        when (state.dest) {
-            Dest.HOME -> HomeScreen(state, viewModel, pad)
-            Dest.CHANNELS -> {
-                val tab = state.openChannel
-                when {
-                    tab == null -> ChannelsScreen(state, viewModel, pad)
-                    tab == Tab.JOJ && state.jojSelectedShow != null -> JojShowDetailScreen(state = state, viewModel = viewModel, modifier = pad)
-                    tab == Tab.JOJ -> Column(pad) { LibraryTitle(channelName(tab), onBack = { viewModel.back() }); JojTab(state, viewModel) }
-                    tab == Tab.PREHRAJ -> Column(pad) {
-                        LibraryTitle(channelName(tab), onBack = { viewModel.back() })
-                        PrehrajTab(
-                            state = state,
-                            onSearchQueryChange = { viewModel.setPrehrajSearchQuery(it) },
-                            onSearch = { viewModel.searchPrehraj() },
-                            onExtractUrl = { viewModel.extractPrehrajUrl(it) },
-                            onDownload = { movie, url -> viewModel.downloadPrehrajMovie(movie, url) },
-                            onCancelDownload = { viewModel.cancelDownload(it) },
-                            browse = BrowseActions(
-                                onLoad = { viewModel.loadBrowse() },
-                                onType = { viewModel.setBrowseType(it) },
-                                onGenre = { viewModel.selectBrowseGenre(it) },
-                                onSort = { viewModel.setBrowseSort(it) },
-                                onLoadMoreGenre = { viewModel.loadMoreGenre() },
-                                onOpenItem = { viewModel.openBrowseItem(it) },
-                                onSearchDirect = { viewModel.searchPrehrajDirect() },
-                                onLoadMoreSearch = { viewModel.loadMoreTmdbResults() },
-                                scroll = viewModel.browseScroll
-                            ),
-                            onBackToBrowse = { viewModel.backToPrehrajBrowse() }
-                        )
-                    }
-                    !state.showOpen -> ChannelPage(tab, state, viewModel, pad)
-                    else -> {
-                        val back = { viewModel.back(); Unit }
-                        when (tab) {
-                            Tab.EPISODES -> EpisodesTab(state, viewModel, pad, back)
-                            Tab.STVR -> StvrTab(state, viewModel, pad, back)
-                            Tab.TYZDEN -> TyzdenTab(state, viewModel, pad, back)
-                            Tab.YOUTUBE -> YouTubeTab(state, viewModel, pad, joj24 = false, onBack = back)
-                            Tab.JOJ24 -> YouTubeTab(state, viewModel, pad, joj24 = true, onBack = back)
-                            else -> ChannelPage(tab, state, viewModel, pad)
-                        }
-                    }
-                }
-            }
-            Dest.DOWNLOADED -> Column(pad) {
-                LibraryTitle("Stiahnuté")
-                DownloadsTab(
-                    state = state,
-                    onDelete = { viewModel.deleteDownload(it.episodeUrl) },
-                    onOpen = { openFileWithPlayer(context, it, state.downloadedFiles) },
-                    onClearAll = { viewModel.clearAllDownloads() }
-                )
-            }
-            Dest.SEARCH -> SearchScreen(state, viewModel, pad)
-            Dest.SETTINGS -> Column(pad) {
-                LibraryTitle("Nastavenia")
-                SettingsTab(
-                state = state,
-                onIntervalChange = { viewModel.setSyncInterval(it) },
-                onAutoDownloadToggle = { viewModel.setAutoDownloadEnabled(it) },
-                onAutoDeleteToggle = { viewModel.setAutoDeleteEnabled(it) },
-                onAutoDeleteDaysChange = { viewModel.setAutoDeleteDays(it) },
-                onKeepYouTubeToggle = { viewModel.setKeepYoutubeDownloads(it) },
-                onMinVideoDurationChange = { show, minutes -> viewModel.setShowMinDuration(show, minutes) },
-                onManualCleanup = {
-                    scope.launch {
-                        val count = viewModel.runManualCleanup()
-                        if (count > 0) {
-                            Toast.makeText(context, "Vymazaných epizód: $count", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "Nenašli sa žiadne epizódy staršie ako ${state.autoDeleteDays} dní", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                },
-                onWifiOnlyToggle = { viewModel.setWifiOnly(it) },
-                onShowToggle = { name, enabled -> viewModel.setShowEnabled(name, enabled) },
-                onStvrShowToggle = { name, enabled -> viewModel.setStvrShowEnabled(name, enabled) },
-                onTyzdenShowToggle = { name, enabled -> viewModel.setTyzdenShowEnabled(name, enabled) },
-                onYtChannelToggle = { name, enabled -> viewModel.setYtChannelEnabled(name, enabled) },
-                onPrehrajEmailChange = { viewModel.setPrehrajEmail(it) },
-                onPrehrajPasswordChange = { viewModel.setPrehrajPassword(it) },
-                onPrehrajLogin = { viewModel.loginPrehraj() },
-                onAddCustomChannel = { url, name -> viewModel.addCustomYouTubeChannel(url, name) },
-                onEditCustomChannel = { oldName, url, name -> viewModel.editCustomYouTubeChannel(oldName, url, name) },
-                onRemoveCustomChannel = { name -> viewModel.removeCustomYouTubeChannel(name) },
-                onCustomChannelUrlChange = viewModel::setCustomChannelUrlInput,
-                onCustomChannelNameChange = viewModel::setCustomChannelNameInput,
-                onMoveTa3Show = viewModel::moveTa3Show,
-                onMoveStvrShow = viewModel::moveStvrShow,
-                onMoveTyzdenShow = viewModel::moveTyzdenShow,
-                onMoveYtChannel = viewModel::moveYtChannel,
-                onMoveSection = viewModel::moveSection,
-                onToggleSection = viewModel::toggleSection,
-                onToggleItem = viewModel::toggleItem,
-                onToggleLogging = viewModel::toggleLogging,
-                onClearLogs = viewModel::clearLogs
-            )
-            }
-        }
+        AnimatedScreens(state, viewModel, nav, pad)
 
         // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
         val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null))
@@ -307,6 +242,185 @@ fun DownloaderApp(viewModel: MainViewModel) {
         onEpisode = { season, ep -> viewModel.searchBrowseEpisode(season, ep) },
         onBackToEpisodes = { viewModel.backToEpisodes() }
     )
+    }
+}
+
+/** Which screen is up: the bottom-bar place, the open channel, and whether a show page is open over it. */
+private data class Screen(val dest: Dest, val channel: Tab?, val show: Boolean, val jojShow: String?) {
+    val depth get() = when { show || jojShow != null -> 2; channel != null -> 1; else -> 0 }
+}
+
+private fun screenOf(st: UiState): Screen {
+    val inChannels = st.dest == Dest.CHANNELS
+    val channel = if (inChannels) st.openChannel else null
+    return Screen(
+        st.dest, channel,
+        show = channel != null && channel != Tab.JOJ && st.showOpen,
+        jojShow = if (channel == Tab.JOJ) st.jojSelectedShow?.id?.toString() else null
+    )
+}
+
+/**
+ * How one screen replaces another. Going deeper (channel → show) the new page slides in a little from the right;
+ * going back the page shrinks away with rounded corners over the one under it, like Prime. Bottom-bar switches just fade.
+ */
+private fun AnimatedContentTransitionScope<Screen>.navTransform(): ContentTransform {
+    val from = initialState
+    val to = targetState
+    return when {
+        // a different bottom-bar place fades, unless something was opened from it (a show from Home or Search)
+        from.depth == to.depth || (from.dest != to.dest && to.depth < from.depth) ->
+            fadeIn(tween(160, delayMillis = 40)) togetherWith fadeOut(tween(110))
+        to.depth > from.depth ->
+            // the new page turns solid fast, so the two pages' text never shows through each other for long
+            (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(100))) togetherWith
+                (scaleOut(tween(280), targetScale = 0.96f) + fadeOut(tween(1, delayMillis = 279)))
+        else ->
+            ((scaleIn(tween(300), initialScale = 0.96f) + fadeIn(tween(300), initialAlpha = 0.35f)) togetherWith
+                // the page stays solid while it shrinks (no see-through text over the page beneath); it fades only at the very end
+                (scaleOut(tween(300, easing = LinearEasing), targetScale = 0.7f) + slideOutHorizontally(tween(300, easing = LinearEasing)) { it / 10 } +
+                    fadeOut(tween(90, delayMillis = 210, easing = LinearEasing))))
+                .apply { targetContentZIndex = -1f }   // the page we go back to sits under the one shrinking away
+    }
+}
+
+/**
+ * The screens with their transitions. A screen on its way out is drawn with the state it last had (so a show page
+ * doesn't go blank while it shrinks away), and the one the back swipe reveals with the state back will lead to.
+ * Each screen keeps its remembered UI state (saveable) while it's off screen.
+ */
+@Composable
+private fun AnimatedScreens(state: UiState, viewModel: MainViewModel, nav: SeekableTransitionState<Screen>, pad: Modifier) {
+    val screen = screenOf(state)
+    val saveable = rememberSaveableStateHolder()
+    val lastState = remember { mutableMapOf<Screen, UiState>() }
+    lastState.keys.retainAll(setOf(screen, nav.currentState, nav.targetState))
+    lastState[screen] = state
+    val bg = MaterialTheme.colorScheme.background
+
+    rememberTransition(nav, label = "screens").AnimatedContent(
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = { navTransform() }
+    ) { key ->
+        val shown = when (key) {
+            screen -> state
+            else -> viewModel.backOf(state)?.takeIf { screenOf(it) == key } ?: lastState[key] ?: state
+        }
+        // rounded corners only on a page shrinking away on back
+        val goingBack = nav.targetState.dest == key.dest && nav.targetState.depth < key.depth
+        val corner by transition.animateDp(transitionSpec = { tween(300, easing = LinearEasing) }, label = "corner") { if (goingBack && it == EnterExitState.PostExit) 40.dp else 0.dp }
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(bg)) {
+            saveable.SaveableStateProvider(key.toString()) {
+                ScreenContent(shown, viewModel, pad)
+            }
+        }
+    }
+}
+
+/** The screen for [state] (one place of the bottom bar, a channel, or a show page). */
+@Composable
+private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    when (state.dest) {
+        Dest.HOME -> HomeScreen(state, viewModel, pad)
+        Dest.CHANNELS -> {
+            val tab = state.openChannel
+            when {
+                tab == null -> ChannelsScreen(state, viewModel, pad)
+                tab == Tab.JOJ && state.jojSelectedShow != null -> JojShowDetailScreen(state = state, viewModel = viewModel, modifier = pad)
+                tab == Tab.JOJ -> Column(pad) { LibraryTitle(channelName(tab), onBack = { viewModel.back() }); JojTab(state, viewModel) }
+                tab == Tab.PREHRAJ -> Column(pad) {
+                    LibraryTitle(channelName(tab), onBack = { viewModel.back() })
+                    PrehrajTab(
+                        state = state,
+                        onSearchQueryChange = { viewModel.setPrehrajSearchQuery(it) },
+                        onSearch = { viewModel.searchPrehraj() },
+                        onExtractUrl = { viewModel.extractPrehrajUrl(it) },
+                        onDownload = { movie, url -> viewModel.downloadPrehrajMovie(movie, url) },
+                        onCancelDownload = { viewModel.cancelDownload(it) },
+                        browse = BrowseActions(
+                            onLoad = { viewModel.loadBrowse() },
+                            onType = { viewModel.setBrowseType(it) },
+                            onGenre = { viewModel.selectBrowseGenre(it) },
+                            onSort = { viewModel.setBrowseSort(it) },
+                            onLoadMoreGenre = { viewModel.loadMoreGenre() },
+                            onOpenItem = { viewModel.openBrowseItem(it) },
+                            onSearchDirect = { viewModel.searchPrehrajDirect() },
+                            onLoadMoreSearch = { viewModel.loadMoreTmdbResults() },
+                            scroll = viewModel.browseScroll
+                        ),
+                        onBackToBrowse = { viewModel.backToPrehrajBrowse() }
+                    )
+                }
+                !state.showOpen -> ChannelPage(tab, state, viewModel, pad)
+                else -> {
+                    val back = { viewModel.back(); Unit }
+                    when (tab) {
+                        Tab.EPISODES -> EpisodesTab(state, viewModel, pad, back)
+                        Tab.STVR -> StvrTab(state, viewModel, pad, back)
+                        Tab.TYZDEN -> TyzdenTab(state, viewModel, pad, back)
+                        Tab.YOUTUBE -> YouTubeTab(state, viewModel, pad, joj24 = false, onBack = back)
+                        Tab.JOJ24 -> YouTubeTab(state, viewModel, pad, joj24 = true, onBack = back)
+                        else -> ChannelPage(tab, state, viewModel, pad)
+                    }
+                }
+            }
+        }
+        Dest.DOWNLOADED -> Column(pad) {
+            LibraryTitle("Stiahnuté")
+            DownloadsTab(
+                state = state,
+                onDelete = { viewModel.deleteDownload(it.episodeUrl) },
+                onOpen = { openFileWithPlayer(context, it, state.downloadedFiles) },
+                onClearAll = { viewModel.clearAllDownloads() }
+            )
+        }
+        Dest.SEARCH -> SearchScreen(state, viewModel, pad)
+        Dest.SETTINGS -> Column(pad) {
+            LibraryTitle("Nastavenia")
+            SettingsTab(
+            state = state,
+            onIntervalChange = { viewModel.setSyncInterval(it) },
+            onAutoDownloadToggle = { viewModel.setAutoDownloadEnabled(it) },
+            onAutoDeleteToggle = { viewModel.setAutoDeleteEnabled(it) },
+            onAutoDeleteDaysChange = { viewModel.setAutoDeleteDays(it) },
+            onKeepYouTubeToggle = { viewModel.setKeepYoutubeDownloads(it) },
+            onMinVideoDurationChange = { show, minutes -> viewModel.setShowMinDuration(show, minutes) },
+            onManualCleanup = {
+                scope.launch {
+                    val count = viewModel.runManualCleanup()
+                    if (count > 0) {
+                        Toast.makeText(context, "Vymazaných epizód: $count", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Nenašli sa žiadne epizódy staršie ako ${state.autoDeleteDays} dní", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onWifiOnlyToggle = { viewModel.setWifiOnly(it) },
+            onShowToggle = { name, enabled -> viewModel.setShowEnabled(name, enabled) },
+            onStvrShowToggle = { name, enabled -> viewModel.setStvrShowEnabled(name, enabled) },
+            onTyzdenShowToggle = { name, enabled -> viewModel.setTyzdenShowEnabled(name, enabled) },
+            onYtChannelToggle = { name, enabled -> viewModel.setYtChannelEnabled(name, enabled) },
+            onPrehrajEmailChange = { viewModel.setPrehrajEmail(it) },
+            onPrehrajPasswordChange = { viewModel.setPrehrajPassword(it) },
+            onPrehrajLogin = { viewModel.loginPrehraj() },
+            onAddCustomChannel = { url, name -> viewModel.addCustomYouTubeChannel(url, name) },
+            onEditCustomChannel = { oldName, url, name -> viewModel.editCustomYouTubeChannel(oldName, url, name) },
+            onRemoveCustomChannel = { name -> viewModel.removeCustomYouTubeChannel(name) },
+            onCustomChannelUrlChange = viewModel::setCustomChannelUrlInput,
+            onCustomChannelNameChange = viewModel::setCustomChannelNameInput,
+            onMoveTa3Show = viewModel::moveTa3Show,
+            onMoveStvrShow = viewModel::moveStvrShow,
+            onMoveTyzdenShow = viewModel::moveTyzdenShow,
+            onMoveYtChannel = viewModel::moveYtChannel,
+            onMoveSection = viewModel::moveSection,
+            onToggleSection = viewModel::toggleSection,
+            onToggleItem = viewModel::toggleItem,
+            onToggleLogging = viewModel::toggleLogging,
+            onClearLogs = viewModel::clearLogs
+        )
+        }
     }
 }
 
