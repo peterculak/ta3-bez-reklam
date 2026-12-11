@@ -91,6 +91,31 @@ private const val SETTLE_UP_STIFFNESS = 200f
 private const val FADE_MS = 200          // the sheet and the bottom strip fading in or out
 private const val SHEET_SPEED = 0.55f    // the sheet sinks this much faster than the picture
 
+/*
+ * Prime's play row and seek bar during the swipe, measured frame by frame from a screen recording of Prime on this
+ * phone (1080 px wide, picture 606 px tall). p is the picture's progress: 0 at the top, 1 in the middle.
+ * Offsets are px on that screen, scaled to the picture's height here.
+ */
+private const val PRIME_VIDEO_H = 606f
+// play row: its centre moves in a straight line from the picture's middle to 272 px under its bottom
+private const val PLAY_CENTRE_START = 304f
+private const val PLAY_CENTRE_END = 878f
+private val PLAY_AT = floatArrayOf(0f, .02f, .044f, .061f, .088f, .113f, .135f, .157f, .178f, .199f, .221f, .232f, .264f, .413f, .45f, .467f, .501f, .526f, .553f, .574f, .598f, .62f, .644f, .655f)
+private val PLAY_ALPHA = floatArrayOf(1f, 1f, .90f, .75f, .62f, .53f, .45f, .33f, .26f, .21f, .15f, .13f, 0f, 0f, .15f, .23f, .33f, .41f, .52f, .60f, .69f, .79f, .93f, 1f)
+// seek bar: rises into the picture as it fades out, hidden, fades back in on the edge, then moves 127 px under it
+private val SEEK_AT = floatArrayOf(0f, .024f, .044f, .061f, .088f, .113f, .135f, .157f, .178f, .199f, .208f, .225f, .43f, .45f, .467f, .484f, .509f, .535f, .56f, .59f, .605f, .62f, .637f, .65f, .664f, .693f, .732f, .769f, .807f, .841f, .876f, .902f, .932f, .98f, 1f, 1.05f)
+private val SEEK_OFFSET = floatArrayOf(-7f, -7f, -13f, -20f, -26f, -30f, -33f, -38f, -41f, -43f, -44f, -44f, -38f, -34f, -31f, -27f, -26f, -19f, -13f, -11f, -8f, 1f, 8f, 9f, 10f, 18f, 28f, 44f, 61f, 79f, 94f, 109f, 117f, 122f, 125f, 126f)
+private val SEEK_ALPHA = floatArrayOf(1f, 1f, .89f, .74f, .61f, .52f, .43f, .33f, .24f, .20f, .13f, 0f, 0f, .13f, .28f, .30f, .53f, .66f, .68f, .70f, .74f, .80f, .87f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f)
+
+/** The value of a measured curve at [x]: straight lines between the measured points, flat past either end. */
+private fun curve(x: Float, at: FloatArray, value: FloatArray): Float {
+    if (x <= at.first()) return value.first()
+    if (x >= at.last()) return value.last()
+    val i = at.indexOfFirst { it > x }
+    val f = (x - at[i - 1]) / (at[i] - at[i - 1])
+    return value[i - 1] + (value[i] - value[i - 1]) * f
+}
+
 /**
  * The player held upright, laid out and animated like Prime Video's:
  * - the picture at the top, the sheet (title and episodes) under it;
@@ -166,16 +191,6 @@ internal fun PortraitPlayer(
         travel = (centreTop - statusTop).coerceAtLeast(1f)
         val videoTop = { statusTop + p.value * travel }
         val ramp = { from: Float, width: Float -> ((p.value - from) / width).coerceIn(0f, 1f) }
-        // Prime dims the play row and seek bar to ~15% while they cross the picture's bottom edge (p 0.2–0.45)
-        val crossing = {
-            val q = p.value
-            when {
-                q <= 0f || q >= 0.65f -> 1f
-                q < 0.2f -> 1f - 0.85f * q / 0.2f
-                q < 0.45f -> 0.15f
-                else -> 0.15f + 0.85f * (q - 0.45f) / 0.2f
-            }
-        }
 
         // The sheet: title and episodes, sinking faster than the picture; fades away in cinema mode
         if (sheetAlpha > 0f) {
@@ -301,14 +316,15 @@ internal fun PortraitPlayer(
                 }
             }
 
-            // seek bar: on the picture's bottom edge, moving to just under it
-            val barShift = with(density) { 44.dp.toPx() }
+            // seek bar: Prime's measured path and fade (see SEEK_*)
             val barHalf = with(density) { 14.dp.toPx() }
+            val scale = videoH / PRIME_VIDEO_H
+            val barY = { videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - barHalf }
             Column(
                 Modifier.fillMaxWidth()
-                    .offset { IntOffset(0, (videoTop() + videoH - barHalf + p.value.coerceIn(0f, 1f) * barShift).toInt()) }
+                    .offset { IntOffset(0, barY().toInt()) }
                     .padding(horizontal = 12.dp)
-                    .graphicsLayer { alpha = controls * crossing() }
+                    .graphicsLayer { alpha = controls * curve(p.value, SEEK_AT, SEEK_ALPHA) }
             ) {
                 SeekBar(
                     fraction = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
@@ -319,20 +335,19 @@ internal fun PortraitPlayer(
             }
             seeking?.let { s ->
                 Text("${formatTime((s * duration).toLong())} / ${formatTime(duration)}", color = Color.White, fontSize = 13.sp,
-                    modifier = Modifier.offset { IntOffset(0, (videoTop() + videoH - barHalf * 2.6f + p.value.coerceIn(0f, 1f) * barShift).toInt()) }.padding(start = 12.dp))
+                    modifier = Modifier.offset { IntOffset(0, (barY() - barHalf * 1.6f).toInt()) }.padding(start = 12.dp))
             }
 
-            // play row: one row travelling with the move, from the middle of the picture to 95 dp under it, dimmed
-            // while it crosses the picture's bottom edge (measured from Prime)
+            // play row: one row travelling in step with the move, from the middle of the picture to 272 px (Prime's
+            // 1080 px screen) under it; Prime's measured fade hides it completely while it crosses the bottom edge
             val rowHalf = with(density) { 30.dp.toPx() }
-            val rowBelow = videoH + with(density) { 95.dp.toPx() }
             Box(
                 Modifier.fillMaxWidth()
                     .offset {
                         val q = p.value.coerceIn(0f, 1f)
-                        IntOffset(0, (videoTop() + videoH / 2f + (rowBelow - videoH / 2f) * q - rowHalf).toInt())
+                        IntOffset(0, (videoTop() + (PLAY_CENTRE_START + (PLAY_CENTRE_END - PLAY_CENTRE_START) * q) * scale - rowHalf).toInt())
                     }
-                    .graphicsLayer { alpha = controls * crossing() },
+                    .graphicsLayer { alpha = controls * curve(p.value, PLAY_AT, PLAY_ALPHA) },
                 contentAlignment = Alignment.TopCenter
             ) { PlayRow(c, playing, touch) }
 
