@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -278,8 +279,8 @@ internal fun PortraitPlayer(
                 }
             }
 
-            // title: fades in as the picture leaves the top
-            val titleAlpha = controls * ramp(0.05f, 0.25f)
+            // title: fades in over the second half of the move
+            val titleAlpha = controls * ramp(0.5f, 0.4f)   // only once the picture is halfway down: our titles are long
             if (titleAlpha > 0f) Column(
                 Modifier.fillMaxWidth().offset { IntOffset(0, statusTop) }.padding(start = 20.dp, end = 20.dp, top = 58.dp)
                     .graphicsLayer { alpha = titleAlpha }
@@ -316,8 +317,9 @@ internal fun PortraitPlayer(
 
             // play row under the picture: arrives in the second half of the move
             val below = controls * ramp(0.3f, 0.3f)
+            // drawn under the sheet, so the sheet covers it until it has sunk out of the way (as in Prime)
             if (below > 0f) Box(
-                Modifier.fillMaxWidth().offset { IntOffset(0, (videoTop() + videoH + with(density) { 66.dp.toPx() }).toInt()) }
+                Modifier.zIndex(-1f).fillMaxWidth().offset { IntOffset(0, (videoTop() + videoH + with(density) { 66.dp.toPx() }).toInt()) }
                     .graphicsLayer { alpha = below },
                 contentAlignment = Alignment.TopCenter
             ) { PlayRow(c, playing, touch) }
