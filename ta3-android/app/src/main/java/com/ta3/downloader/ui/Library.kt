@@ -1,0 +1,288 @@
+package com.ta3.downloader.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ta3.downloader.ChannelLogos
+import com.ta3.downloader.MainViewModel
+import com.ta3.downloader.ShowRef
+import com.ta3.downloader.Tab
+import com.ta3.downloader.UiState
+
+/*
+ * The library: channels (the sources, in the user's order from Settings) → a channel's shows → a show's page.
+ * Nothing here lists channels or shows by hand: they come from UiState.mainTabs and MainViewModel.showsOf.
+ */
+
+/** Channels shown in the library: every browsing source the user has, in their order. */
+fun channelsOf(state: UiState): List<Tab> = state.mainTabs.filter { it != Tab.DOWNLOADS && it != Tab.SETTINGS }
+
+fun channelName(tab: Tab): String = when (tab) {
+    Tab.EPISODES -> "TA3"
+    Tab.STVR -> "STVR"
+    Tab.TYZDEN -> ".týždeň"
+    Tab.YOUTUBE -> "YouTube"
+    Tab.JOJ24 -> "JOJ24"
+    Tab.JOJ -> "JOJ archív"
+    Tab.PREHRAJ -> "Prehraj.to"
+    Tab.DOWNLOADS -> "Stiahnuté"
+    Tab.SETTINGS -> "Nastavenia"
+}
+
+/** The channel's logo, taken from its first show (so a new show source brings its own), or null. */
+fun channelLogo(tab: Tab, vm: MainViewModel): Any? = when (tab) {
+    Tab.PREHRAJ -> ChannelLogos.fixedLogo("prehraj")
+    else -> vm.showsOf(tab).firstOrNull()?.let { ChannelLogos.fixedLogo(it.name) }
+}
+
+/** What's under a channel's name: "6 relácií", or what the channel is when it isn't a list of shows. */
+fun channelSubtitle(tab: Tab, vm: MainViewModel, state: UiState): String = when (tab) {
+    Tab.JOJ -> if (state.jojShows.isNotEmpty()) showCount(state.jojShows.size) else "Archív relácií"
+    Tab.PREHRAJ -> "Filmy a seriály"
+    else -> showCount(vm.showsOf(tab, state).size)
+}
+
+fun showCount(n: Int): String = "$n " + when (n) { 1 -> "relácia"; in 2..4 -> "relácie"; else -> "relácií" }
+
+/** Title row of a library screen: big title, optional back arrow and grid/list switch. */
+@Composable
+fun LibraryTitle(title: String, onBack: (() -> Unit)? = null, grid: Boolean? = null, onGrid: ((Boolean) -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = if (onBack != null) 4.dp else 16.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Späť", tint = MaterialTheme.colorScheme.onBackground) }
+        Text(
+            title, fontSize = if (onBack != null) 20.sp else 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+        )
+        if (grid != null && onGrid != null) GridToggle(grid, onGrid)
+    }
+}
+
+@Composable
+fun GridToggle(grid: Boolean, onGrid: (Boolean) -> Unit) {
+    IconButton(onClick = { onGrid(!grid) }) {
+        Icon(
+            if (grid) Icons.Outlined.ViewAgenda else Icons.Outlined.GridView,
+            if (grid) "Zobraziť ako zoznam" else "Zobraziť ako mriežku",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** A logo (drawable id or address) inside a box of the given height. */
+@Composable
+fun Logo(logo: Any?, height: Dp, modifier: Modifier = Modifier) {
+    val mod = modifier.height(height).clip(RoundedCornerShape(6.dp))
+    when (logo) {
+        is Int -> Image(painterResource(logo), null, contentScale = ContentScale.Fit, modifier = mod)
+        is String -> coil.compose.AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = mod.aspectRatio(1f))
+    }
+}
+
+/**
+ * 16:9 picture tile with a soft dark foot. [picture] null shows the [logo] centred on a quiet background instead, so
+ * a tile never looks broken.
+ */
+@Composable
+fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, badge: Boolean = true) {
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
+        if (picture != null) {
+            coil.compose.AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (badge && logo != null) {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+                Logo(logo, 22.dp, Modifier.align(Alignment.BottomStart).padding(8.dp))
+            }
+        } else {
+            Logo(logo, 40.dp, Modifier.align(Alignment.Center))
+        }
+    }
+}
+
+/** The Channels page: every channel as a picture tile (grid) or a row (list). */
+@Composable
+fun ChannelsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
+    val channels = channelsOf(state)
+    Column(modifier.fillMaxSize()) {
+        LibraryTitle("Kanály", grid = state.gridView, onGrid = vm::setGridView)
+        if (state.gridView) {
+            LazyVerticalGrid(
+                state = LocalScroll.current.grid("channels"),
+                columns = GridCells.Adaptive(160.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                items(channels, key = { it.name }) { tab ->
+                    TileWithText(
+                        picture = channelPicture(tab, vm, state), logo = channelLogo(tab, vm), badge = true,
+                        title = channelName(tab), subtitle = channelSubtitle(tab, vm, state)
+                    ) { vm.openChannel(tab) }
+                }
+            }
+        } else {
+            LazyColumn(state = LocalScroll.current.list("channels:list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(channels, key = { it.name }) { tab ->
+                    ListRow(
+                        picture = null, logo = channelLogo(tab, vm),
+                        title = channelName(tab), subtitle = channelSubtitle(tab, vm, state), logoOnly = true
+                    ) { vm.openChannel(tab) }
+                }
+            }
+        }
+    }
+}
+
+/** A channel's picture: the newest picture of one of its shows, else none (the tile shows the logo). */
+fun channelPicture(tab: Tab, vm: MainViewModel, state: UiState): String? = when (tab) {
+    Tab.JOJ -> state.jojShows.firstOrNull { it.posterUrl != null }?.posterUrl
+    else -> vm.showsOf(tab, state).let { shows -> shows.firstNotNullOfOrNull { state.showPictures[it.name] } ?: shows.firstNotNullOfOrNull { showPicture(it, state) } }
+}
+
+/** A show's picture: the one kept from its last list, else its newest downloaded episode's. */
+fun showPicture(ref: ShowRef, state: UiState): String? =
+    state.showPictures[ref.name]
+        ?: sortByBroadcast(state.downloadedFiles.filter { it.showName == ref.name }).firstNotNullOfOrNull { downloadedThumbnail(it) }
+
+/** A tile with its name and one grey line under it. */
+@Composable
+fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?, badge: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
+        PictureTile(picture, logo, Modifier.fillMaxWidth(), badge = badge)
+        Spacer(Modifier.height(6.dp))
+        Text(title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onBackground)
+        if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A list row: small picture (or logo), name, grey line, arrow. */
+@Composable
+fun ListRow(picture: String?, logo: Any?, title: String, subtitle: String?, logoOnly: Boolean = false, onClick: () -> Unit) {
+    // a channel without a logo of its own shows its first word in the logo's place
+    val noLogo: @Composable () -> Unit = {
+        Text(title.split(" ").first(), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, color = MaterialTheme.colorScheme.onBackground)
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (logoOnly) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+                if (logo != null) Logo(logo, 36.dp) else noLogo()
+            }
+        } else {
+            PictureTile(picture, logo, Modifier.width(112.dp), badge = false)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onBackground)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A channel made of shows: name and logo, "Prehrať všetko", then its shows as a grid or list. */
+@Composable
+fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val shows = vm.showsOf(tab, state)
+    val logo = channelLogo(tab, vm)
+    val header: @Composable (Dp) -> Unit = { pad ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = pad)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)) {
+                if (logo != null) {
+                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+                        Logo(logo, 34.dp)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                }
+                Column {
+                    Text(channelName(tab), fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                    Text(showCount(shows.size), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            val loading = state.playAllLoading == tab
+            Button(
+                onClick = { vm.playChannel(context, tab) },
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White, contentColor = Color.Black,
+                    disabledContainerColor = Color.White.copy(alpha = 0.7f), disabledContentColor = Color.Black
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.Black, strokeWidth = 2.dp)
+                else Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (loading) "Načítavam…" else "Prehrať všetko", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+            }
+            Text(
+                "Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                Text("Relácie", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+                GridToggle(state.gridView, vm::setGridView)
+            }
+        }
+    }
+    Column(modifier.fillMaxSize()) {
+        LibraryTitle("", onBack = { vm.back() })
+        if (state.gridView) {
+            LazyVerticalGrid(
+                state = LocalScroll.current.grid("channel:${tab.name}"),
+                columns = GridCells.Adaptive(160.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) { header(0.dp) }
+                items(shows, key = { it.name }) { ref ->
+                    TileWithText(picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null) { vm.openShow(ref) }
+                }
+            }
+        } else {
+            LazyColumn(state = LocalScroll.current.list("channel:${tab.name}:list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+                item { header(16.dp) }
+                items(shows, key = { it.name }) { ref ->
+                    ListRow(picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null) { vm.openShow(ref) }
+                }
+            }
+        }
+    }
+}

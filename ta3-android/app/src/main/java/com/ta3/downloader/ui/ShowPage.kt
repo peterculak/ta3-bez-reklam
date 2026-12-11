@@ -78,10 +78,12 @@ fun ShowPage(
 ) {
     val sorted = remember(episodes) { sortNewestFirst(episodes) }
     val showPictures = rememberPicturesDiffer(sorted)
-    Column(modifier.fillMaxSize()) {
+    val listState = LocalScroll.current.list(listKey)
+    Box(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         chips()
         LazyColumn(
-            state = LocalScroll.current.list(listKey),
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
@@ -91,7 +93,9 @@ fun ShowPage(
                     picture = sorted.firstOrNull { it.thumbnailUrl != null }?.thumbnailUrl,
                     logoFor = showName, onBack = onBack
                 )
-            } else item(key = "top") { Spacer(Modifier.height(8.dp)) }
+            } else item(key = "top") {
+                if (onBack != null) LibraryTitle("", onBack = onBack) else Spacer(Modifier.height(8.dp))
+            }
             item(key = "head") {
                 ShowHeading(title, listOfNotNull(channel.takeIf { it.isNotBlank() }, if (loading) null else episodeCount(episodes.size)).joinToString(" · "))
             }
@@ -117,6 +121,11 @@ fun ShowPage(
                 )
             }
         }
+    }
+    if (onBack != null) {
+        val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+        ScrolledTopBar(scrolled, title, onBack)
+    }
     }
 }
 
@@ -463,7 +472,7 @@ private fun DownloadState(downloaded: Boolean, active: ActiveDownload?, onDownlo
                     Icon(Icons.Default.Close, "Zrušiť sťahovanie", modifier = Modifier.size(12.dp))
                 }
             downloaded || active?.status == DownloadStatus.DONE ->
-                Icon(Icons.Filled.DownloadForOffline, "Stiahnuté", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.DownloadForOffline, "Stiahnuté", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             onDownload != null ->
                 IconButton(onClick = onDownload) {
                     Icon(Icons.Outlined.Download, "Stiahnuť", modifier = Modifier.size(22.dp),

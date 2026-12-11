@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -54,182 +55,82 @@ fun DownloaderApp(viewModel: MainViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // The browsing tabs (show pages, Prehraj, JOJ) collapse the title + main tab bar when their content scrolls up
+    // The old collapsing header is gone (bottom bar instead); the helper stays off for screens that still use it
     val headerCollapse = remember { HeaderCollapse() }
-    val collapsesHeader = state.selectedTab in setOf(Tab.PREHRAJ, Tab.JOJ, Tab.EPISODES, Tab.STVR, Tab.TYZDEN, Tab.YOUTUBE, Tab.JOJ24)
-    headerCollapse.enabled = collapsesHeader
-    LaunchedEffect(state.selectedTab) { if (!collapsesHeader) headerCollapse.reset() }
+
+    // back: show → channel → channels → Home (the JOJ and film pages handle their own back on top of this)
+    androidx.activity.compose.BackHandler(enabled = state.dest != Dest.HOME || state.openChannel != null) { viewModel.back() }
 
     CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse) {
     Scaffold(
-        modifier = Modifier.nestedScroll(headerCollapse),
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = { MiniPlayer() },
-        topBar = {
-          Column(
-              modifier = Modifier
-                  .fillMaxWidth()
-                  .background(MaterialTheme.colorScheme.background)
-                  .statusBarsPadding()
-          ) {
-           Box(Modifier.collapsibleHeader(headerCollapse)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    text = "TA3 Downloader",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                )
-                Text(
-                    text = "Slovenský TV archív",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                // 5-tab bar: TA3 | STVR | Stiahnuté | Prehraj | Nastavenia
-                // Horizontally scrollable so labels never get cut off
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    state.mainTabs.forEach { tab ->
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            Column {
+                MiniPlayer()
+                BottomNav(state.dest, viewModel::goTo)
+            }
+        }
+    ) { innerPadding ->
+        val pad = Modifier.padding(innerPadding)
+        when (state.dest) {
+            Dest.HOME -> HomeScreen(state, viewModel, pad)
+            Dest.CHANNELS -> {
+                val tab = state.openChannel
+                when {
+                    tab == null -> ChannelsScreen(state, viewModel, pad)
+                    tab == Tab.JOJ && state.jojSelectedShow != null -> JojShowDetailScreen(state = state, viewModel = viewModel, modifier = pad)
+                    tab == Tab.JOJ -> Column(pad) { LibraryTitle(channelName(tab), onBack = { viewModel.back() }); JojTab(state, viewModel) }
+                    tab == Tab.PREHRAJ -> Column(pad) {
+                        LibraryTitle(channelName(tab), onBack = { viewModel.back() })
+                        PrehrajTab(
+                            state = state,
+                            onSearchQueryChange = { viewModel.setPrehrajSearchQuery(it) },
+                            onSearch = { viewModel.searchPrehraj() },
+                            onExtractUrl = { viewModel.extractPrehrajUrl(it) },
+                            onDownload = { movie, url -> viewModel.downloadPrehrajMovie(movie, url) },
+                            onCancelDownload = { viewModel.cancelDownload(it) },
+                            browse = BrowseActions(
+                                onLoad = { viewModel.loadBrowse() },
+                                onType = { viewModel.setBrowseType(it) },
+                                onGenre = { viewModel.selectBrowseGenre(it) },
+                                onSort = { viewModel.setBrowseSort(it) },
+                                onLoadMoreGenre = { viewModel.loadMoreGenre() },
+                                onOpenItem = { viewModel.openBrowseItem(it) },
+                                onSearchDirect = { viewModel.searchPrehrajDirect() },
+                                onLoadMoreSearch = { viewModel.loadMoreTmdbResults() },
+                                scroll = viewModel.browseScroll
+                            ),
+                            onBackToBrowse = { viewModel.backToPrehrajBrowse() }
+                        )
+                    }
+                    !state.showOpen -> ChannelPage(tab, state, viewModel, pad)
+                    else -> {
+                        val back = { viewModel.back(); Unit }
                         when (tab) {
-                            Tab.EPISODES -> TabItem(
-                                icon = Icons.Outlined.PlayCircle,
-                                label = "TA3",
-                                selected = state.selectedTab == Tab.EPISODES,
-                                onClick = { viewModel.selectTab(Tab.EPISODES) }
-                            )
-                            Tab.STVR -> TabItem(
-                                icon = Icons.Outlined.Tv,
-                                label = "STVR",
-                                selected = state.selectedTab == Tab.STVR,
-                                onClick = { viewModel.selectTab(Tab.STVR) }
-                            )
-                            Tab.TYZDEN -> TabItem(
-                                icon = Icons.Outlined.Mic,
-                                label = ".týždeň",
-                                selected = state.selectedTab == Tab.TYZDEN,
-                                onClick = { viewModel.selectTab(Tab.TYZDEN) }
-                            )
-                            Tab.YOUTUBE -> TabItem(
-                                icon = Icons.Outlined.OndemandVideo,
-                                label = "YouTube",
-                                selected = state.selectedTab == Tab.YOUTUBE,
-                                onClick = { viewModel.selectTab(Tab.YOUTUBE) }
-                            )
-                            Tab.JOJ24 -> TabItem(
-                                icon = Icons.Outlined.Newspaper,
-                                label = "JOJ24",
-                                selected = state.selectedTab == Tab.JOJ24,
-                                onClick = { viewModel.selectTab(Tab.JOJ24) }
-                            )
-                            Tab.JOJ -> TabItem(
-                                icon = Icons.Outlined.Tv,
-                                label = "JOJ archív",
-                                selected = state.selectedTab == Tab.JOJ,
-                                onClick = { viewModel.selectTab(Tab.JOJ) }
-                            )
-                            Tab.DOWNLOADS -> TabItem(
-                                icon = Icons.Outlined.FolderOpen,
-                                label = "Stiahnuté (${state.downloadedFiles.size})",
-                                selected = state.selectedTab == Tab.DOWNLOADS,
-                                onClick = { viewModel.selectTab(Tab.DOWNLOADS) }
-                            )
-                            Tab.PREHRAJ -> TabItem(
-                                icon = Icons.Outlined.Movie,
-                                label = "Prehraj",
-                                selected = state.selectedTab == Tab.PREHRAJ,
-                                onClick = { viewModel.selectTab(Tab.PREHRAJ) }
-                            )
-                            Tab.SETTINGS -> TabItem(
-                                icon = Icons.Outlined.Settings,
-                                label = "Nastavenia",
-                                selected = state.selectedTab == Tab.SETTINGS,
-                                onClick = { viewModel.selectTab(Tab.SETTINGS) }
-                            )
+                            Tab.EPISODES -> EpisodesTab(state, viewModel, pad, back)
+                            Tab.STVR -> StvrTab(state, viewModel, pad, back)
+                            Tab.TYZDEN -> TyzdenTab(state, viewModel, pad, back)
+                            Tab.YOUTUBE -> YouTubeTab(state, viewModel, pad, joj24 = false, onBack = back)
+                            Tab.JOJ24 -> YouTubeTab(state, viewModel, pad, joj24 = true, onBack = back)
+                            else -> ChannelPage(tab, state, viewModel, pad)
                         }
                     }
                 }
             }
-           }
-          }
-        }
-    ) { innerPadding ->
-        when (state.selectedTab) {
-            Tab.EPISODES -> EpisodesTab(
-                state = state,
-                viewModel = viewModel,
-                modifier = Modifier.padding(innerPadding)
-            )
-            Tab.STVR -> StvrTab(
-                state = state,
-                viewModel = viewModel,
-                modifier = Modifier.padding(innerPadding)
-            )
-            Tab.TYZDEN -> TyzdenTab(
-                state = state,
-                viewModel = viewModel,
-                modifier = Modifier.padding(innerPadding)
-            )
-            Tab.YOUTUBE -> YouTubeTab(
-                state = state,
-                viewModel = viewModel,
-                modifier = Modifier.padding(innerPadding)
-            )
-            Tab.JOJ24 -> YouTubeTab(
-                state = state,
-                viewModel = viewModel,
-                joj24 = true,
-                modifier = Modifier.padding(innerPadding)
-            )
-            Tab.JOJ -> JojTab(
-                state = state,
-                viewModel = viewModel,
-                modifier = Modifier.padding(innerPadding)
-            )
-            Tab.DOWNLOADS -> DownloadsTab(
-                state = state,
-                onDelete = { viewModel.deleteDownload(it.episodeUrl) },
-                onOpen = { openFileWithPlayer(context, it, state.downloadedFiles) },
-                onClearAll = { viewModel.clearAllDownloads() },
-                modifier = Modifier.padding(innerPadding)
-            )
-            Tab.PREHRAJ -> PrehrajTab(
-                state = state,
-                onSearchQueryChange = { viewModel.setPrehrajSearchQuery(it) },
-                onSearch = { viewModel.searchPrehraj() },
-                onExtractUrl = { viewModel.extractPrehrajUrl(it) },
-                onDownload = { movie, url -> viewModel.downloadPrehrajMovie(movie, url) },
-                onCancelDownload = { viewModel.cancelDownload(it) },
-                browse = BrowseActions(
-                    onLoad = { viewModel.loadBrowse() },
-                    onType = { viewModel.setBrowseType(it) },
-                    onGenre = { viewModel.selectBrowseGenre(it) },
-                    onSort = { viewModel.setBrowseSort(it) },
-                    onLoadMoreGenre = { viewModel.loadMoreGenre() },
-                    onOpenItem = { viewModel.openBrowseItem(it) },
-                    onSearchDirect = { viewModel.searchPrehrajDirect() },
-                    onLoadMoreSearch = { viewModel.loadMoreTmdbResults() },
-                    scroll = viewModel.browseScroll
-                ),
-                onBackToBrowse = { viewModel.backToPrehrajBrowse() },
-                modifier = Modifier.padding(innerPadding)
-            )
-            Tab.SETTINGS -> SettingsTab(
+            Dest.DOWNLOADED -> Column(pad) {
+                LibraryTitle("Stiahnuté")
+                DownloadsTab(
+                    state = state,
+                    onDelete = { viewModel.deleteDownload(it.episodeUrl) },
+                    onOpen = { openFileWithPlayer(context, it, state.downloadedFiles) },
+                    onClearAll = { viewModel.clearAllDownloads() }
+                )
+            }
+            Dest.SEARCH -> SearchScreen(state, viewModel, pad)
+            Dest.SETTINGS -> Column(pad) {
+                LibraryTitle("Nastavenia")
+                SettingsTab(
                 state = state,
                 onIntervalChange = { viewModel.setSyncInterval(it) },
                 onAutoDownloadToggle = { viewModel.setAutoDownloadEnabled(it) },
@@ -268,9 +169,15 @@ fun DownloaderApp(viewModel: MainViewModel) {
                 onToggleSection = viewModel::toggleSection,
                 onToggleItem = viewModel::toggleItem,
                 onToggleLogging = viewModel::toggleLogging,
-                onClearLogs = viewModel::clearLogs,
-                modifier = Modifier.padding(innerPadding)
+                onClearLogs = viewModel::clearLogs
             )
+            }
+        }
+
+        // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
+        val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null))
+        if (!pageWithPicture) {
+            Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)))
         }
 
         // Shared YouTube Video Prompt
@@ -400,76 +307,47 @@ fun DownloaderApp(viewModel: MainViewModel) {
         onEpisode = { season, ep -> viewModel.searchBrowseEpisode(season, ep) },
         onBackToEpisodes = { viewModel.backToEpisodes() }
     )
-    // Full-screen JOJ show page, same idea
-    if (state.jojSelectedShow != null) {
-        JojShowDetailScreen(state = state, viewModel = viewModel)
-    }
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Prime-style bottom bar: icons with short names, the current one white, no pill behind it. */
 @Composable
-private fun TabItem(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    // keep the selected tab fully visible in the scrolling tab bar
-    val bringIntoView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    LaunchedEffect(selected) { if (selected) bringIntoView.bringIntoView() }
-    Box(
-        modifier = modifier
-            .bringIntoViewRequester(bringIntoView)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = label,
-                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+private fun BottomNav(current: Dest, onGo: (Dest) -> Unit) {
+    val items = listOf(
+        Triple(Dest.HOME, "Domov", Icons.Outlined.Home to Icons.Filled.Home),
+        Triple(Dest.CHANNELS, "Kanály", Icons.Outlined.LiveTv to Icons.Filled.LiveTv),
+        Triple(Dest.DOWNLOADED, "Stiahnuté", Icons.Outlined.FileDownload to Icons.Filled.FileDownload),
+        Triple(Dest.SEARCH, "Hľadať", Icons.Outlined.Search to Icons.Filled.Search),
+        Triple(Dest.SETTINGS, "Nastavenia", Icons.Outlined.Settings to Icons.Filled.Settings)
+    )
+    // the labels keep their size at large system font scales so "Nastavenia" fits under its icon
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = minOf(density.fontScale, 1.15f))) {
+    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(IntrinsicSize.Min)) {
+            items.forEach { (dest, label, icons) ->
+                val selected = dest == current
+                val color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().clickable { onGo(dest) }.padding(top = 8.dp, bottom = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(if (selected) icons.second else icons.first, null, tint = color, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.height(2.dp))
+                    Text(label, fontSize = 11.sp, lineHeight = 13.sp, color = color, maxLines = 1, overflow = TextOverflow.Clip,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
         }
+    }
     }
 }
 
 // ─── Episodes Tab ──────────────────────────────────────────────────────────────
 
-/** Chip row to switch between a tab's shows. */
 @Composable
-private fun <T> ShowChips(key: String, shows: List<T>, selected: (T) -> Boolean, label: (T) -> String, onSelect: (T) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(LocalScroll.current.scrollState(key))
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        shows.forEach { show ->
-            Pill(label(show), selected(show), { onSelect(show) })
-        }
-    }
-}
-
-@Composable
-fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
+fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
     val show = state.selectedShow
     ShowPage(
         listKey = "ta3:${show.name}", showName = show.name, title = show.displayName, channel = "TA3",
@@ -478,12 +356,12 @@ fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = M
         query = state.searchQuery, onQuery = viewModel::setSearchQuery,
         onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        chips = { ShowChips("ta3:chips", state.ta3Shows, { it.name == show.name }, { it.displayName }, viewModel::selectShow) }
+        onBack = onBack
     )
 }
 
 @Composable
-fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
+fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
     val show = state.selectedStvrShow
     ShowPage(
         listKey = "stvr:${show.name}", showName = show.name, title = show.displayName, channel = "STVR",
@@ -492,12 +370,12 @@ fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modif
         query = state.stvrSearchQuery, onQuery = viewModel::setStvrSearchQuery,
         onDownload = { viewModel.startStvrDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        chips = { ShowChips("stvr:chips", state.stvrShows, { it.name == show.name }, { it.displayName }, viewModel::selectStvrShow) }
+        onBack = onBack
     )
 }
 
 @Composable
-fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
+fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
     val show = state.selectedTyzdenShow
     ShowPage(
         listKey = "tyzden:${show.name}", showName = show.name, title = show.displayName, channel = ".týždeň",
@@ -506,12 +384,12 @@ fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mod
         query = state.tyzdenSearchQuery, onQuery = viewModel::setTyzdenSearchQuery,
         onDownload = { viewModel.startTyzdenDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        chips = { ShowChips("tyzden:chips", state.tyzdenShows, { it.name == show.name }, { it.displayName }, viewModel::selectTyzdenShow) }
+        onBack = onBack
     )
 }
 
 @Composable
-fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, joj24: Boolean = false) {
+fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, joj24: Boolean = false, onBack: (() -> Unit)? = null) {
     // This tab shows either the JOJ24 channels or all the other YouTube channels (see MainViewModel.ensureYtGroupSelection)
     val channels = remember(state.allYtChannels, joj24) { state.allYtChannels.filter { Joj24Scraper.handles(it) == joj24 } }
     LaunchedEffect(joj24, state.allYtChannels) { viewModel.ensureYtGroupSelection(joj24) }
@@ -524,27 +402,7 @@ fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mo
         query = state.ytSearchQuery, onQuery = viewModel::setYtSearchQuery,
         onDownload = { viewModel.startYtDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        chips = {
-            val lazyListState = LocalScroll.current.list(if (joj24) "yt24:channels" else "yt:channels")
-            val selectedChannelName = channel?.name
-            LaunchedEffect(selectedChannelName) {
-                if (selectedChannelName == null) return@LaunchedEffect
-                // Wait reactively until the channel appears in allYtChannels
-                // (refreshYouTubeChannels runs async after the state update)
-                snapshotFlow { channels.indexOfFirst { it.name == selectedChannelName } }
-                    .filter { it >= 0 }
-                    .collect { index -> lazyListState.animateScrollToItem(index) }
-            }
-            LazyRow(
-                state = lazyListState,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(channels) { ch ->
-                    Pill(ch.displayName, ch.name == selectedChannelName, { viewModel.selectYtChannel(ch) })
-                }
-            }
-        }
+        onBack = onBack
     )
 }
 
@@ -754,17 +612,16 @@ fun DownloadsTab(
     LazyColumn(
         state = LocalScroll.current.list("downloads"),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)
     ) {
         if (state.activeDownloads.isNotEmpty()) {
             item {
-                Text("PREBIEHA", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-                    modifier = Modifier.padding(bottom = 4.dp))
+                Text("Prebieha", color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp))
             }
             items(state.activeDownloads.values.toList(), key = { "active-${it.episodeUrl}" }) { dl ->
-                ActiveDownloadCard(dl)
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) { ActiveDownloadCard(dl) }
             }
             item { Spacer(Modifier.height(4.dp)) }
         }
@@ -772,12 +629,12 @@ fun DownloadsTab(
         if (state.downloadedFiles.isNotEmpty()) {
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("DOKONČENÉ", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(com.ta3.downloader.ui.episodeCount(state.downloadedFiles.size), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp)
                     TextButton(
                         onClick = { showClearConfirm = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
@@ -798,7 +655,8 @@ fun DownloadsTab(
                     }
                 }
             }
-            items(sortedDownloads, key = { it.episodeUrl }) { file ->
+            itemsIndexed(sortedDownloads, key = { _, f -> f.episodeUrl }) { i, file ->
+                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
                 DownloadedFileCard(file = file, onOpen = onOpen, onDelete = onDelete)
             }
         }
@@ -875,103 +733,32 @@ fun DownloadedFileCard(
         )
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column {
-        val thumbnail = remember(file.thumbnailUrl, file.episodeUrl) { downloadedThumbnail(file) }
-        if (thumbnail != null) {
-            Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onOpen(file) }
-            ) {
-                coil.compose.AsyncImage(
-                    model = thumbnail, contentDescription = file.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                val context = LocalContext.current
-                val logo by produceState<Any?>(com.ta3.downloader.ChannelLogos.fixedLogo(file.showName), file.showName) {
-                    value = com.ta3.downloader.ChannelLogos.logoFor(context, file.showName) ?: value
-                }
-                logo?.let {
-                    val shape = RoundedCornerShape(8.dp)
-                    val mod = Modifier.align(Alignment.TopStart).padding(9.dp).height(30.dp).clip(shape)
-                    if (it is Int) {
-                        androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(it), contentDescription = null,
-                            contentScale = ContentScale.Fit, modifier = mod
-                        )
-                    } else {
-                        coil.compose.AsyncImage(
-                            model = it, contentDescription = null, contentScale = ContentScale.Fit,
-                            modifier = mod.aspectRatio(1f).background(Color(0xFF1C1C1E))
-                        )
-                    }
-                }
-                PlayBadge("Otvoriť", Modifier.align(Alignment.Center))
+    // Prime-style row: picture with the facts beside it, the title at full width under both; tap plays
+    val thumbnail = remember(file.thumbnailUrl, file.episodeUrl) { downloadedThumbnail(file) }
+    val durationSec by produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
+        value = MediaDuration.of(file.localPath, file.fileSizeBytes)
+    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().clickable { onOpen(file) }.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
+        Row {
+            PictureTile(thumbnail, com.ta3.downloader.ChannelLogos.fixedLogo(file.showName), Modifier.width(132.dp), badge = false)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(channelInfo.replace(" • ", " · "), fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val whenText = formatWhen(file.date, file.time ?: "")
+                if (whenText.isNotBlank()) Text(whenText, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+                Text(listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
+                    fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 2)
+                if (isYouTube && file.source == "manual") Text("Stiahnuté ručne", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
+            }
+            IconButton(onClick = { showConfirm = true }) {
+                Icon(Icons.Outlined.Delete, "Vymazať", tint = muted, modifier = Modifier.size(22.dp))
             }
         }
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    if (file.date.isNotEmpty()) {
-                        Text(file.date, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(2.dp))
-                    }
-                    Text(file.title, color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text(channelInfo, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (isYouTube && file.source == "manual") {
-                    Spacer(Modifier.width(8.dp))
-                    Text("✋ Ručne", color = MaterialTheme.colorScheme.tertiary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            // length + size get their own line so they never compete with the channel/show name for space
-            val durationSec by produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
-                value = MediaDuration.of(file.localPath, file.fileSizeBytes)
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
-            )
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { onOpen(file) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Otvoriť", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-                OutlinedButton(
-                    onClick = { showConfirm = true },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
-                ) {
-                    Icon(Icons.Outlined.Delete, null, modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-        }
+        Spacer(Modifier.height(8.dp))
+        Text(remember(file.title) { downloadTitle(file) }, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 20.sp,
+            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 12.dp))
     }
 }
 

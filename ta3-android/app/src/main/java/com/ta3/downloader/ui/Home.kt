@@ -1,0 +1,263 @@
+package com.ta3.downloader.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ta3.downloader.DownloadedFile
+import com.ta3.downloader.Episode
+import com.ta3.downloader.MainViewModel
+import com.ta3.downloader.ShowRef
+import com.ta3.downloader.Tab
+import com.ta3.downloader.UiState
+import com.ta3.downloader.player.Playback
+import com.ta3.downloader.player.PlaybackPositions
+
+/** Something started and not finished: a downloaded file, or an online episode with the list it belongs to. */
+private class InProgress(val title: String, val subtitle: String, val picture: String?, val fraction: Float?, val play: (android.content.Context) -> Unit)
+
+/** Every episode list the app has loaded right now, each in play order (newest first). */
+private fun loadedLists(state: UiState): List<List<Episode>> =
+    listOf(state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes, state.jojEpisodes)
+        .filter { it.isNotEmpty() }.map { sortNewestFirst(it) }
+
+@Composable
+private fun rememberInProgress(state: UiState): List<InProgress> {
+    val context = LocalContext.current
+    val changes by PlaybackPositions.changes.collectAsState()
+    return remember(changes, state.downloadedFiles, state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes, state.jojEpisodes) {
+        fun fraction(id: String, knownSeconds: Int = 0): Float? {
+            val total = knownSeconds.takeIf { it > 0 }?.let { it * 1000L } ?: PlaybackPositions.lengthOf(context, id)
+            return if (total > 0) (PlaybackPositions.resumeAt(context, id).toFloat() / total).coerceIn(0f, 1f) else null
+        }
+        fun started(id: String) = PlaybackPositions.resumeAt(context, id) > 0 && !PlaybackPositions.isFinished(context, id)
+        val files = sortByBroadcast(state.downloadedFiles).filter { f -> started(java.io.File(f.localPath).absolutePath) || started(f.episodeUrl) }
+        val fileUrls = files.map { it.episodeUrl }.toSet()
+        val online = loadedLists(state).flatMap { list ->
+            list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && started(e.url)) Triple(e, list, i) else null }
+        }
+        files.map { f ->
+            val id = java.io.File(f.localPath).absolutePath.takeIf { started(it) } ?: f.episodeUrl
+            InProgress(downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id)) { ctx -> Playback.play(ctx, f, state.downloadedFiles) }
+        } + online.map { (e, list, i) ->
+            InProgress(e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
+        }
+    }
+}
+
+/** Home, Prime style: what you were watching, the newest downloads, then each channel's shows in a row. */
+@Composable
+fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val inProgress = rememberInProgress(state)
+    val newest = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles).take(15) }
+    val channels = channelsOf(state)
+    LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
+
+    LazyColumn(modifier.fillMaxSize(), state = LocalScroll.current.list("home"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { LibraryTitle("Domov") }
+        if (inProgress.isNotEmpty()) {
+            item { RowHeading("Pokračovať") }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(inProgress) { p -> MediaCard(p.picture, p.title, p.subtitle, p.fraction, 240.dp) { p.play(context) } }
+                }
+            }
+        }
+        if (newest.isNotEmpty()) {
+            item { RowHeading("Najnovšie stiahnuté") { vm.goTo(com.ta3.downloader.Dest.DOWNLOADED) } }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(newest, key = { it.episodeUrl }) { f ->
+                        MediaCard(downloadedThumbnail(f), downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), null, 240.dp) {
+                            Playback.play(context, f, state.downloadedFiles)
+                        }
+                    }
+                }
+            }
+        }
+        channels.forEach { tab ->
+            val shows = vm.showsOf(tab, state)
+            when {
+                shows.isNotEmpty() -> {
+                    item(key = "h:${tab.name}") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
+                    item(key = "r:${tab.name}") {
+                        val logo = channelLogo(tab, vm)
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(shows, key = { it.name }) { ref ->
+                                TileWithText(showPicture(ref, state), logo, ref.title, null, modifier = Modifier.width(200.dp)) { vm.openShow(ref) }
+                            }
+                        }
+                    }
+                }
+                tab == Tab.JOJ && state.jojShows.isNotEmpty() -> {
+                    item(key = "h:joj") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
+                    item(key = "r:joj") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(state.jojShows.take(20), key = { it.id }) { show ->
+                                Box(
+                                    Modifier.width(110.dp).aspectRatio(150f / 230f).clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clickable { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
+                                ) {
+                                    coil.compose.AsyncImage(model = show.posterUrl, contentDescription = show.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Row title; with [onMore] it gets an arrow and opens the full list. */
+@Composable
+fun RowHeading(title: String, onMore: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onMore != null) Modifier.clickable(onClick = onMore) else Modifier)
+            .padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        if (onMore != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onBackground)
+    }
+}
+
+/** Landscape card: picture (with how far it was watched), title, one grey line. */
+@Composable
+fun MediaCard(picture: String?, title: String, subtitle: String?, fraction: Float?, width: Dp, onClick: () -> Unit) {
+    Column(Modifier.width(width).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
+            coil.compose.AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (fraction != null) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.55f)))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(title, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onBackground)
+        if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Lower case without accents, so "spravy" finds "Správy". */
+fun fold(s: String): String =
+    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
+
+/**
+ * Search across the app: shows of every channel, JOJ archív shows, downloaded episodes and the episode lists loaded
+ * now; films and series go to Prehraj.to.
+ */
+@Composable
+fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val q = fold(query.trim())
+    val channels = channelsOf(state)
+    val shows = remember(q, state.mainTabs, state.allYtChannels) {
+        if (q.length < 2) emptyList() else channels.flatMap { vm.showsOf(it, state) }.filter { fold(it.title).contains(q) }
+    }
+    val jojShows = remember(q, state.jojShows) { if (q.length < 2) emptyList() else state.jojShows.filter { fold(it.title).contains(q) }.take(20) }
+    val files = remember(q, state.downloadedFiles) { if (q.length < 2) emptyList() else sortByBroadcast(state.downloadedFiles).filter { fold(it.title).contains(q) }.take(30) }
+    val episodes = remember(q, state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes) {
+        if (q.length < 2) emptyList()
+        else {
+            val fileUrls = state.downloadedFiles.map { it.episodeUrl }.toSet()
+            loadedLists(state).flatMap { list -> list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && fold(e.title).contains(q)) Triple(e, list, i) else null } }.take(30)
+        }
+    }
+
+    Column(modifier.fillMaxSize()) {
+        LibraryTitle("Hľadať")
+        val focus = remember { FocusRequester() }
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            BasicTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide() }),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onBackground),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.weight(1f).focusRequester(focus),
+                decorationBox = { inner ->
+                    if (query.isEmpty()) Text("Relácie, epizódy, stiahnuté", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1)
+                    inner()
+                }
+            )
+            if (query.isNotEmpty()) Icon(Icons.Default.Close, "Vymazať", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp).clickable { query = "" })
+        }
+        LazyColumn(Modifier.imePadding(), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+            if (q.length >= 2) {
+                if (shows.isNotEmpty() || jojShows.isNotEmpty()) item { RowHeading("Relácie") }
+                items(shows, key = { "s:${it.channel}:${it.name}" }) { ref ->
+                    ListRow(showPicture(ref, state), channelLogo(ref.channel, vm), ref.title, channelName(ref.channel)) { vm.openShow(ref) }
+                }
+                items(jojShows, key = { "j:${it.id}" }) { show ->
+                    ListRow(show.posterUrl, null, show.title, channelName(Tab.JOJ)) { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
+                }
+                if (files.isNotEmpty()) item { RowHeading("Stiahnuté") }
+                items(files, key = { "f:${it.episodeUrl}" }) { f ->
+                    ListRow(downloadedThumbnail(f), null, downloadTitle(f), listOf(channelLabel(f.showName).replace(" • ", " · "), formatWhen(f.date, f.time ?: "")).filter { it.isNotBlank() }.joinToString(" · ")) {
+                        Playback.play(context, f, state.downloadedFiles)
+                    }
+                }
+                if (episodes.isNotEmpty()) item { RowHeading("Epizódy") }
+                items(episodes, key = { "e:${it.first.url}" }) { (e, list, i) ->
+                    ListRow(e.thumbnailUrl, null, e.title, formatWhen(e.date, e.time)) { Playback.playShow(context, list, state.downloadedFiles, i) }
+                }
+                if (shows.isEmpty() && jojShows.isEmpty() && files.isEmpty() && episodes.isEmpty()) item {
+                    Text("Nič sa nenašlo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, modifier = Modifier.padding(16.dp))
+                }
+            }
+            if (Tab.PREHRAJ in channels && q.length >= 2) item {
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        vm.setPrehrajSearchQuery(query.trim()); vm.openChannel(Tab.PREHRAJ); vm.searchPrehraj()
+                    }.padding(horizontal = 16.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Movie, null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Text("Hľadať „${query.trim()}“ vo filmoch a seriáloch", fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}

@@ -47,6 +47,18 @@ class AppSettings(context: Context) {
     fun enabledYouTubeChannels(): List<YouTubeChannel> =
         CustomChannelManager.getAllYouTubeChannels().filter { isShowEnabled(it.name) }
 
+    // ─── Library look ───────────────────────────────────────────────────────────
+
+    /** Channels and shows as a picture grid (true) or a list. */
+    var gridView: Boolean
+        get() = prefs.getBoolean("grid_view", true)
+        set(v) = prefs.edit { putBoolean("grid_view", v) }
+
+    /** The latest picture seen for a show, used on its tile until its episodes load again. */
+    fun showPicture(showName: String): String? = prefs.getString("show_pic_$showName", null)
+
+    fun setShowPicture(showName: String, url: String) = prefs.edit { putString("show_pic_$showName", url) }
+
     // ─── Reordering ──────────────────────────────────────────────────────────────
 
     var mainTabOrder: List<String>

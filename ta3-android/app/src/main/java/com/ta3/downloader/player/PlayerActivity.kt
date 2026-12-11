@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -174,10 +175,10 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
                 item {
                     val md = c.mediaMetadata
                     Column(Modifier.padding(16.dp)) {
-                        Text(md.title?.toString() ?: "", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                        Text(md.title?.toString() ?: "", fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                         md.subtitle?.let {
                             Spacer(Modifier.height(4.dp))
-                            Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(readable(it.toString()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -327,6 +328,16 @@ private fun VideoArea(
     }
 }
 
+/** "2026-12-10 22:26" anywhere in a line becomes "Včera 22:26"; "•" becomes "·". */
+private fun readable(text: String): String =
+    Regex("""(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2}))?""").replace(text.replace(" • ", " · ")) {
+        com.ta3.downloader.ui.formatWhen(it.groupValues[1], it.groupValues[2])
+    }
+
+/**
+ * One episode under the player, laid out like the show page: with pictures, a small picture with the facts beside it
+ * and the title at full width under both (long titles stay short); without, the title with one grey line.
+ */
 @Composable
 private fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPicture: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
@@ -334,54 +345,58 @@ private fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPicture
     val finished = PlaybackPositions.isFinished(context, item.mediaId)
     val resumeAt = PlaybackPositions.resumeAt(context, item.mediaId)
     val extras = item.mediaMetadata.extras
-    val whenText = extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }
+    val whenText = extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable)
     val size = extras?.getLong(Playback.EXTRA_SIZE) ?: 0L
     val seconds by androidx.compose.runtime.produceState<Int?>(null, item.mediaId) {
         value = if (item.mediaId.startsWith("/")) com.ta3.downloader.ui.MediaDuration.of(item.mediaId, size)
         else extras?.getInt(Playback.EXTRA_SECONDS)?.takeIf { it > 0 }
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .background(if (playing) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val status = when {
+        playing -> "Prehráva sa"
+        finished -> "Pozreté"
+        resumeAt > 0 -> "Pokračovať od ${formatTime(resumeAt)}"
+        else -> null
+    }
+    val statusColor = if (playing) accent else if (finished) MaterialTheme.colorScheme.secondary else muted
+    val title: @Composable () -> Unit = {
+        Text(
+            item.mediaMetadata.title?.toString() ?: "", fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
+            color = if (playing) accent else MaterialTheme.colorScheme.onBackground
+        )
+    }
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         if (showPicture) {
-            Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                coil.compose.AsyncImage(
-                    model = item.mediaMetadata.artworkUri, contentDescription = null,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-        } else {
-            // no picture: a play mark on the playing one, a tick on watched ones, so the column still reads at a glance
-            Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
-                when {
-                    playing -> Icon(Icons.Filled.PlayArrow, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    finished -> Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+            Row {
+                Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
+                    coil.compose.AsyncImage(
+                        model = item.mediaMetadata.artworkUri, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                    )
+                    if (playing) Icon(Icons.Filled.PlayArrow, null, tint = Color.White,
+                        modifier = Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(accent).padding(4.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    whenText?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 2) }
+                    seconds?.let { Text(com.ta3.downloader.ui.formatDuration(it), fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1) }
+                    status?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = statusColor, maxLines = 1) }
                 }
             }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                item.mediaMetadata.title?.toString() ?: "", style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal,
-                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
-            )
-            val status = when {
-                playing -> "Prehráva sa"
-                finished -> "Pozreté"
-                resumeAt > 0 -> "Pokračovať od ${formatTime(resumeAt)}"
-                else -> null
-            }
-            Text(
-                listOfNotNull(whenText, seconds?.let { com.ta3.downloader.ui.formatDuration(it) }, status).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Spacer(Modifier.height(8.dp))
+            title()
+        } else {
+            title()
+            Spacer(Modifier.height(3.dp))
+            Text(listOfNotNull(whenText, seconds?.let { com.ta3.downloader.ui.formatDuration(it) }).joinToString(" · "),
+                fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+            status?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = statusColor, maxLines = 1) }
         }
     }
 }

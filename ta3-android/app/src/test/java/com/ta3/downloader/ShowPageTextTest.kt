@@ -29,5 +29,6 @@ class ShowPageTextTest {
         assertEquals("Epizóda 7", episodeTitle("Epizóda 7", "V siedmom nebi"))
         assertEquals("Štvrtok 10. decembra", episodeTitle("2026-12-10", "Komentáre dňa", today))
         assertEquals("Nedeľa 7. decembra 2025", episodeTitle("2025-12-07", "Komentáre dňa", today))
+        assertEquals("Štvrtok 10. decembra", episodeTitle("Komentáre dňa – 2026-12-10", "Komentáre dňa", today))
     }
 }

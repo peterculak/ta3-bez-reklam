@@ -120,8 +120,24 @@ data class UiState(
     val stvrShows: List<Show> = STVR_SHOWS,
     val tyzdenShows: List<Show> = TYZDEN_SHOWS,
     val expandedSections: Set<String> = setOf("ta3", "stvr", "tyzden", "yt", "joj24", "tabs"),
-    val expandedItems: Set<String> = emptySet()
+    val expandedItems: Set<String> = emptySet(),
+    // Navigation (bottom bar): where the user is, which channel and whether a show page is open over it
+    val dest: Dest = Dest.HOME,
+    val openChannel: Tab? = null,
+    val showOpen: Boolean = false,
+    /** Channels and shows as a grid of pictures (true) or a list. */
+    val gridView: Boolean = true,
+    /** Latest picture of each show (by show name), kept from the last time its episodes loaded. */
+    val showPictures: Map<String, String> = emptyMap(),
+    /** Channel whose "Play all" queue is being put together. */
+    val playAllLoading: Tab? = null
 )
+
+/** The bottom bar's places. */
+enum class Dest { HOME, CHANNELS, DOWNLOADED, SEARCH, SETTINGS }
+
+/** One show of a channel, whatever the source: its key (Episode.showName) and its name on screen. */
+data class ShowRef(val channel: Tab, val name: String, val title: String)
 
 enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24 }
 
@@ -176,7 +192,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sectionOrder = settings.sectionOrder,
             prehrajEmail = settings.prehrajEmail,
             prehrajPassword = settings.prehrajPassword,
-            loggingEnabled = settings.loggingEnabled
+            loggingEnabled = settings.loggingEnabled,
+            gridView = settings.gridView
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -184,6 +201,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         AppLogger.init(getApplication())
         AppLogger.isEnabled = settings.loggingEnabled
+        _state.update { st -> st.copy(showPictures = allShows(st).mapNotNull { r -> settings.showPicture(r.name)?.let { r.name to it } }.toMap()) }
         refreshLogSize()
         loadRegistry()
         observeActiveDownloads()
@@ -220,6 +238,127 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         st.selectedYtChannel?.let { fetchYtEpisodes(it) }
     }
 
+    // ─── Navigation: bottom bar → channel → show ──────────────────────────────
+
+    /** Bottom bar tap. Tapping the place you are on goes back to its start (Prime does the same). */
+    fun goTo(dest: Dest) = _state.update {
+        if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false)
+        else it.copy(dest = dest)
+    }
+
+    fun openChannel(tab: Tab) {
+        selectTab(tab)
+        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = tab, showOpen = false) }
+        prefetchChannel(tab)
+    }
+
+    /** Opens a show's page (from a channel, Home or Search). */
+    fun openShow(ref: ShowRef) {
+        selectTab(ref.channel)
+        val st = _state.value
+        when (ref.channel) {
+            Tab.EPISODES -> st.ta3Shows.find { it.name == ref.name }?.let { if (it != st.selectedShow || st.episodes.isEmpty()) selectShow(it) }
+            Tab.STVR -> st.stvrShows.find { it.name == ref.name }?.let { if (it != st.selectedStvrShow || st.stvrEpisodes.isEmpty()) selectStvrShow(it) }
+            Tab.TYZDEN -> st.tyzdenShows.find { it.name == ref.name }?.let { if (it != st.selectedTyzdenShow || st.tyzdenEpisodes.isEmpty()) selectTyzdenShow(it) }
+            Tab.YOUTUBE, Tab.JOJ24 -> st.allYtChannels.find { it.name == ref.name }?.let { if (it != st.selectedYtChannel || st.ytEpisodes.isEmpty()) selectYtChannel(it) }
+            else -> {}
+        }
+        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = ref.channel, showOpen = true) }
+    }
+
+    /** System back: show → channel → channel list → Home. False when there is nowhere left to go back to. */
+    fun back(): Boolean {
+        val st = _state.value
+        when {
+            st.dest == Dest.CHANNELS && st.showOpen -> _state.update { it.copy(showOpen = false) }
+            st.dest == Dest.CHANNELS && st.openChannel != null -> _state.update { it.copy(openChannel = null) }
+            st.dest != Dest.HOME -> _state.update { it.copy(dest = Dest.HOME) }
+            else -> return false
+        }
+        return true
+    }
+
+    fun setGridView(grid: Boolean) {
+        settings.gridView = grid
+        _state.update { it.copy(gridView = grid) }
+    }
+
+    /** Shows of a channel, in the user's order; empty for channels that are not lists of shows (JOJ archív, Prehraj). */
+    fun showsOf(tab: Tab, st: UiState = _state.value): List<ShowRef> = when (tab) {
+        Tab.EPISODES -> st.ta3Shows.map { ShowRef(tab, it.name, it.displayName) }
+        Tab.STVR -> st.stvrShows.map { ShowRef(tab, it.name, it.displayName) }
+        Tab.TYZDEN -> st.tyzdenShows.map { ShowRef(tab, it.name, it.displayName) }
+        Tab.YOUTUBE -> st.allYtChannels.filter { !Joj24Scraper.handles(it) }.map { ShowRef(tab, it.name, it.displayName) }
+        Tab.JOJ24 -> st.allYtChannels.filter { Joj24Scraper.handles(it) }.map { ShowRef(tab, it.name, it.displayName) }
+        else -> emptyList()
+    }
+
+    private fun allShows(st: UiState): List<ShowRef> = st.mainTabs.flatMap { showsOf(it, st) }
+
+    private fun noteShowPicture(showName: String, episodes: List<Episode>) {
+        val pic = episodes.filter { it.thumbnailUrl != null }.maxWithOrNull(compareBy<Episode> { it.date }.thenBy { it.time })?.thumbnailUrl ?: return
+        if (_state.value.showPictures[showName] == pic) return
+        settings.setShowPicture(showName, pic)
+        _state.update { it.copy(showPictures = it.showPictures + (showName to pic)) }
+    }
+
+    /** Episode lists fetched for a channel's "Play all" (and its show pictures), by show name, for this session. */
+    private val channelLists = java.util.concurrent.ConcurrentHashMap<String, List<Episode>>()
+
+    private suspend fun fetchShow(ref: ShowRef): List<Episode> {
+        val st = _state.value
+        val list = when (ref.channel) {
+            Tab.EPISODES -> st.ta3Shows.find { it.name == ref.name }?.let { Scraper.fetchEpisodes(it) }
+            Tab.STVR -> st.stvrShows.find { it.name == ref.name }?.let { show ->
+                StvScraper.fetchEpisodes(show, maxPages = 1).let { l -> runCatching { StvScraper.withPosters(l, limit = 1) }.getOrDefault(l) }
+            }
+            Tab.TYZDEN -> st.tyzdenShows.find { it.name == ref.name }?.let { TyzdenScraper.fetchEpisodes(it, maxPages = 1) }
+            Tab.YOUTUBE, Tab.JOJ24 -> st.allYtChannels.find { it.name == ref.name }?.let {
+                YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(it), settings.getMinDurationMinutes(it.name) * 60)
+            }
+            else -> null
+        } ?: emptyList()
+        channelLists[ref.name] = list
+        noteShowPicture(ref.name, list)
+        return list
+    }
+
+    private suspend fun fetchChannel(tab: Tab, onlyMissing: Boolean): List<Episode> = kotlinx.coroutines.coroutineScope {
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        showsOf(tab).map { ref ->
+            async {
+                gate.acquire()
+                try {
+                    channelLists[ref.name]?.takeIf { onlyMissing }
+                        ?: runCatching { fetchShow(ref) }.onFailure { AppLogger.w("MainViewModel", "channel list ${ref.name}: ${it.message}") }.getOrDefault(emptyList())
+                } finally { gate.release() }
+            }
+        }.flatMap { it.await() }
+    }
+
+    /** Loads the pictures of a channel's shows that have none yet (and keeps the lists for Play all). */
+    private fun prefetchChannel(tab: Tab) {
+        val missing = showsOf(tab).filter { _state.value.showPictures[it.name] == null && channelLists[it.name] == null }
+        if (missing.isEmpty()) return
+        viewModelScope.launch { fetchChannel(tab, onlyMissing = true) }
+    }
+
+    /** Plays every show of a channel together, newest broadcast first (downloaded episodes from the file). */
+    fun playChannel(context: android.content.Context, tab: Tab) {
+        if (_state.value.playAllLoading != null) return
+        _state.update { it.copy(playAllLoading = tab) }
+        viewModelScope.launch {
+            try {
+                val all = fetchChannel(tab, onlyMissing = true).distinctBy { it.url }
+                    .sortedWith(compareByDescending<Episode> { it.date }.thenByDescending { it.time })
+                if (all.isEmpty()) android.widget.Toast.makeText(context, "Nepodarilo sa načítať epizódy", android.widget.Toast.LENGTH_SHORT).show()
+                else com.ta3.downloader.player.Playback.playShow(context, all, _state.value.downloadedFiles, 0)
+            } finally {
+                _state.update { it.copy(playAllLoading = null) }
+            }
+        }
+    }
+
     // ─── Shows ─────────────────────────────────────────────────────────────────
 
     fun selectShow(show: Show) {
@@ -236,6 +375,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val episodes = Scraper.fetchEpisodes(show)
                 _state.update { it.copy(episodes = episodes, loadingEpisodes = false) }
+                noteShowPicture(show.name, episodes)
                 backfillThumbnails(episodes)
             } catch (e: Exception) {
                 _state.update {
@@ -828,6 +968,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     val withPictures = StvScraper.withPosters(episodes)
                     _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = withPictures) else it }
+                    noteShowPicture(show.name, withPictures)
                     backfillThumbnails(withPictures)
                 } catch (e: Exception) {
                     AppLogger.w("MainViewModel", "STVR pictures failed: ${e.message}")
@@ -993,6 +1134,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val episodes = TyzdenScraper.fetchEpisodes(show)
                 _state.update { it.copy(tyzdenEpisodes = episodes, tyzdenLoadingEpisodes = false) }
+                noteShowPicture(show.name, episodes)
                 backfillThumbnails(episodes)
             } catch (e: Exception) {
                 _state.update {
@@ -1042,6 +1184,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val minSeconds = settings.getMinDurationMinutes(channel.name) * 60
                 val episodes = YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(channel), minSeconds)
                 _state.update { it.copy(ytEpisodes = episodes, ytLoadingEpisodes = false) }
+                noteShowPicture(channel.name, episodes)
                 backfillThumbnails(episodes)
             } catch (e: Exception) {
                 _state.update {

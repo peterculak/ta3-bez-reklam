@@ -54,6 +54,7 @@ fun sortByBroadcast(files: List<DownloadedFile>): List<DownloadedFile> {
 
 fun formatFileSize(bytes: Long): String = when {
     bytes >= 1_073_741_824 -> "%.1f GB".format(bytes / 1_073_741_824.0)
+    bytes >= 10_485_760    -> "%.0f MB".format(bytes / 1_048_576.0)
     bytes >= 1_048_576     -> "%.1f MB".format(bytes / 1_048_576.0)
     bytes >= 1_024         -> "%.1f KB".format(bytes / 1_024.0)
     else                   -> "$bytes B"
@@ -105,8 +106,11 @@ fun episodeTitle(title: String, showTitle: String, today: java.time.LocalDate = 
     val rest = title.substring(showTitle.length)
     val m = Regex("""^\s*[:|–—-]\s+""").find(rest) ?: Regex("""^:\s*""").find(rest) ?: return title
     val stripped = rest.substring(m.range.last + 1).trim()
-    return if (stripped.length < 3) title else stripped.replaceFirstChar { it.uppercase() }
+    return if (stripped.length < 3) title else episodeTitle(stripped.replaceFirstChar { it.uppercase() }, "", today)
 }
+
+/** A downloaded episode's title as the show page would show it (show name dropped, bare dates spelled out). */
+fun downloadTitle(file: DownloadedFile): String = episodeTitle(file.title, channelLabel(file.showName).substringAfter(" • ", ""))
 
 /** Reads a downloaded file's length from the file itself; cached per path+size so scrolling stays cheap. */
 object MediaDuration {
