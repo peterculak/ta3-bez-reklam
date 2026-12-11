@@ -363,6 +363,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Plays a download the way its show page would: at once with the show's other downloads, then the show's online
+     * episodes join the queue as soon as its list is at hand (loaded already, or fetched now).
+     */
+    fun playDownloaded(context: android.content.Context, file: DownloadedFile) {
+        val st = _state.value
+        com.ta3.downloader.player.Playback.play(context, file, st.downloadedFiles)
+        val loaded = (listOf(st.episodes, st.stvrEpisodes, st.tyzdenEpisodes, st.ytEpisodes, st.jojEpisodes).flatten() +
+            channelLists[file.showName].orEmpty()).filter { it.showName == file.showName }.distinctBy { it.url }
+        val app = context.applicationContext
+        if (loaded.isNotEmpty()) com.ta3.downloader.player.Playback.addOnline(app, file.showName, loaded, st.downloadedFiles)
+        else allShows(st).find { it.name == file.showName }?.let { ref ->
+            viewModelScope.launch {
+                val list = runCatching { fetchShow(ref) }.getOrDefault(emptyList())
+                com.ta3.downloader.player.Playback.addOnline(app, file.showName, list, _state.value.downloadedFiles)
+            }
+        }
+    }
+
     // ─── Shows ─────────────────────────────────────────────────────────────────
 
     fun selectShow(show: Show) {
@@ -809,12 +828,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             val cs = try { TmdbApi.czechTitle("tv", item.id) } catch (e: Exception) { "" }
+            seriesTitles[item.id] = listOf(item.title, cs, item.originalTitle).map { it.trim() }.filter { it.isNotBlank() }.distinct()
             runPrehrajSearch(
                 listOf("${item.title} $code", "$cs $code", "${item.originalTitle} $code")
                     .map { it.trim() }.filter { it.isNotBlank() && !it.startsWith(code) }.distinct(),
                 showResultsScreen = false
             )
         }
+    }
+
+    /** A series' names to search Prehraj.to with (Slovak, Czech, original), by TMDB id. */
+    private val seriesTitles = java.util.concurrent.ConcurrentHashMap<Int, List<String>>()
+
+    /**
+     * Plays a Prehraj.to file. On a series episode the rest of the season follows in the queue (like a show page),
+     * each episode playing the first file found for it; a film or a loose search result plays alone.
+     */
+    fun playPrehraj(context: android.content.Context, movie: PrehrajMovie, url: String) {
+        val st = _state.value
+        val item = st.movieDetail
+        val picked = st.seriesEpisode
+        if (item != null && item.isTv && picked != null && st.browseSelectedSeason == picked.season && st.browseEpisodes.isNotEmpty()) {
+            val titles = seriesTitles[item.id] ?: listOf(item.title, item.originalTitle).filter { it.isNotBlank() }.distinct()
+            val season = st.browseEpisodes.sortedBy { it.number }.map { e ->
+                val code = "S%02dE%02d".format(picked.season, e.number)
+                com.ta3.downloader.player.Playback.SeriesEpisode(picked.season, e.number, e.name, titles.map { "$it $code" })
+            }
+            val index = season.indexOfFirst { it.episode == picked.episode }.coerceAtLeast(0)
+            com.ta3.downloader.player.Playback.playSeries(context, item.id, item.title, item.heroUrl, season, index, url)
+        } else com.ta3.downloader.ui.playUrl(context, url, movie.title, id = movie.pageUrl, artworkUrl = item?.heroUrl ?: movie.thumbnailUrl.ifBlank { null })
     }
 
     /**

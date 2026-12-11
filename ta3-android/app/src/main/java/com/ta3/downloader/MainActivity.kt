@@ -69,6 +69,16 @@ class MainActivity : ComponentActivity() {
             e.printStackTrace()
         }
 
+        // The app crashed last time: offer to send the logs straight away
+        if (savedInstanceState == null && AppLogger.takeCrashPending(this)) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Aplikácia minule spadla")
+                .setMessage("Pošli záznam o chybe, nech sa dá opraviť.")
+                .setPositiveButton("Zdieľať logy") { _, _ -> AppLogger.share(this) }
+                .setNegativeButton("Teraz nie", null)
+                .show()
+        }
+
         AppLogger.i("MainActivity", "App opened (coldStart=${savedInstanceState == null}, action=${intent?.action}, network=${NetworkLogger.describe(this)})")
 
         // Schedule periodic background worker

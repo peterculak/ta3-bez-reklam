@@ -41,6 +41,7 @@ fun MovieDetailScreen(
     onExtractUrl: (PrehrajMovie) -> Unit,
     onDownload: (PrehrajMovie, String) -> Unit,
     onCancelDownload: (String) -> Unit,
+    onPlay: (PrehrajMovie, String) -> Unit,
     onSeason: (Int) -> Unit,
     onEpisode: (Int, Int) -> Unit,
     onBackToEpisodes: () -> Unit
@@ -216,7 +217,7 @@ fun MovieDetailScreen(
                             resolvedUrl = state.prehrajResolvedUrls[movie.pageUrl],
                             onExtractUrl = { onExtractUrl(movie) },
                             onDownload = { url -> onDownload(movie, url) },
-                            onPlay = { url -> playUrl(context, url, movie.title) },
+                            onPlay = { url -> onPlay(movie, url) },
                             onShare = { url ->
                                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                     type = "text/plain"

@@ -11,9 +11,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +40,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
@@ -89,6 +93,37 @@ import kotlinx.coroutines.delay
  */
 class PlayerActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
+
+    /**
+     * The full-screen button locks the screen to landscape or upright. Once the phone is actually held that way the
+     * lock comes off again, so turning the phone keeps working (as in Prime) when auto-rotate is on.
+     */
+    private val unlocker by lazy {
+        object : android.view.OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN) return
+                val held = when (requestedOrientation) {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> degrees < 30 || degrees > 330
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> degrees in 60..120 || degrees in 240..300
+                    else -> return
+                }
+                if (held && autoRotate()) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
+    private fun autoRotate() =
+        android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+
+    override fun onResume() {
+        super.onResume()
+        if (unlocker.canDetectOrientation()) unlocker.enable()
+    }
+
+    override fun onPause() {
+        unlocker.disable()
+        super.onPause()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,7 +185,10 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
             } else show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    BackHandler(enabled = landscape) { onFullscreen(false) }
+    // Full screen: swipe up (or "Epizódy") brings up the episodes over the picture, as in Prime
+    var panelOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(landscape) { if (!landscape) panelOpen = false }
+    BackHandler(enabled = landscape) { if (panelOpen) panelOpen = false else onFullscreen(false) }
 
     @Suppress("UNUSED_EXPRESSION") tick // read so the values below refresh on player events
     val queue: List<MediaItem> = remember(tick) { (0 until c.mediaItemCount).map { c.getMediaItemAt(it) } }
@@ -165,7 +203,12 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
             Modifier
                 .then(if (landscape) Modifier.fillMaxSize() else Modifier.background(Color.Black).statusBarsPadding().fillMaxWidth().aspectRatio(16f / 9f))
         ) {
-            VideoArea(c, tick, position, landscape, onClose, onFullscreen)
+            VideoArea(
+                c, tick, position, landscape, onClose, onFullscreen,
+                onPanel = if (landscape && queue.size > 1) ({ panelOpen = true }) else null, panelOpen = panelOpen
+            )
+            if (landscape) EpisodePanel(panelOpen, queue, current, position, c.duration, tick, showPictures,
+                onPick = { i -> panelOpen = false; Playback.jumpTo(context, c, i) }, onClose = { panelOpen = false })
         }
         if (!landscape) {
             val listState = rememberLazyListState()
@@ -202,7 +245,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
 @Composable
 private fun VideoArea(
     c: MediaController, tick: Int, position: Long, landscape: Boolean,
-    onClose: () -> Unit, onFullscreen: (Boolean) -> Unit
+    onClose: () -> Unit, onFullscreen: (Boolean) -> Unit, onPanel: (() -> Unit)?, panelOpen: Boolean
 ) {
     @Suppress("UNUSED_EXPRESSION") tick
     var controlsVisible by remember { mutableStateOf(true) }
@@ -218,6 +261,7 @@ private fun VideoArea(
     LaunchedEffect(controlsVisible, lastTouch, playing) {
         if (controlsVisible && playing) { delay(3500); controlsVisible = false }
     }
+    LaunchedEffect(panelOpen) { if (panelOpen) controlsVisible = false }
     LaunchedEffect(skipAt) { if (skipAt > 0) { delay(650); skipFlash = 0 } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
@@ -243,9 +287,17 @@ private fun VideoArea(
                 modifier = Modifier.fillMaxSize()
             )
         }
-        // Tap shows/hides the controls; double tap on the right/left half skips 10 s forward/back
+        // Tap shows/hides the controls; double tap on the right/left half skips 10 s forward/back; swipe up opens
+        // the episodes (full screen)
+        val swipeUp by androidx.compose.runtime.rememberUpdatedState(onPanel)
         Box(
-            Modifier.fillMaxSize().pointerInput(width) {
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                var pulled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { pulled = 0f },
+                    onDragEnd = { if (pulled < -48.dp.toPx()) swipeUp?.invoke() }
+                ) { _, dy -> pulled += dy }
+            }.pointerInput(width) {
                 // No onDoubleTap: that would hold every single tap back ~300 ms waiting for a second one.
                 // A tap toggles the controls at once; a second tap soon after undoes that toggle and skips instead.
                 var lastTap = 0L
@@ -309,11 +361,22 @@ private fun VideoArea(
                 }
                 // Bottom: time · full screen, then the seek bar
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // time on the left, full screen on the right, "Epizódy" in the middle of the screen
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         val shown = dragging?.let { (it * duration).toLong() } ?: position
-                        Text("${formatTime(shown)} / ${formatTime(duration)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { touch(); onFullscreen(!landscape) }) {
+                        Text("${formatTime(shown)} / ${formatTime(duration)}", color = Color.White, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.align(Alignment.CenterStart))
+                        if (onPanel != null) {
+                            Row(
+                                Modifier.clip(RoundedCornerShape(50)).clickable { onPanel() }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.KeyboardArrowUp, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Epizódy", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                        IconButton(onClick = { touch(); onFullscreen(!landscape) }, modifier = Modifier.align(Alignment.CenterEnd)) {
                             Icon(if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White)
                         }
                     }
@@ -395,11 +458,122 @@ private fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPicture
             title()
         } else {
             title()
-            Spacer(Modifier.height(3.dp))
-            Text(listOfNotNull(whenText, seconds?.let { com.ta3.downloader.ui.formatDuration(it) }).joinToString(" · "),
-                fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+            val facts = listOfNotNull(whenText, seconds?.let { com.ta3.downloader.ui.formatDuration(it) }).joinToString(" · ")
+            if (facts.isNotEmpty() || status != null) Spacer(Modifier.height(3.dp))
+            if (facts.isNotEmpty()) Text(facts, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
             status?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = statusColor, maxLines = 1) }
         }
+    }
+}
+
+/**
+ * Full screen's episodes, Prime style: a row of cards that slides up over the dimmed picture. Tap one to play it;
+ * swipe down, tap above or press back to close.
+ */
+@Composable
+private fun EpisodePanel(
+    open: Boolean, queue: List<MediaItem>, current: Int, position: Long, duration: Long, tick: Int, showPictures: Boolean,
+    onPick: (Int) -> Unit, onClose: () -> Unit
+) {
+    AnimatedVisibility(
+        open,
+        enter = fadeIn(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(220)) { it / 3 },
+        exit = fadeOut(androidx.compose.animation.core.tween(140)) + androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(160)) { it / 3 },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        val close by androidx.compose.runtime.rememberUpdatedState(onClose)
+        Box(
+            Modifier.fillMaxSize()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.45f to Color.Black.copy(alpha = 0.8f), 1f to Color.Black.copy(alpha = 0.92f)))
+                .pointerInput(Unit) { detectTapGestures { close() } }
+                .pointerInput(Unit) {
+                    var pulled = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { pulled = 0f },
+                        onDragEnd = { if (pulled > 48.dp.toPx()) close() }
+                    ) { _, dy -> pulled += dy }
+                }
+        ) {
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = 20.dp)) {
+                Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Epizódy", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(10.dp))
+                    Text("${current + 1} z ${queue.size}", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp)
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.Filled.KeyboardArrowDown, "Zavrieť", tint = Color.White,
+                        modifier = Modifier.clip(CircleShape).clickable { close() }.padding(6.dp).size(24.dp))
+                }
+                val rowState = rememberLazyListState(initialFirstVisibleItemIndex = (current - 1).coerceAtLeast(0))
+                androidx.compose.foundation.lazy.LazyRow(
+                    state = rowState,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    itemsIndexed(queue, key = { i, it -> "$i|${it.mediaId}" }) { i, item ->
+                        val live = if (i == current && duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else null
+                        PanelCard(item, playing = i == current, live, tick, showPictures) { onPick(i) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One episode card in [EpisodePanel]: picture (when episodes have their own) with progress, title, date · length. */
+@Composable
+private fun PanelCard(item: MediaItem, playing: Boolean, liveFraction: Float?, tick: Int, showPicture: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    @Suppress("UNUSED_EXPRESSION") tick
+    val extras = item.mediaMetadata.extras
+    val finished = PlaybackPositions.isFinished(context, item.mediaId)
+    val fraction = liveFraction ?: run {
+        val at = PlaybackPositions.resumeAt(context, item.mediaId)
+        val total = PlaybackPositions.lengthOf(context, item.mediaId).takeIf { it > 0 }
+            ?: extras?.getInt(Playback.EXTRA_SECONDS)?.takeIf { it > 0 }?.let { it * 1000L } ?: 0L
+        if (at > 0 && total > 0) (at.toFloat() / total).coerceIn(0f, 1f) else null
+    }
+    val seconds by androidx.compose.runtime.produceState<Int?>(null, item.mediaId) {
+        value = if (item.mediaId.startsWith("/")) com.ta3.downloader.ui.MediaDuration.of(item.mediaId, extras?.getLong(Playback.EXTRA_SIZE) ?: 0L)
+        else extras?.getInt(Playback.EXTRA_SECONDS)?.takeIf { it > 0 }
+    }
+    val facts = listOfNotNull(
+        extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable),
+        seconds?.let { com.ta3.downloader.ui.formatDuration(it) }
+    ).joinToString(" · ")
+    val accent = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(8.dp)
+    Column(Modifier.width(232.dp).clip(shape).clickable(onClick = onClick)) {
+        Box(
+            Modifier.fillMaxWidth().then(if (showPicture) Modifier.aspectRatio(16f / 9f) else Modifier.height(64.dp))
+                .clip(shape).background(Color(0xFF33373D))
+                .then(if (playing) Modifier.border(2.dp, accent, shape) else Modifier)
+        ) {
+            if (showPicture) coil.compose.AsyncImage(
+                model = item.mediaMetadata.artworkUri, contentDescription = null,
+                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+            )
+            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    playing -> {
+                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp).clip(CircleShape).background(accent).padding(3.dp))
+                        if (!showPicture) { Spacer(Modifier.width(8.dp)); Text("Prehráva sa", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    }
+                    finished -> {
+                        Icon(Icons.Filled.CheckCircle, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                        if (!showPicture) { Spacer(Modifier.width(8.dp)); Text("Pozreté", color = Color.White, fontSize = 13.sp) }
+                    }
+                }
+            }
+            if (fraction != null && !finished) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f))) {
+                Box(Modifier.fillMaxWidth(fraction).height(4.dp).background(accent))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            item.mediaMetadata.title?.toString() ?: "", color = if (playing) accent else Color.White,
+            fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
+        if (facts.isNotEmpty()) Text(facts, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -647,6 +647,17 @@ fun RenderStaticSection(
                         }
                         Switch(checked = state.loggingEnabled, onCheckedChange = onToggleLogging)
                     }
+                    // Always there: crashes and the app's recent system log are included even with logging off
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Button(
+                        onClick = { AppLogger.share(context) },
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Zdieľať logy", fontWeight = FontWeight.Bold)
+                    }
                     if (state.loggingEnabled || state.logFileSize > 0) {
                         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {

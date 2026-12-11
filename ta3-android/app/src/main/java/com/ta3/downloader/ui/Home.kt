@@ -49,7 +49,7 @@ private fun loadedLists(state: UiState): List<List<Episode>> =
         .filter { it.isNotEmpty() }.map { sortNewestFirst(it) }
 
 @Composable
-private fun rememberInProgress(state: UiState): List<InProgress> {
+private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgress> {
     val context = LocalContext.current
     val changes by PlaybackPositions.changes.collectAsState()
     return remember(changes, state.downloadedFiles, state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes, state.jojEpisodes) {
@@ -65,7 +65,7 @@ private fun rememberInProgress(state: UiState): List<InProgress> {
         }
         files.map { f ->
             val id = java.io.File(f.localPath).absolutePath.takeIf { started(it) } ?: f.episodeUrl
-            InProgress(downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id)) { ctx -> Playback.play(ctx, f, state.downloadedFiles) }
+            InProgress(downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id)) { ctx -> vm.playDownloaded(ctx, f) }
         } + online.map { (e, list, i) ->
             InProgress(e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
         }
@@ -76,7 +76,7 @@ private fun rememberInProgress(state: UiState): List<InProgress> {
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val inProgress = rememberInProgress(state)
+    val inProgress = rememberInProgress(state, vm)
     val newest = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles).take(15) }
     val channels = channelsOf(state)
     LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
@@ -97,7 +97,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(newest, key = { it.episodeUrl }) { f ->
                         MediaCard(downloadedThumbnail(f), downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), null, 240.dp) {
-                            Playback.play(context, f, state.downloadedFiles)
+                            vm.playDownloaded(context, f)
                         }
                     }
                 }
@@ -260,7 +260,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 if (files.isNotEmpty()) item { RowHeading("Stiahnuté") }
                 items(files, key = { "f:${it.episodeUrl}" }) { f ->
                     ListRow(downloadedThumbnail(f), null, downloadTitle(f), listOf(channelLabel(f.showName).replace(" • ", " · "), formatWhen(f.date, f.time ?: "")).filter { it.isNotBlank() }.joinToString(" · ")) {
-                        Playback.play(context, f, state.downloadedFiles)
+                        vm.playDownloaded(context, f)
                     }
                 }
                 if (episodes.isNotEmpty()) item { RowHeading("Epizódy") }

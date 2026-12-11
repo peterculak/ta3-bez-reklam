@@ -4,4 +4,6 @@
     <files-path name="internal_downloads" path="downloads/" />
     <!-- Public Downloads folder: TA3/, STVR/, YouTube etc. all live under /sdcard/Download/ -->
     <external-path name="public_downloads" path="Download/" />
+    <!-- Logs prepared for "Zdieľať logy" -->
+    <cache-path name="logs" path="logs/" />
 </paths>

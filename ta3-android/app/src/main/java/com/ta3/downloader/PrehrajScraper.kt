@@ -246,6 +246,19 @@ object PrehrajScraper {
         throw Exception("Could not find video URL on page: $pageUrl")
     }
 
+    /**
+     * The stream of a series episode the player reaches in a queue: tries [queries] in turn and takes the first file
+     * whose name has the episode's [code] ("S01E03"), else the first file found.
+     */
+    suspend fun resolveEpisode(queries: List<String>, code: String): String {
+        for (q in queries) {
+            val found = search(q)
+            val pick = found.firstOrNull { it.title.contains(code, ignoreCase = true) } ?: found.firstOrNull() ?: continue
+            return resolveVideoUrl(pick.pageUrl)
+        }
+        throw Exception("No file found for $code")
+    }
+
     // ─── Helpers ──────────────────────────────────────────────────────────────
 
     private fun isMovieDetailUrl(url: String): Boolean {

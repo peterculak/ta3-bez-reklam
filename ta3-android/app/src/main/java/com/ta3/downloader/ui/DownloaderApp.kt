@@ -215,6 +215,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
         onExtractUrl = { viewModel.extractPrehrajUrl(it) },
         onDownload = { movie, url -> viewModel.downloadPrehrajMovie(movie, url) },
         onCancelDownload = { viewModel.cancelDownload(it) },
+        onPlay = { movie, url -> viewModel.playPrehraj(context, movie, url) },
         onSeason = { viewModel.selectBrowseSeason(it) },
         onEpisode = { season, ep -> viewModel.searchBrowseEpisode(season, ep) },
         onBackToEpisodes = { viewModel.backToEpisodes() }
@@ -371,7 +372,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             DownloadsTab(
                 state = state,
                 onDelete = { viewModel.deleteDownload(it.episodeUrl) },
-                onOpen = { openFileWithPlayer(context, it, state.downloadedFiles) },
+                onOpen = { viewModel.playDownloaded(context, it) },
                 onClearAll = { viewModel.clearAllDownloads() }
             )
         }
@@ -1100,7 +1101,7 @@ fun PrehrajTab(
                             resolvedUrl = resolvedUrl,
                             onExtractUrl = { onExtractUrl(movie) },
                             onDownload = { url -> onDownload(movie, url) },
-                            onPlay = { url -> playUrl(context, url, movie.title) },
+                            onPlay = { url -> playUrl(context, url, movie.title, id = movie.pageUrl, artworkUrl = movie.thumbnailUrl.ifBlank { null }) },
                             onShare = { url ->
                                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                                     type = "text/plain"

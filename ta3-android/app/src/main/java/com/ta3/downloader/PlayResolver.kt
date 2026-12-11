@@ -6,6 +6,11 @@ object PlayResolver {
         val isYoutube = episode.url.contains("youtube.com") || episode.url.contains("youtu.be") ||
             CustomChannelManager.getAllYouTubeChannels().any { it.name == episode.showName }
         return when {
+            // a Prehraj.to series episode queued after the one picked: its search queries ride along in directUrl
+            com.ta3.downloader.player.Playback.isSeriesKey(episode.url) -> PrehrajScraper.resolveEpisode(
+                episode.directUrl.orEmpty().lines().filter { it.isNotBlank() },
+                com.ta3.downloader.player.Playback.codeOf(episode.url)
+            )
             // joj24.noviny.sk episodes already carry a plain MP4 link (not a YouTube video despite living in that list)
             episode.directUrl != null && Joj24Scraper.isJoj24Url(episode.url) -> Joj24Scraper.resolvePlayUrl(episode.directUrl)
             isYoutube -> YouTubeScraper.resolvePlayableUrl(episode.url)

@@ -3,14 +3,10 @@ package com.ta3.downloader.ui
 import android.content.Context
 import com.ta3.downloader.DownloadedFile
 
-/** Plays a downloaded file in the app's own player, queued with the rest of its show (newest first). */
-fun openFileWithPlayer(context: Context, file: DownloadedFile, all: List<DownloadedFile>) =
-    com.ta3.downloader.player.Playback.play(context, file, all)
-
 /** Streams a direct video/audio URL in the app's own player. */
-fun playUrl(context: Context, url: String, title: String, referer: String? = "https://prehraj.to/", artworkUrl: String? = null) =
+fun playUrl(context: Context, url: String, title: String, referer: String? = "https://prehraj.to/", artworkUrl: String? = null, id: String = url) =
     com.ta3.downloader.player.Playback.playStream(
-        context, id = url, title = title, url = url, artworkUrl = artworkUrl,
+        context, id = id, title = title, url = url, artworkUrl = artworkUrl,
         headers = referer?.let { mapOf("Referer" to it) }
     )
 

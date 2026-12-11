@@ -78,9 +78,103 @@ object Playback {
             android.widget.Toast.makeText(context, "Súbor sa nenašiel", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        val show = sortByBroadcast(all.filter { it.showName == file.showName && File(it.localPath).exists() })
-        val queue = show.takeIf { q -> q.any { it.localPath == file.localPath } } ?: listOf(file)
+        val queue = filesQueue(file, all)
         start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == file.localPath })
+    }
+
+    /**
+     * The downloads [file] plays with: the rest of its show, newest first. Prehraj.to downloads are films and series
+     * from many sources under one name: a series episode plays with the same series' episodes in order, a film alone.
+     */
+    private fun filesQueue(file: DownloadedFile, all: List<DownloadedFile>): List<DownloadedFile> {
+        val queue = if (file.showName == PREHRAJ) {
+            val series = seriesOf(file.title) ?: return listOf(file)
+            all.filter { it.showName == PREHRAJ && seriesOf(it.title)?.first == series.first && File(it.localPath).exists() }
+                .sortedBy { seriesOf(it.title)?.second }
+        } else sortByBroadcast(all.filter { it.showName == file.showName && File(it.localPath).exists() })
+        return queue.takeIf { q -> q.any { it.localPath == file.localPath } } ?: listOf(file)
+    }
+
+    /** "Simpsonovi S05E03 CZ" → ("simpsonovi", "S05E03"); null for a film. */
+    private fun seriesOf(title: String): Pair<String, String>? {
+        val m = SERIES_CODE.find(title) ?: return null
+        val name = title.substring(0, m.range.first).lowercase().filter { it.isLetterOrDigit() }
+        return name to "S%02dE%03d".format(m.groupValues[1].toInt(), m.groupValues[2].toInt())
+    }
+    private val SERIES_CODE = Regex("""(?i)\bS(\d{1,2})\s*E(\d{1,3})""")
+
+    /**
+     * Grows the queue of a show's downloads (see [play]) with its online episodes, each slotted in by broadcast date
+     * before the first older one, so it plays like the show page. Does nothing once another show is playing.
+     */
+    fun addOnline(context: Context, showName: String, episodes: List<Episode>, downloads: List<DownloadedFile>) {
+        val downloadedUrls = downloads.filter { File(it.localPath).exists() }.map { it.episodeUrl }.toSet()
+        val missing = episodes.filter { it.url !in downloadedUrls }
+        if (missing.isEmpty()) return
+        withController(context) { c ->
+            val queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+            if (queue.isEmpty() || queue.any { it.mediaMetadata.extras?.getString(EXTRA_SHOW) != showName }) return@withController
+            val have = queue.map { it.mediaId }.toMutableSet()
+            val whens = queue.map { whenOf(it) }.toMutableList()
+            for (e in missing.sortedWith(compareByDescending<Episode> { it.date }.thenByDescending { it.time })) {
+                if (!have.add(e.url)) continue
+                val item = pendingItemFor(e)
+                val w = whenOf(item)
+                val at = whens.indexOfFirst { it < w }.takeIf { it >= 0 } ?: whens.size
+                c.addMediaItem(at, item)
+                whens.add(at, w)
+            }
+        }
+    }
+
+    private fun whenOf(item: MediaItem) = item.mediaMetadata.extras?.getString(EXTRA_WHEN).orEmpty()
+
+    /** One episode of a Prehraj.to series in the queue; [queries] find its file when the player gets to it. */
+    data class SeriesEpisode(val season: Int, val episode: Int, val name: String, val queries: List<String>)
+
+    /**
+     * Plays a Prehraj.to series episode ([index] of [episodes], the season in order) from the file picked for it,
+     * [url], then carries on through the season: each next episode takes the first file found for it.
+     */
+    fun playSeries(context: Context, seriesId: Int, series: String, artworkUrl: String?, episodes: List<SeriesEpisode>, index: Int, url: String) {
+        if (episodes.isEmpty()) return
+        rememberPrehrajHost(url)
+        val items = episodes.mapIndexed { i, e ->
+            val key = "$SERIES_PREFIX$seriesId:" + "S%02dE%02d".format(e.season, e.episode)
+            val title = "S${e.season} E${e.episode}" + (e.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+            MediaItem.Builder()
+                .setMediaId(key)
+                .apply {
+                    if (i == index) setUri(url).setMimeType(mimeOf(url))
+                    else setUri(Uri.Builder().scheme(PENDING_SCHEME).opaquePart(key).build())
+                }
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(title)
+                        .setArtist(series)
+                        .setSubtitle(series)
+                        .setArtworkUri(artworkUrl?.let(Uri::parse))
+                        .setExtras(android.os.Bundle().apply {
+                            putString(EXTRA_SHOW, PREHRAJ)
+                            putString(EXTRA_DIRECT, e.queries.joinToString("\n"))
+                            if (i != index) putBoolean(EXTRA_PENDING, true)
+                        })
+                        .build()
+                )
+                .build()
+        }
+        start(context, items, index)
+    }
+
+    private const val PREHRAJ = "prehraj"
+    private const val SERIES_PREFIX = "prehraj-series:"
+    fun isSeriesKey(id: String) = id.startsWith(SERIES_PREFIX)
+    /** "S01E03" of a series key. */
+    fun codeOf(id: String) = id.substringAfterLast(':')
+
+    /** Prehraj.to's file servers want its Referer. */
+    private fun rememberPrehrajHost(url: String) {
+        Uri.parse(url).host?.let { headersByHost[it] = mapOf("Referer" to "https://prehraj.to/") }
     }
 
     /** Streams an online video/audio [url] in the app's player. [id] identifies it for resuming. */
@@ -162,7 +256,9 @@ object Playback {
     }
 
     /** [item] with the stream it resolved to. */
-    fun resolved(item: MediaItem, url: String): MediaItem = item.buildUpon()
+    fun resolved(item: MediaItem, url: String): MediaItem = item.also {
+        if (it.mediaMetadata.extras?.getString(EXTRA_SHOW) == PREHRAJ) rememberPrehrajHost(url)
+    }.buildUpon()
         .setUri(url)
         .setMimeType(mimeOf(url))
         .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(
@@ -188,6 +284,7 @@ object Playback {
                 .setExtras(android.os.Bundle().apply {
                     putString(EXTRA_WHEN, listOfNotNull(file.date.takeIf { it.isNotBlank() }, file.time).joinToString(" "))
                     putLong(EXTRA_SIZE, file.fileSizeBytes)
+                    putString(EXTRA_SHOW, file.showName)
                 })
                 .build()
         )
