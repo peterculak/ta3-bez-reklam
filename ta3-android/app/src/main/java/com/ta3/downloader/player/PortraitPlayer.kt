@@ -59,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -113,6 +112,17 @@ internal fun PortraitPlayer(
     val scope = rememberCoroutineScope()
     @Suppress("UNUSED_EXPRESSION") tick
 
+    // controls: shown on tap, hidden after a few seconds of playing untouched
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var skipFlash by remember { mutableIntStateOf(0) }
+    var skipAt by remember { mutableLongStateOf(0L) }
+    var seeking by remember { mutableStateOf<Float?>(null) }
+    val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
+    val duration = c.duration.takeIf { it > 0 } ?: 0L
+    LaunchedEffect(controlsVisible, lastTouch, playing) { if (controlsVisible && playing) { delay(3500); controlsVisible = false } }
+    LaunchedEffect(skipAt) { if (skipAt > 0) { delay(650); skipFlash = 0 } }
+    val touch = { lastTouch = System.currentTimeMillis() }
     // 0 = normal, 1 = cinema; a little past either end while the finger pulls further
     val p = remember { Animatable(0f) }
     var focused by remember { mutableStateOf(false) }
@@ -129,22 +139,12 @@ internal fun PortraitPlayer(
         }
     }
     val drag = FocusDrag(
-        move = { dy -> scope.launch { p.snapTo((p.value + dy / travel).coerceIn(-0.035f, 1.05f)) } },
+        // a finger on the screen keeps the controls up (or hidden) as they are: restart their hide timer
+        move = { dy -> lastTouch = System.currentTimeMillis(); scope.launch { p.snapTo((p.value + dy / travel).coerceIn(-0.035f, 1.05f)) } },
         end = { v -> settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 0.65f; else -> p.value > 0.35f }, v) }
     )
     BackHandler(enabled = focused) { settle(false, 0f) }
 
-    // controls: shown on tap, hidden after a few seconds of playing untouched
-    var controlsVisible by remember { mutableStateOf(true) }
-    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var skipFlash by remember { mutableIntStateOf(0) }
-    var skipAt by remember { mutableLongStateOf(0L) }
-    var seeking by remember { mutableStateOf<Float?>(null) }
-    val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
-    val duration = c.duration.takeIf { it > 0 } ?: 0L
-    LaunchedEffect(controlsVisible, lastTouch, playing) { if (controlsVisible && playing) { delay(3500); controlsVisible = false } }
-    LaunchedEffect(skipAt) { if (skipAt > 0) { delay(650); skipFlash = 0 } }
-    val touch = { lastTouch = System.currentTimeMillis() }
     val controls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(if (controlsVisible) 90 else 150), label = "controls")
     val sheetAlpha by animateFloatAsState(if (focused) 0f else 1f, tween(FADE_MS), label = "sheet")
     val stripAlpha by animateFloatAsState(if (focused) 1f else 0f, tween(FADE_MS), label = "strip")
@@ -166,6 +166,16 @@ internal fun PortraitPlayer(
         travel = (centreTop - statusTop).coerceAtLeast(1f)
         val videoTop = { statusTop + p.value * travel }
         val ramp = { from: Float, width: Float -> ((p.value - from) / width).coerceIn(0f, 1f) }
+        // Prime dims the play row and seek bar to ~15% while they cross the picture's bottom edge (p 0.2–0.45)
+        val crossing = {
+            val q = p.value
+            when {
+                q <= 0f || q >= 0.65f -> 1f
+                q < 0.2f -> 1f - 0.85f * q / 0.2f
+                q < 0.45f -> 0.15f
+                else -> 0.15f + 0.85f * (q - 0.45f) / 0.2f
+            }
+        }
 
         // The sheet: title and episodes, sinking faster than the picture; fades away in cinema mode
         if (sheetAlpha > 0f) {
@@ -252,9 +262,6 @@ internal fun PortraitPlayer(
                     Icon(if (skipFlash > 0) Icons.Filled.Forward10 else Icons.Filled.Replay10, null, tint = Color.White, modifier = Modifier.size(36.dp))
                 }
             }
-            // play row inside the picture: leaves as soon as the picture starts moving down
-            val inside = controls * (1f - ramp(0f, 0.15f))
-            if (inside > 0f) PlayRow(c, playing, touch, Modifier.align(Alignment.Center).graphicsLayer { alpha = inside })
             if (controls > 0f) IconButton(
                 onClick = { touch(); onFullscreen(true) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp).graphicsLayer { alpha = controls }
@@ -301,7 +308,7 @@ internal fun PortraitPlayer(
                 Modifier.fillMaxWidth()
                     .offset { IntOffset(0, (videoTop() + videoH - barHalf + p.value.coerceIn(0f, 1f) * barShift).toInt()) }
                     .padding(horizontal = 12.dp)
-                    .graphicsLayer { alpha = controls }
+                    .graphicsLayer { alpha = controls * crossing() }
             ) {
                 SeekBar(
                     fraction = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
@@ -315,12 +322,17 @@ internal fun PortraitPlayer(
                     modifier = Modifier.offset { IntOffset(0, (videoTop() + videoH - barHalf * 2.6f + p.value.coerceIn(0f, 1f) * barShift).toInt()) }.padding(start = 12.dp))
             }
 
-            // play row under the picture: arrives in the second half of the move
-            val below = controls * ramp(0.3f, 0.3f)
-            // drawn under the sheet, so the sheet covers it until it has sunk out of the way (as in Prime)
-            if (below > 0f) Box(
-                Modifier.zIndex(-1f).fillMaxWidth().offset { IntOffset(0, (videoTop() + videoH + with(density) { 66.dp.toPx() }).toInt()) }
-                    .graphicsLayer { alpha = below },
+            // play row: one row travelling with the move, from the middle of the picture to 95 dp under it, dimmed
+            // while it crosses the picture's bottom edge (measured from Prime)
+            val rowHalf = with(density) { 30.dp.toPx() }
+            val rowBelow = videoH + with(density) { 95.dp.toPx() }
+            Box(
+                Modifier.fillMaxWidth()
+                    .offset {
+                        val q = p.value.coerceIn(0f, 1f)
+                        IntOffset(0, (videoTop() + videoH / 2f + (rowBelow - videoH / 2f) * q - rowHalf).toInt())
+                    }
+                    .graphicsLayer { alpha = controls * crossing() },
                 contentAlignment = Alignment.TopCenter
             ) { PlayRow(c, playing, touch) }
 
