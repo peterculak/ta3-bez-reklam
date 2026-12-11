@@ -4,6 +4,8 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
@@ -102,6 +104,51 @@ private const val SHEET_CONTENT_DROP = 7f
 // the picture may be pulled up to 60 px under the dark band behind the status bar (Prime)
 private const val OVERSHOOT_UP = 60f
 private const val TAP_GLIDE_MS = 600
+// Double tap, measured on Prime (ms from the first frame that changes): the pill fades in, the seek bar fades in
+// alone, the pill vanishes in one frame at 680 ms and the bar then fades out.
+private val SKIP_PILL_IN_AT = intArrayOf(0, 23, 33, 44, 56, 67, 78, 88, 100, 110, 123, 133, 145, 155, 168, 181, 190, 201, 211, 222, 234, 244, 256, 268)
+private val SKIP_PILL_IN = floatArrayOf(0f, .012f, .035f, .051f, .094f, .137f, .204f, .271f, .357f, .455f, .514f, .584f, .69f, .73f, .765f, .808f, .878f, .906f, .925f, .945f, .969f, .984f, .996f, 1f)
+private val SKIP_BAR_IN_AT = intArrayOf(0, 10, 23, 33, 44, 56, 67, 78, 88, 100, 110, 123, 133, 145, 155, 168, 181, 190, 201, 211, 222, 244, 268, 289, 321)
+private val SKIP_BAR_IN = floatArrayOf(0f, .047f, .079f, .157f, .25f, .35f, .42f, .49f, .55f, .62f, .69f, .72f, .76f, .78f, .81f, .85f, .86f, .88f, .89f, .9f, .94f, .95f, .965f, .99f, 1f)
+private val SKIP_BAR_OUT_AT = intArrayOf(0, 24, 35, 46, 56, 68, 80, 90, 101, 113, 123, 134, 147, 156, 167, 181, 189, 200, 213, 246, 257)
+private val SKIP_BAR_OUT = floatArrayOf(1f, .97f, .9f, .85f, .77f, .71f, .6f, .51f, .44f, .41f, .31f, .25f, .2f, .17f, .14f, .11f, .1f, .1f, .05f, .02f, 0f)
+private const val SKIP_HOLD_MS = 680L
+private val SKIP_PILL_BG = Color(0xFF171717)
+
+/** A tween through measured (time, value) points; values are absolute, so the animation should start at the first. */
+private fun measuredTween(at: IntArray, v: FloatArray) = androidx.compose.animation.core.keyframes<Float> {
+    durationMillis = at.last()
+    for (i in at.indices) v[i] at at[i] using LinearEasing
+}
+
+/** Prime's skip pill: 104 px tall on its 1080 px screen, 14 dp either side, 44 px digits, a 34x30 px double triangle. */
+@Composable
+private fun SkipPill(dir: Int, modifier: Modifier) {
+    val density = LocalDensity.current
+    // sized in px of Prime's screen, whatever the font scale (digits 44 px tall = 62 px type)
+    val px = { v: Float -> with(density) { (v / PRIME_PX_PER_DP).dp } }
+    val type = with(density) { (62f / PRIME_PX_PER_DP).dp.toSp() }
+    val icon = @Composable {
+        androidx.compose.foundation.Canvas(Modifier.size(px(34f), px(30f))) {
+            val w = size.width; val h = size.height
+            for (x0 in floatArrayOf(0f, w / 2)) drawPath(androidx.compose.ui.graphics.Path().apply {
+                if (dir > 0) { moveTo(x0, 0f); lineTo(x0 + w / 2, h / 2); lineTo(x0, h) }
+                else { moveTo(x0 + w / 2, 0f); lineTo(x0, h / 2); lineTo(x0 + w / 2, h) }
+                close()
+            }, Color.White)
+        }
+    }
+    Row(
+        modifier.height(px(104f)).clip(RoundedCornerShape(50)).background(SKIP_PILL_BG).padding(horizontal = px(40f)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (dir < 0) { icon(); Spacer(Modifier.width(px(19f))) }
+        Text(if (dir > 0) "+10" else "-10", color = Color.White, fontSize = type, lineHeight = type, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "pnum"))
+        if (dir > 0) { Spacer(Modifier.width(px(16f))); icon() }
+    }
+}
+private const val PRIME_PX_PER_DP = 2.875f
 private const val TAP_FADE_MS = 200
 
 /*
@@ -153,13 +200,26 @@ internal fun PortraitPlayer(
     // controls: shown on tap, hidden after a few seconds of playing untouched
     var controlsVisible by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var skipFlash by remember { mutableIntStateOf(0) }
-    var skipAt by remember { mutableLongStateOf(0L) }
+    // double tap: Prime's pill ("+10 ▶▶" / "◀◀ -10") and its seek bar, timed as measured (see SKIP_*)
+    var skipDir by remember { mutableIntStateOf(0) }
+    var skipKey by remember { mutableLongStateOf(0L) }
+    val skipPill = remember { Animatable(0f) }
+    val skipBar = remember { Animatable(0f) }
     var seeking by remember { mutableStateOf<Float?>(null) }
     val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
     val duration = c.duration.takeIf { it > 0 } ?: 0L
     LaunchedEffect(controlsVisible, lastTouch, playing) { if (controlsVisible && playing) { delay(3500); controlsVisible = false } }
-    LaunchedEffect(skipAt) { if (skipAt > 0) { delay(650); skipFlash = 0 } }
+    LaunchedEffect(skipKey) {
+        if (skipKey == 0L) return@LaunchedEffect
+        coroutineScope {
+            launch { skipPill.snapTo(0f); skipPill.animateTo(1f, measuredTween(SKIP_PILL_IN_AT, SKIP_PILL_IN)) }
+            launch { skipBar.animateTo(1f, measuredTween(SKIP_BAR_IN_AT, SKIP_BAR_IN)) }
+            delay(SKIP_HOLD_MS)
+        }
+        skipPill.snapTo(0f)        // the pill goes in one frame
+        skipDir = 0
+        skipBar.animateTo(0f, measuredTween(SKIP_BAR_OUT_AT, SKIP_BAR_OUT))
+    }
     val touch = { lastTouch = System.currentTimeMillis() }
     // 0 = normal, 1 = cinema; a little past either end while the finger pulls further
     val p = remember { Animatable(0f) }
@@ -312,31 +372,27 @@ internal fun PortraitPlayer(
                 Box(
                     Modifier.fillMaxSize()
                         .pointerInput(half) {
-                            // no onDoubleTap: it would hold every single tap back ~300 ms
-                            var lastTap = 0L
-                            detectTapGestures(onTap = { o ->
-                                val now = System.currentTimeMillis()
-                                controlsVisible = !controlsVisible
-                                lastTouch = now
-                                if (now - lastTap < 300) {
-                                    if (o.x > half) { c.seekForward(); skipFlash = 1 } else { c.seekBack(); skipFlash = -1 }
-                                    skipAt = now
-                                    lastTap = 0L
-                                } else lastTap = now
-                            })
+                            // Prime: a double tap never flashes the controls (so a single tap waits for a possible
+                            // second one) and hides them if they were up
+                            detectTapGestures(
+                                onTap = { controlsVisible = !controlsVisible; lastTouch = System.currentTimeMillis() },
+                                onDoubleTap = { o ->
+                                    if (o.x > half) { c.seekForward(); skipDir = 1 } else { c.seekBack(); skipDir = -1 }
+                                    controlsVisible = false
+                                    skipKey = System.nanoTime()
+                                }
+                            )
                         }
                 )
             }
             // dimmed while the controls show
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = controls }.background(Color.Black.copy(alpha = 0.45f)))
-            if (skipFlash != 0) {
-                Box(
-                    Modifier.align(if (skipFlash > 0) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 40.dp)
-                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(16.dp)
-                ) {
-                    Icon(if (skipFlash > 0) Icons.Filled.Forward10 else Icons.Filled.Replay10, null, tint = Color.White, modifier = Modifier.size(36.dp))
-                }
-            }
+            if (skipDir != 0) SkipPill(skipDir, Modifier.graphicsLayer { alpha = skipPill.value }.layout { m, k ->
+                // centred on the picture's middle line, at 22.3% / 76.7% of its width (Prime)
+                val pl = m.measure(k.copy(minWidth = 0, minHeight = 0))
+                val cx = k.maxWidth * (if (skipDir > 0) 0.767f else 0.223f)
+                layout(k.maxWidth, k.maxHeight) { pl.place((cx - pl.width / 2f).toInt(), (k.maxHeight - pl.height) / 2) }
+            })
             if (controls > 0f) IconButton(
                 onClick = { touch(); onFullscreen(true) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp).graphicsLayer { alpha = controls }
@@ -379,14 +435,17 @@ internal fun PortraitPlayer(
                 }
             }
 
-            // seek bar: Prime's measured path and fade (see SEEK_*)
+        }
+        val barShown = maxOf(controls, skipBar.value)
+        if (barShown > 0f) {
+            // seek bar: Prime's measured path and fade (see SEEK_*); a double tap shows it on its own
             val barHalf = with(density) { 14.dp.toPx() }
             val barY = { videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - barHalf }
             Column(
                 Modifier.fillMaxWidth()
                     .offset { IntOffset(0, barY().toInt()) }
                     .padding(horizontal = 12.dp)
-                    .graphicsLayer { alpha = controls * curve(p.value, SEEK_AT, SEEK_ALPHA) }
+                    .graphicsLayer { alpha = maxOf(controls, skipBar.value) * curve(p.value, SEEK_AT, SEEK_ALPHA) }
             ) {
                 SeekBar(
                     fraction = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
@@ -399,6 +458,8 @@ internal fun PortraitPlayer(
                 Text("${formatTime((s * duration).toLong())} / ${formatTime(duration)}", color = Color.White, fontSize = 13.sp,
                     modifier = Modifier.offset { IntOffset(0, (barY() - barHalf * 1.6f).toInt()) }.padding(start = 12.dp))
             }
+        }
+        if (controls > 0f) {
 
             // play row: one row travelling in step with the move, from the middle of the picture to 272 px (Prime's
             // 1080 px screen) under it; Prime's measured fade hides it completely while it crosses the bottom edge
