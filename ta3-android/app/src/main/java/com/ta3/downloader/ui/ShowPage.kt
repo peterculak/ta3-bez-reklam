@@ -189,6 +189,7 @@ private val picturesDifferCache = java.util.concurrent.ConcurrentHashMap<String,
 @Composable
 private fun ShowHero(showName: String, title: String, channel: String, picture: String?, count: Int?) {
     val bg = MaterialTheme.colorScheme.background
+    Column {
     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceVariant)) {
         key(picture) {
             if (picture != null) {
@@ -208,11 +209,13 @@ private fun ShowHero(showName: String, title: String, channel: String, picture: 
                 }
             }
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to bg)))
-        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        // only a soft fade into the page: news pictures carry captions at the bottom, so no text goes over them
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.75f to Color.Transparent, 1f to bg)))
+    }
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
             Text(title, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground)
             Text(
-                listOfNotNull(channel.takeIf { it.isNotBlank() }, count?.let { "$it epizód" }).joinToString(" · "),
+                listOfNotNull(channel.takeIf { it.isNotBlank() }, count?.let { "$it " + when (it) { 1 -> "epizóda"; in 2..4 -> "epizódy"; else -> "epizód" } }).joinToString(" · "),
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -271,63 +274,92 @@ private fun ShowEpisodeRow(
     }
     val accent = MaterialTheme.colorScheme.primary
 
-    Row(
-        modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onPlay, onLongClick = onLongPress)
-            .background(if (playing) accent.copy(alpha = 0.12f) else Color.Transparent)
-            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (showPicture) {
-            Box(Modifier.width(124.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                coil.compose.AsyncImage(
-                    model = episode.thumbnailUrl, contentDescription = null,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                )
-                // how far it was watched, Prime style: a thin bar along the bottom of the picture
-                val total = seconds?.let { it * 1000L } ?: remember(changes, ids) { ids.maxOf { PlaybackPositions.lengthOf(context, it) } }
-                if (resumeMs > 0 && total > 0) {
-                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.5f)))
-                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((resumeMs.toFloat() / total).coerceIn(0f, 1f)).height(3.dp).background(accent))
+    val status = when {
+        playing -> "Prehráva sa"
+        finished -> "Pozreté"
+        resumeMs > 0 -> "Pokračovať od ${formatClock(resumeMs)}"
+        else -> null
+    }
+    val whenText = listOf(episode.date, episode.time.ifBlank { file?.time ?: "" }).filter { it.isNotBlank() }.joinToString(" ")
+    val lengthText = seconds?.let { formatDuration(it) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val title: @Composable (Int) -> Unit = { lines ->
+        Text(
+            episode.title, fontSize = 15.sp, lineHeight = 20.sp, maxLines = lines,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            fontWeight = if (playing) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (playing) accent else MaterialTheme.colorScheme.onBackground
+        )
+    }
+    val rowModifier = modifier
+        .fillMaxWidth()
+        .combinedClickable(onClick = onPlay, onLongClick = onLongPress)
+        .background(if (playing) accent.copy(alpha = 0.12f) else Color.Transparent)
+
+    if (showPicture) {
+        // Prime style: picture with the facts beside it, the title underneath at full width
+        Column(rowModifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    coil.compose.AsyncImage(
+                        model = episode.thumbnailUrl, contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                    )
+                    // how far it was watched: a thin bar along the bottom of the picture
+                    val total = seconds?.let { it * 1000L } ?: remember(changes, ids) { ids.maxOf { PlaybackPositions.lengthOf(context, it) } }
+                    if (resumeMs > 0 && total > 0) {
+                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.5f)))
+                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((resumeMs.toFloat() / total).coerceIn(0f, 1f)).height(3.dp).background(accent))
+                    }
+                    if (playing) {
+                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White,
+                            modifier = Modifier.align(Alignment.Center).size(32.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.5f)))
+                    }
                 }
-                if (finished && !playing) {
-                    Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = 0.4f)))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (whenText.isNotBlank()) Text(whenText, fontSize = 13.sp, lineHeight = 17.sp, color = muted, maxLines = 1)
+                    if (lengthText != null) Text(lengthText, fontSize = 13.sp, lineHeight = 17.sp, color = muted, maxLines = 1)
+                    if (status != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (finished && !playing) {
+                                Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(status, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1,
+                                color = if (playing) accent else if (finished) MaterialTheme.colorScheme.secondary else muted)
+                        }
+                    }
                 }
+                DownloadState(file != null, active, onDownload, onCancel)
             }
-            Spacer(Modifier.width(12.dp))
-        } else {
-            Box(Modifier.width(28.dp), contentAlignment = Alignment.CenterStart) {
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.padding(end = 12.dp)) { title(3) }
+        }
+    } else {
+        Row(rowModifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // the mark sits beside the title's first line, not floating mid-row
+            Box(Modifier.width(28.dp).align(Alignment.Top).padding(top = 1.dp), contentAlignment = Alignment.CenterStart) {
                 when {
                     playing -> Icon(Icons.Filled.PlayArrow, null, tint = accent, modifier = Modifier.size(22.dp))
                     finished -> Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                 }
             }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                episode.title, style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal,
-                color = if (playing) accent else MaterialTheme.colorScheme.onBackground
-            )
-            val status = when {
-                playing -> "Prehráva sa"
-                finished -> "Pozreté"
-                resumeMs > 0 -> "Pokračovať od ${formatClock(resumeMs)}"
-                else -> null
+            Column(Modifier.weight(1f)) {
+                title(3)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    listOfNotNull(whenText.takeIf { it.isNotBlank() }, lengthText).joinToString(" · "),
+                    fontSize = 13.sp, lineHeight = 17.sp, color = muted, maxLines = 1
+                )
+                // status on its own line, so it never wraps mid-sentence after a dangling "·"
+                if (status != null) {
+                    Text(status, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1,
+                        color = if (playing) accent else if (finished) MaterialTheme.colorScheme.secondary else muted)
+                }
             }
-            Text(
-                listOfNotNull(
-                    listOf(episode.date, episode.time.ifBlank { file?.time ?: "" }).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() },
-                    seconds?.let { formatDuration(it) },
-                    status
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            DownloadState(file != null, active, onDownload, onCancel)
         }
-        DownloadState(file != null, active, onDownload, onCancel)
     }
 }
 
@@ -347,7 +379,8 @@ private fun DownloadState(downloaded: Boolean, active: ActiveDownload?, onDownlo
                     Icon(Icons.Default.Close, "Zrušiť sťahovanie", modifier = Modifier.size(12.dp))
                 }
             downloaded || active?.status == DownloadStatus.DONE ->
-                Icon(Icons.Filled.DownloadDone, "Stiahnuté", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(22.dp))
+                // quiet: downloaded is a fact, not news; green is kept for "watched"
+                Icon(Icons.Filled.DownloadDone, "Stiahnuté", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
             onDownload != null ->
                 IconButton(onClick = onDownload) {
                     Icon(Icons.Outlined.Download, "Stiahnuť",

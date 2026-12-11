@@ -54,9 +54,9 @@ fun DownloaderApp(viewModel: MainViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // The Prehraj and JOJ tabs collapse the title + main tab bar when their content scrolls up
+    // The browsing tabs (show pages, Prehraj, JOJ) collapse the title + main tab bar when their content scrolls up
     val headerCollapse = remember { HeaderCollapse() }
-    val collapsesHeader = state.selectedTab == Tab.PREHRAJ || state.selectedTab == Tab.JOJ
+    val collapsesHeader = state.selectedTab in setOf(Tab.PREHRAJ, Tab.JOJ, Tab.EPISODES, Tab.STVR, Tab.TYZDEN, Tab.YOUTUBE, Tab.JOJ24)
     headerCollapse.enabled = collapsesHeader
     LaunchedEffect(state.selectedTab) { if (!collapsesHeader) headerCollapse.reset() }
 
