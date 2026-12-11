@@ -85,11 +85,6 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.ta3.downloader.ui.theme.TA3Theme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
 
 /**
  * The app's player screen (Prime Video style): the picture at the top with controls on tap and double-tap to skip
@@ -158,14 +153,13 @@ class PlayerActivity : ComponentActivity() {
     }
 }
 
-private val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
+internal val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
 
-private fun formatTime(ms: Long): String {
+internal fun formatTime(ms: Long): String {
     val s = (ms.coerceAtLeast(0) / 1000).toInt()
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: (Boolean) -> Unit) {
     val context = LocalContext.current
@@ -181,36 +175,12 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
     var position by remember { mutableLongStateOf(0L) }
     LaunchedEffect(c) { while (true) { position = c.currentPosition; delay(250) } }
 
-    // Swipe down on the picture (upright): the title and episodes go away and the picture sits in the middle of a
-    // black screen; swipe up brings them back. The picture follows the finger; let go early and it springs back.
-    val focus = remember { androidx.compose.animation.core.Animatable(0f) }
-    var focused by remember { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var focusDistance by remember { mutableStateOf(1f) }
-    val settle: (Boolean) -> Unit = { on ->
-        focused = on
-        scope.launch { focus.animateTo(if (on) 1f else 0f, androidx.compose.animation.core.spring(stiffness = 500f, dampingRatio = 0.9f)) }
-    }
-    val focusDrag = FocusDrag(
-        move = { dy -> scope.launch { focus.snapTo((focus.value + dy / focusDistance).coerceIn(0f, 1f)) } },
-        end = { velocity ->
-            settle(when {
-                velocity > 800f -> true
-                velocity < -800f -> false
-                else -> focus.value > 0.35f
-            })
-        }
-    )
-    BackHandler(enabled = focused && !landscape) { settle(false) }
-
-    // Full screen = landscape without system bars; portrait shows them again (hidden too while the picture is alone)
+    // No status or navigation bar in the player, upright too (as in Prime); a swipe from the edge shows them
     val activity = context as ComponentActivity
-    LaunchedEffect(landscape, focused) {
+    LaunchedEffect(Unit) {
         WindowInsetsControllerCompat(activity.window, activity.window.decorView).apply {
-            if (landscape || focused) {
-                hide(WindowInsetsCompat.Type.systemBars())
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            } else show(WindowInsetsCompat.Type.systemBars())
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
     // Full screen: swipe up (or "Epizódy") brings up the episodes over the picture, as in Prime
@@ -230,7 +200,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             VideoArea(
                 c, tick, position, landscape, onClose, onFullscreen,
-                onPanel = if (queue.size > 1) ({ panelOpen = true }) else null, panelOpen = panelOpen, drag = null
+                onPanel = if (queue.size > 1) ({ panelOpen = true }) else null, panelOpen = panelOpen
             )
             EpisodePanel(panelOpen, queue, current, position, c.duration, tick, showPictures,
                 onPick = { i -> panelOpen = false; Playback.jumpTo(context, c, i) }, onClose = { panelOpen = false })
@@ -238,78 +208,17 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
         return
     }
 
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // the status bar's height even while it's hidden, so hiding it doesn't make the page jump
-    val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBarsIgnoringVisibility.getTop(density)
-    val bg = MaterialTheme.colorScheme.background
-    BoxWithConstraints(Modifier.fillMaxSize().drawBehind {
-        drawRect(androidx.compose.ui.graphics.lerp(bg, Color.Black, focus.value))
-    }) {
-        val screenH = constraints.maxHeight
-        val videoH = constraints.maxWidth * 9 / 16
-        val centreTop = ((screenH - videoH) / 2).coerceAtLeast(statusTop)
-        focusDistance = (centreTop - statusTop).toFloat().coerceAtLeast(1f)
-        val listTop = with(density) { (statusTop + videoH).toDp() }
-
-        // the title and episodes: fade and sink away as the picture moves down; gone (and untouchable) once alone
-        if (focus.value < 1f) {
-            val listState = rememberLazyListState()
-            // Keep the title in view; scroll only when the playing episode would be off screen
-            LaunchedEffect(current) { if (current >= 3) listState.animateScrollToItem(current + 1) }
-            LazyColumn(
-                state = listState,
-                userScrollEnabled = !focused,
-                modifier = Modifier.fillMaxSize().padding(top = listTop).navigationBarsPadding()
-                    .graphicsLayer {
-                        alpha = (1f - focus.value * 1.6f).coerceIn(0f, 1f)
-                        translationY = focus.value * focusDistance
-                    }
-            ) {
-                item {
-                    val md = c.mediaMetadata
-                    Column(Modifier.padding(16.dp)) {
-                        Text(md.title?.toString() ?: "", fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                        md.subtitle?.let {
-                            Spacer(Modifier.height(4.dp))
-                            Text(readable(it.toString()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                if (queue.size > 1) {
-                    item {
-                        Text(
-                            "Epizódy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
-                        )
-                    }
-                    itemsIndexed(queue, key = { i, it -> "$i|${it.mediaId}" }) { i, item ->
-                        EpisodeRow(item, playing = i == current, tick = tick, showPicture = showPictures) { Playback.jumpTo(context, c, i) }
-                    }
-                }
-            }
-        }
-        // Picture alone: a swipe anywhere on the black screen moves it (up brings the page back)
-        if (focused) {
-            val drag by androidx.compose.runtime.rememberUpdatedState(focusDrag)
-            Box(Modifier.fillMaxSize().pointerInput(Unit) { trackVerticalDrag { drag } })
-        }
-        Box(
-            Modifier.fillMaxWidth().height(with(density) { videoH.toDp() })
-                .offset { androidx.compose.ui.unit.IntOffset(0, (statusTop + focus.value * focusDistance).toInt()) }
-        ) {
-            VideoArea(c, tick, position, landscape, onClose, onFullscreen, onPanel = null, panelOpen = false, drag = focusDrag)
-        }
-    }
+    PortraitPlayer(c, tick, position, queue, current, showPictures, onClose, onFullscreen)
 }
 
 /** Where the cinema-mode swipe goes: each move in px, and the speed (px/s, down positive) on letting go. */
-private class FocusDrag(val move: (Float) -> Unit, val end: (Float) -> Unit)
+internal class FocusDrag(val move: (Float) -> Unit, val end: (Float) -> Unit)
 
 /**
  * Feeds vertical drags to the current [FocusDrag]. The speed is measured from the finger's total travel, not its
  * position on the element, because the element itself follows the finger.
  */
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackVerticalDrag(current: () -> FocusDrag?) {
+internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackVerticalDrag(current: () -> FocusDrag?) {
     val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
     var pulled = 0f
     detectVerticalDragGestures(
@@ -327,7 +236,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackVer
 @Composable
 private fun VideoArea(
     c: MediaController, tick: Int, position: Long, landscape: Boolean,
-    onClose: () -> Unit, onFullscreen: (Boolean) -> Unit, onPanel: (() -> Unit)?, panelOpen: Boolean, drag: FocusDrag?
+    onClose: () -> Unit, onFullscreen: (Boolean) -> Unit, onPanel: (() -> Unit)?, panelOpen: Boolean
 ) {
     @Suppress("UNUSED_EXPRESSION") tick
     var controlsVisible by remember { mutableStateOf(true) }
@@ -370,12 +279,10 @@ private fun VideoArea(
             )
         }
         // Tap shows/hides the controls; double tap on the right/left half skips 10 s forward/back; swipe up opens
-        // the episodes (full screen); upright, a vertical swipe moves the picture in and out of cinema mode
+        // the episodes (full screen)
         val swipeUp by androidx.compose.runtime.rememberUpdatedState(onPanel)
-        val focusDrag by androidx.compose.runtime.rememberUpdatedState(drag)
         Box(
-            Modifier.fillMaxSize().pointerInput(drag == null) {
-                if (drag != null) { trackVerticalDrag { focusDrag }; return@pointerInput }
+            Modifier.fillMaxSize().pointerInput(Unit) {
                 var pulled = 0f
                 detectVerticalDragGestures(
                     onDragStart = { pulled = 0f },
@@ -466,6 +373,7 @@ private fun VideoArea(
                     }
                     SeekBar(
                         fraction = dragging ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                        active = dragging != null,
                         onDrag = { touch(); dragging = it },
                         onDragEnd = { dragging?.let { c.seekTo((it * duration).toLong()) }; dragging = null }
                     )
@@ -478,7 +386,7 @@ private fun VideoArea(
 /** "2026-12-10 22:26" anywhere in a line becomes "Včera 22:26"; "•" becomes "·". */
 private val DATE_IN_TEXT = Regex("""(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2}))?""")
 
-private fun readable(text: String): String =
+internal fun readable(text: String): String =
     DATE_IN_TEXT.replace(text.replace(" • ", " · ")) {
         com.ta3.downloader.ui.formatWhen(it.groupValues[1], it.groupValues[2])
     }
@@ -488,7 +396,7 @@ private fun readable(text: String): String =
  * and the title at full width under both (long titles stay short); without, the title with one grey line.
  */
 @Composable
-private fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPicture: Boolean, onClick: () -> Unit) {
+internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPicture: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     @Suppress("UNUSED_EXPRESSION") tick
     val finished = PlaybackPositions.isFinished(context, item.mediaId)
@@ -661,13 +569,12 @@ private fun PanelCard(item: MediaItem, playing: Boolean, liveFraction: Float?, t
     }
 }
 
-/** Thin Prime-style seek bar: a 3 dp line with a dot; tap or drag anywhere on it to seek. */
+/** Thin Prime-style seek bar: white played part on a grey 3 dp line, a dot while dragging; tap or drag to seek. */
 @Composable
-private fun SeekBar(fraction: Float, onDrag: (Float) -> Unit, onDragEnd: () -> Unit) {
+internal fun SeekBar(fraction: Float, active: Boolean, onDrag: (Float) -> Unit, onDragEnd: () -> Unit) {
     // the gesture handlers live across recompositions: always call the latest callbacks (current duration)
     val drag by androidx.compose.runtime.rememberUpdatedState(onDrag)
     val end by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
-    val accent = MaterialTheme.colorScheme.primary
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
@@ -687,14 +594,14 @@ private fun SeekBar(fraction: Float, onDrag: (Float) -> Unit, onDragEnd: () -> U
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.3f)))
-        Box(Modifier.fillMaxWidth(fraction).height(3.dp).clip(RoundedCornerShape(2.dp)).background(accent))
-        Box(
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF30363B)))
+        Box(Modifier.fillMaxWidth(fraction).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
+        if (active) Box(
             Modifier
                 .padding(start = (maxWidth - 14.dp) * fraction)
                 .size(14.dp)
                 .clip(CircleShape)
-                .background(accent)
+                .background(Color.White)
         )
     }
 }
