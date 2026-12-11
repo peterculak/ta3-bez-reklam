@@ -14,7 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -475,7 +475,7 @@ private fun DownloadState(downloaded: Boolean, active: ActiveDownload?, onDownlo
                     Icon(Icons.Default.Close, "Zrušiť sťahovanie", modifier = Modifier.size(12.dp))
                 }
             downloaded || active?.status == DownloadStatus.DONE ->
-                Icon(Icons.Filled.DownloadForOffline, "Stiahnuté", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.DownloadDone, "Stiahnuté", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))  // a tick over a line: done, not a button
             onDownload != null ->
                 IconButton(onClick = onDownload) {
                     Icon(Icons.Outlined.Download, "Stiahnuť", modifier = Modifier.size(22.dp),
