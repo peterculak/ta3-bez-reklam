@@ -76,6 +76,9 @@ fun ShowPage(
     onBack: (() -> Unit)? = null,
     chips: @Composable () -> Unit = {}
 ) {
+    // while another show's list is still loading, the old show's episodes are still in the state: don't show them
+    @Suppress("NAME_SHADOWING")
+    val episodes = if (loading && episodes.firstOrNull()?.let { it.showName != showName } == true) emptyList() else episodes
     val sorted = remember(episodes) { sortNewestFirst(episodes) }
     val showPictures = rememberPicturesDiffer(sorted)
     val listState = LocalScroll.current.list(listKey)

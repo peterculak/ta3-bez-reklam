@@ -6,9 +6,15 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,20 +69,6 @@ fun DownloaderApp(viewModel: MainViewModel) {
     // The old collapsing header is gone (bottom bar instead); the helper stays off for screens that still use it
     val headerCollapse = remember { HeaderCollapse() }
 
-    // Screen changes fade, like Prime
-    val screen = screenOf(state)
-    val nav = remember { SeekableTransitionState(screen) }
-    LaunchedEffect(screen) {
-        if (nav.currentState == screen && nav.targetState == screen) return@LaunchedEffect
-        if (nav.targetState != screen) {
-            // Put the new screen up (invisible) first and let that slow first frame pass; otherwise the fade's
-            // clock runs while the page is being built and it pops in at the end instead of fading.
-            nav.seekTo(0f, screen)
-            withFrameNanos { }
-        }
-        nav.animateTo(screen)
-    }
-
     // back: show → channel → channels → Home (the film page handles its own back on top of this)
     androidx.activity.compose.BackHandler(enabled = viewModel.backOf(state) != null) { viewModel.back() }
 
@@ -92,7 +84,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
         }
     ) { innerPadding ->
         val pad = Modifier.padding(innerPadding)
-        AnimatedScreens(state, viewModel, nav, pad)
+        Screens(state, viewModel, pad)
 
         // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
         val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null))
@@ -231,9 +223,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
 }
 
 /** Which screen is up: the bottom-bar place, the open channel, and whether a show page is open over it. */
-private data class Screen(val dest: Dest, val channel: Tab?, val show: Boolean, val jojShow: String?) {
-    val depth get() = when { show || jojShow != null -> 2; channel != null -> 1; else -> 0 }
-}
+private data class Screen(val dest: Dest, val channel: Tab?, val show: Boolean, val page: String?)
 
 private fun screenOf(st: UiState): Screen {
     val inChannels = st.dest == Dest.CHANNELS
@@ -241,55 +231,90 @@ private fun screenOf(st: UiState): Screen {
     return Screen(
         st.dest, channel,
         show = channel != null && channel != Tab.JOJ && st.showOpen,
-        jojShow = if (channel == Tab.JOJ) st.jojSelectedShow?.id?.toString() else null
+        // which show is open, so opening another one is a new screen (not a switch back to the old page)
+        page = when {
+            channel == Tab.JOJ -> st.jojSelectedShow?.id?.toString()
+            !st.showOpen -> null
+            channel == Tab.EPISODES -> st.selectedShow.name
+            channel == Tab.STVR -> st.selectedStvrShow.name
+            channel == Tab.TYZDEN -> st.selectedTyzdenShow.name
+            channel == Tab.YOUTUBE || channel == Tab.JOJ24 -> st.selectedYtChannel?.name
+            else -> null
+        }
     )
 }
 
 /**
- * How one screen replaces another, copied from Prime: opening something dims the page to dark and the new one fades
- * in after it; back is a plain crossfade. Nothing slides or shrinks.
+ * One tab's screen as last drawn. Compared by identity, so a hidden tab handed the same [Frame] again is skipped
+ * instead of recomposed on every state change.
  */
-private fun AnimatedContentTransitionScope<Screen>.navTransform(): ContentTransform {
-    val from = initialState
-    val to = targetState
-    val opening = to.depth > from.depth
-    // kept short: the user wants it snappy; a bottom-bar switch is quickest
-    return when {
-        opening -> fadeIn(tween(150, delayMillis = 60)) togetherWith fadeOut(tween(100))
-        from.dest != to.dest -> fadeIn(tween(120)) togetherWith fadeOut(tween(80))
-        else -> fadeIn(tween(200)) togetherWith fadeOut(tween(200))
-    } using null   // every screen fills the window: no size animation (it re-measured the screens on each frame)
-}
+@Immutable
+private class Frame(val state: UiState, val vm: MainViewModel)
+
+/** Whether the screen around the caller is the one on show (tabs stay alive, hidden, after you leave them). */
+val LocalScreenShown = compositionLocalOf { true }
 
 /**
- * The screens with their transitions. A screen on its way out is drawn with the state it last had, so a show page
- * doesn't go blank while it fades out.
- * Each screen keeps its remembered UI state (saveable) while it's off screen.
+ * The screens, built so a tap shows on the very next frame:
+ * - Each bottom-bar tab's screen stays alive once visited, so switching tabs only crossfades two finished screens.
+ * - Opening something or going back first dims the page to dark (cheap, starts at once), builds the new page while
+ *   it's covered, then fades it in (Prime's look). Building it uncovered is what made taps feel laggy.
  */
 @Composable
-private fun AnimatedScreens(state: UiState, viewModel: MainViewModel, nav: SeekableTransitionState<Screen>, pad: Modifier) {
+private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
     val screen = screenOf(state)
     val saveable = rememberSaveableStateHolder()
-    val lastState = remember { mutableMapOf<Screen, UiState>() }
-    lastState.keys.retainAll(setOf(screen, nav.currentState, nav.targetState))
-    lastState[screen] = state
+    val shownScreens = remember { mutableStateMapOf(screen.dest to screen) }
+    var shownDest by remember { mutableStateOf(screen.dest) }
+    val frames = remember { mutableMapOf<Dest, Frame>() }
+    val cover = remember { Animatable(0f) }
+    var underCover by remember { mutableStateOf(false) }   // tabs switch instantly while the cover hides them
     val bg = MaterialTheme.colorScheme.background
 
-    rememberTransition(nav, label = "screens").AnimatedContent(
-        modifier = Modifier.fillMaxSize(),
-        transitionSpec = { navTransform() }
-    ) { key ->
-        val shown = when (key) {
-            screen -> state
-            else -> viewModel.backOf(state)?.takeIf { screenOf(it) == key } ?: lastState[key] ?: state
+    LaunchedEffect(screen) {
+        if (shownScreens[screen.dest] == screen) {
+            // just a tab switch: both screens exist already
+            underCover = false
+            shownDest = screen.dest
+            if (cover.value > 0f) cover.animateTo(0f, tween(120))
+            return@LaunchedEffect
         }
-        Box(Modifier.fillMaxSize().background(bg)) {
-            saveable.SaveableStateProvider(key.toString()) {
-                ScreenContent(shown, viewModel, pad)
+        cover.animateTo(1f, tween(70))
+        underCover = true
+        shownScreens[screen.dest] = screen
+        shownDest = screen.dest
+        withFrameNanos { }   // the new page is built and drawn under the cover
+        withFrameNanos { }
+        cover.animateTo(0f, tween(150))
+    }
+
+    // the live state goes to the screen on show once it's the one the state describes; others keep their last frame
+    if (shownScreens[screen.dest] == screen && shownDest == screen.dest) frames[screen.dest] = Frame(state, viewModel)
+
+    Box(Modifier.fillMaxSize()) {
+        for ((dest, shown) in shownScreens) key(dest) {
+            val active = dest == shownDest
+            val alpha = animateFloatAsState(if (active) 1f else 0f, if (underCover) snap() else tween(if (active) 120 else 90), label = "tab")
+            val frame = frames[dest] ?: Frame(state, viewModel).also { frames[dest] = it }
+            Box(
+                Modifier.fillMaxSize().zIndex(if (active) 1f else 0f)
+                    // a faded-out tab isn't placed: not drawn, not touchable, but still alive
+                    .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (active || alpha.value > 0f) p.place(0, 0) } }
+                    .graphicsLayer { this.alpha = alpha.value }
+                    .background(bg)
+            ) {
+                CompositionLocalProvider(LocalScreenShown provides active) {
+                    saveable.SaveableStateProvider(shown.toString()) { TabScreen(frame, pad) }
+                }
             }
         }
+        // the dark cover for opening / going back; drawn only, never catches touches
+        Box(Modifier.fillMaxSize().zIndex(2f).drawBehind { if (cover.value > 0f) drawRect(bg, alpha = cover.value) })
     }
 }
+
+@Composable
+private fun TabScreen(frame: Frame, pad: Modifier) = ScreenContent(frame.state, frame.vm, pad)
 
 /** The screen for [state] (one place of the bottom bar, a channel, or a show page). */
 @Composable

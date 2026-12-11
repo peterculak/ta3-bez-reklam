@@ -219,7 +219,13 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         LibraryTitle("Hľadať")
         val focus = remember { FocusRequester() }
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-        LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
+        // the screen stays alive after you leave it: focus the box each time it comes on show, drop the keyboard when it goes
+        val shown = LocalScreenShown.current
+        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        LaunchedEffect(shown) {
+            if (shown && query.isEmpty()) focus.requestFocus()
+            if (!shown) { keyboard?.hide(); focusManager.clearFocus() }
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 12.dp),
