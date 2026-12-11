@@ -71,6 +71,43 @@ fun formatDuration(totalSeconds: Int): String {
     }
 }
 
+private val SK_MONTHS = listOf("jan", "feb", "mar", "apr", "máj", "jún", "júl", "aug", "sep", "okt", "nov", "dec")
+private val SK_DAYS = listOf("Po", "Ut", "St", "Št", "Pi", "So", "Ne")
+
+/**
+ * When an episode was broadcast, the way people say it: "Dnes 19:21", "Včera", "St 9. dec 19:30", "7. dec 2025".
+ * [date] is "yyyy-MM-dd" (anything else is shown as it is), [time] "HH:MM" or blank.
+ */
+fun formatWhen(date: String, time: String, today: java.time.LocalDate = java.time.LocalDate.now()): String {
+    val d = runCatching { java.time.LocalDate.parse(date) }.getOrNull()
+        ?: return listOf(date, time).filter { it.isNotBlank() }.joinToString(" ")
+    val day = when {
+        d == today -> "Dnes"
+        d == today.minusDays(1) -> "Včera"
+        d.year == today.year -> "${SK_DAYS[d.dayOfWeek.value - 1]} ${d.dayOfMonth}. ${SK_MONTHS[d.monthValue - 1]}"
+        else -> "${d.dayOfMonth}. ${SK_MONTHS[d.monthValue - 1]} ${d.year}"
+    }
+    return if (time.isBlank()) day else "$day $time"
+}
+
+/**
+ * An episode's title without its show's name in front ("Štúdio 24: Izrael môže…" on the Štúdio 24 page reads
+ * "Izrael môže…"). Only a name followed by a separator is dropped, so "Hlavné správy z 10. decembra" stays whole.
+ */
+fun episodeTitle(title: String, showTitle: String, today: java.time.LocalDate = java.time.LocalDate.now()): String {
+    // a bare date as the title (STVR "Komentáre dňa"): say it in words
+    runCatching { java.time.LocalDate.parse(title.trim()) }.getOrNull()?.let { d ->
+        val day = listOf("Pondelok", "Utorok", "Streda", "Štvrtok", "Piatok", "Sobota", "Nedeľa")[d.dayOfWeek.value - 1]
+        val month = listOf("januára", "februára", "marca", "apríla", "mája", "júna", "júla", "augusta", "septembra", "októbra", "novembra", "decembra")[d.monthValue - 1]
+        return "$day ${d.dayOfMonth}. $month" + if (d.year != today.year) " ${d.year}" else ""
+    }
+    if (showTitle.isBlank() || !title.startsWith(showTitle, ignoreCase = true)) return title
+    val rest = title.substring(showTitle.length)
+    val m = Regex("""^\s*[:|–—-]\s+""").find(rest) ?: Regex("""^:\s*""").find(rest) ?: return title
+    val stripped = rest.substring(m.range.last + 1).trim()
+    return if (stripped.length < 3) title else stripped.replaceFirstChar { it.uppercase() }
+}
+
 /** Reads a downloaded file's length from the file itself; cached per path+size so scrolling stays cheap. */
 object MediaDuration {
     private val cache = android.util.LruCache<String, Int>(512)

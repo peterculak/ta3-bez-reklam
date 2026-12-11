@@ -459,19 +459,11 @@ private fun <T> ShowChips(key: String, shows: List<T>, selected: (T) -> Boolean,
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(LocalScroll.current.scrollState(key))
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         shows.forEach { show ->
-            FilterChip(
-                selected = selected(show),
-                onClick = { onSelect(show) },
-                label = { Text(label(show), fontSize = 12.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = Color.White
-                )
-            )
+            Pill(label(show), selected(show), { onSelect(show) })
         }
     }
 }
@@ -549,15 +541,7 @@ fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mo
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(channels) { ch ->
-                    FilterChip(
-                        selected = ch.name == selectedChannelName,
-                        onClick = { viewModel.selectYtChannel(ch) },
-                        label = { Text(ch.displayName, fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White
-                        )
-                    )
+                    Pill(ch.displayName, ch.name == selectedChannelName, { viewModel.selectYtChannel(ch) })
                 }
             }
         }

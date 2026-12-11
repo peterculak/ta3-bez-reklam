@@ -4,15 +4,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -22,12 +24,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.ActiveDownload
@@ -39,11 +44,19 @@ import com.ta3.downloader.player.Playback
 import com.ta3.downloader.player.PlaybackPositions
 import com.ta3.downloader.player.Pictures
 
-/**
- * A show's page (Prime Video style): the newest episode's picture edge to edge with the show's name, a big button
- * that plays the newest episode and carries on into older ones, then the episodes as compact rows (date, time,
- * length, watched/continue, download). Tapping a row plays from there; episodes not downloaded stream online.
+/*
+ * Show page, Prime Video style:
+ *   picture (no text on it) · show name · one grey line · Play button that says what it plays ·
+ *   "Epizódy" with a search icon · episode rows (with pictures when they differ, else compact).
+ * Sizes are chosen for a large system font scale and long Slovak news titles.
  */
+
+private val TitleSize = 15.sp
+private val TitleLine = 20.sp
+private val MetaSize = 12.sp
+private val MetaLine = 16.sp
+
+/** A show's page inside a tab (TA3, STVR, .týždeň, YouTube, JOJ24). Tapping a row plays from there. */
 @Composable
 fun ShowPage(
     listKey: String,
@@ -60,6 +73,7 @@ fun ShowPage(
     onDownload: (Episode) -> Unit,
     onCancelDownload: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
     chips: @Composable () -> Unit = {}
 ) {
     val sorted = remember(episodes) { sortNewestFirst(episodes) }
@@ -71,98 +85,93 @@ fun ShowPage(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
-            item(key = "hero") { ShowHero(showName, title, channel, sorted.firstOrNull { it.thumbnailUrl != null }?.thumbnailUrl, sorted.size.takeIf { !loading }) }
+            // with picture cards the first card is the newest picture already, so no hero repeating it above
+            if (!showPictures) item(key = "hero") {
+                ShowHero(
+                    picture = sorted.firstOrNull { it.thumbnailUrl != null }?.thumbnailUrl,
+                    logoFor = showName, onBack = onBack
+                )
+            } else item(key = "top") { Spacer(Modifier.height(8.dp)) }
+            item(key = "head") {
+                ShowHeading(title, listOfNotNull(channel.takeIf { it.isNotBlank() }, if (loading) null else episodeCount(episodes.size)).joinToString(" · "))
+            }
             when {
-                loading -> item(key = "loading") {
-                    Column {
-                        ShowSearch(query, onQuery)
-                        Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        }
+                loading && episodes.isEmpty() -> item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
-                error != null -> item(key = "error") {
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        ShowSearch(query, onQuery)
-                        Spacer(Modifier.height(32.dp))
-                        Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(40.dp))
+                error != null && episodes.isEmpty() -> item(key = "error") {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(36.dp))
                         Spacer(Modifier.height(8.dp))
                         Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = onRetry) { Text("Opakovať") }
                     }
                 }
-                else -> showEpisodes(sorted, state, showPictures, onDownload, onCancelDownload) {
-                    item(key = "search") { ShowSearch(query, onQuery) }
-                }
+                else -> showEpisodes(
+                    sorted, state, showPictures, showTitle = title,
+                    onDownload = onDownload, onCancelDownload = onCancelDownload,
+                    search = EpisodeSearch(query, onQuery)
+                )
             }
         }
     }
 }
 
+/** The search box behind the "Epizódy" heading's icon. */
+class EpisodeSearch(val query: String, val onQuery: (String) -> Unit)
+
+/** "1 epizóda", "3 epizódy", "20 epizód" */
+fun episodeCount(n: Int): String = "$n " + when (n) { 1 -> "epizóda"; in 2..4 -> "epizódy"; else -> "epizód" }
+
 /**
- * The play button and episode rows of a show, for any list that shows one (tabs, JOJ show page).
- * [episodes] must already be in play order (newest first).
+ * The play button, the "Epizódy" heading and the episode rows of a show, for any list that shows one (tabs, JOJ show
+ * page). [episodes] must already be in play order (newest first). [showTitle] is dropped from the front of titles.
  */
 fun LazyListScope.showEpisodes(
     episodes: List<Episode>,
     state: UiState,
     showPictures: Boolean,
+    showTitle: String,
     onDownload: ((Episode) -> Unit)?,
     onCancelDownload: (String) -> Unit,
-    background: Color? = null,
     onShare: ((Episode) -> Unit)? = null,
+    search: EpisodeSearch? = null,
     belowPlay: LazyListScope.() -> Unit = {}
 ) {
-    if (episodes.isEmpty()) {
+    // while searching, the list is the matches; the play button still plays the show from its newest
+    if (episodes.isEmpty() && search?.query.isNullOrEmpty()) {
         belowPlay()
         item(key = "empty") {
-            Text("Žiadne epizódy", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().then(background?.let { Modifier.background(it) } ?: Modifier).padding(24.dp))
+            Text("Žiadne epizódy", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(24.dp))
         }
         return
     }
-    item(key = "play") {
-        val context = LocalContext.current
-        val changes by PlaybackPositions.changes.collectAsState()
-        val newest = episodes.first()
-        val file = state.downloadedFiles.firstOrNull { it.episodeUrl == newest.url }
-        val inProgress = remember(changes, newest, file) {
-            Playback.idsOf(newest, file).any { PlaybackPositions.resumeAt(context, it) > 0 }
-        }
-        Box(Modifier.fillMaxWidth().then(background?.let { Modifier.background(it) } ?: Modifier).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Button(
-                onClick = { Playback.playShow(context, episodes, state.downloadedFiles, 0) },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (inProgress) "Pokračovať v najnovšej" else "Prehrať najnovšiu", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
+    if (episodes.isNotEmpty() && search?.query.isNullOrEmpty()) item(key = "play") { PlayNewest(episodes, state) }
     belowPlay()
-    item(key = "rows-header") {
-        Text(
-            "Epizódy (${episodes.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.fillMaxWidth().then(background?.let { Modifier.background(it) } ?: Modifier)
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
-        )
+    item(key = "rows-header") { EpisodesHeading(search) }
+    if (episodes.isEmpty()) {
+        item(key = "no-match") {
+            Text("Nič sa nenašlo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp))
+        }
+        return
     }
     itemsIndexed(episodes, key = { _, e -> e.url }) { i, episode ->
         val context = LocalContext.current
+        if (i > 0 && !showPictures) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
         ShowEpisodeRow(
             episode = episode,
+            title = remember(episode.title, showTitle) { episodeTitle(episode.title, showTitle) },
             file = state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url },
             active = state.activeDownloads[episode.url],
             showPicture = showPictures,
             onPlay = { Playback.playShow(context, episodes, state.downloadedFiles, i) },
             onDownload = onDownload?.let { { it(episode) } },
             onCancel = { onCancelDownload(episode.url) },
-            onLongPress = onShare?.let { { it(episode) } },
-            modifier = background?.let { Modifier.background(it) } ?: Modifier
+            onLongPress = onShare?.let { { it(episode) } }
         )
     }
 }
@@ -186,65 +195,137 @@ fun rememberPicturesDiffer(episodes: List<Episode>): Boolean {
 
 private val picturesDifferCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
+/**
+ * Edge-to-edge 16:9 picture with a soft fade into the page and nothing written on it (news pictures carry their own
+ * captions). Without a picture, the channel's logo. A round back button sits on it when [onBack] is given.
+ */
 @Composable
-private fun ShowHero(showName: String, title: String, channel: String, picture: String?, count: Int?) {
+fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, aspect: Float = 16f / 9f) {
     val bg = MaterialTheme.colorScheme.background
-    Column {
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(aspect).background(MaterialTheme.colorScheme.surface)) {
         key(picture) {
             if (picture != null) {
-                coil.compose.AsyncImage(
-                    model = picture, contentDescription = null,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                )
+                coil.compose.AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                // no picture: the channel's logo, centred
-                val logo = remember(showName) { com.ta3.downloader.ChannelLogos.fixedLogo(showName) }
+                val logo = remember(logoFor) { com.ta3.downloader.ChannelLogos.fixedLogo(logoFor) }
                 val mod = Modifier.align(Alignment.Center).height(56.dp).clip(RoundedCornerShape(10.dp))
                 when (logo) {
-                    is Int -> androidx.compose.foundation.Image(
-                        androidx.compose.ui.res.painterResource(logo), null, contentScale = ContentScale.Fit, modifier = mod
-                    )
+                    is Int -> androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(logo), null, contentScale = ContentScale.Fit, modifier = mod)
                     is String -> coil.compose.AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = mod.aspectRatio(1f))
                 }
             }
         }
-        // only a soft fade into the page: news pictures carry captions at the bottom, so no text goes over them
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.75f to Color.Transparent, 1f to bg)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.8f to Color.Transparent, 1f to bg)))
+        if (onBack != null) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.statusBarsPadding().padding(8.dp).clip(CircleShape).background(Color(0x99000000))
+            ) { Icon(Icons.Default.ArrowBack, "Späť", tint = Color.White) }
+        }
     }
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)) {
-            Text(title, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground)
+}
+
+/** Show name, one grey line under it, and optionally a short description. */
+@Composable
+fun ShowHeading(title: String, meta: String, description: String? = null) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp)) {
+        Text(title, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        if (meta.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(meta, fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!description.isNullOrBlank()) {
+            var open by remember(description) { mutableStateOf(false) }
+            Spacer(Modifier.height(8.dp))
             Text(
-                listOfNotNull(channel.takeIf { it.isNotBlank() }, count?.let { "$it " + when (it) { 1 -> "epizóda"; in 2..4 -> "epizódy"; else -> "epizód" } }).joinToString(" · "),
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                description, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { open = !open }
             )
         }
     }
 }
 
+/**
+ * Prime's Play: a white full-width button ("Prehrať najnovšiu" / "Pokračovať"), and when part-watched a progress bar
+ * with the time left under it. Plays the newest episode and carries on into older ones.
+ */
 @Composable
-private fun ShowSearch(query: String, onQuery: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        BasicTextField(
-            value = query, onValueChange = onQuery, singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            modifier = Modifier.weight(1f),
-            decorationBox = { inner ->
-                if (query.isEmpty()) Text("Hľadať epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                inner()
+private fun PlayNewest(episodes: List<Episode>, state: UiState) {
+    val context = LocalContext.current
+    val changes by PlaybackPositions.changes.collectAsState()
+    val newest = episodes.first()
+    val file = state.downloadedFiles.firstOrNull { it.episodeUrl == newest.url }
+    val ids = remember(newest, file) { Playback.idsOf(newest, file) }
+    val resumeMs = remember(changes, ids) { ids.maxOf { PlaybackPositions.resumeAt(context, it) } }
+    val totalMs = remember(changes, ids, newest) {
+        newest.durationSeconds.takeIf { it > 0 }?.let { it * 1000L } ?: ids.maxOf { PlaybackPositions.lengthOf(context, it) }
+    }
+    val resuming = resumeMs > 0
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+        Button(
+            onClick = { Playback.playShow(context, episodes, state.downloadedFiles, 0) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (resuming) "Pokračovať" else "Prehrať najnovšiu", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+        }
+        if (resuming && totalMs > resumeMs) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProgressLine(resumeMs.toFloat() / totalMs, Modifier.weight(1f), white = true)
+                Spacer(Modifier.width(10.dp))
+                Text("zostáva ${formatDuration(((totalMs - resumeMs) / 1000).toInt())}", fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onBackground)
             }
-        )
-        if (query.isNotEmpty()) {
-            Icon(Icons.Default.Close, "Vymazať", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp).clickable { onQuery("") })
+        }
+    }
+}
+
+/** "Epizódy" with a search icon on the right; the icon opens a search field in place. */
+@Composable
+private fun EpisodesHeading(search: EpisodeSearch?) {
+    var open by remember { mutableStateOf(!search?.query.isNullOrEmpty()) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Epizódy", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+            if (search != null) {
+                IconButton(onClick = { if (open) search.onQuery(""); open = !open }) {
+                    Icon(if (open) Icons.Default.Close else Icons.Default.Search, if (open) "Zavrieť hľadanie" else "Hľadať epizódy",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (search != null && open) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { if (search.query.isEmpty()) focus.requestFocus() }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp)
+                    .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(
+                    value = search.query, onValueChange = search.onQuery, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    decorationBox = { inner ->
+                        if (search.query.isEmpty()) Text("Hľadať v epizódach", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        inner()
+                    }
+                )
+            }
         }
     }
 }
@@ -253,14 +334,14 @@ private fun ShowSearch(query: String, onQuery: (String) -> Unit) {
 @Composable
 private fun ShowEpisodeRow(
     episode: Episode,
+    title: String,
     file: DownloadedFile?,
     active: ActiveDownload?,
     showPicture: Boolean,
     onPlay: () -> Unit,
     onDownload: (() -> Unit)?,
     onCancel: () -> Unit,
-    onLongPress: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onLongPress: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val changes by PlaybackPositions.changes.collectAsState()
@@ -272,90 +353,85 @@ private fun ShowEpisodeRow(
     val seconds by produceState(episode.durationSeconds.takeIf { it > 0 }, file?.localPath) {
         if (value == null && file != null) value = MediaDuration.of(file.localPath, file.fileSizeBytes)
     }
-    val accent = MaterialTheme.colorScheme.primary
+    val totalMs = seconds?.let { it * 1000L } ?: remember(changes, ids) { ids.maxOf { PlaybackPositions.lengthOf(context, it) } }
+    val progress = if (resumeMs > 0 && totalMs > 0 && !finished) (resumeMs.toFloat() / totalMs).coerceIn(0f, 1f) else null
 
-    val status = when {
-        playing -> "Prehráva sa"
-        finished -> "Pozreté"
-        resumeMs > 0 -> "Pokračovať od ${formatClock(resumeMs)}"
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val whenText = formatWhen(episode.date, episode.time.ifBlank { file?.time ?: "" })
+    val lengthText = seconds?.let { formatDuration(it) }
+    // time left when the length is known, else where it stopped (JOJ archív gives no length)
+    val leftText = when {
+        progress != null -> "zostáva ${formatDuration(((totalMs - resumeMs) / 1000).toInt().coerceAtLeast(0))}"
+        resumeMs > 0 && !finished -> "Pokračovať od ${formatClock(resumeMs)}"
         else -> null
     }
-    val whenText = listOf(episode.date, episode.time.ifBlank { file?.time ?: "" }).filter { it.isNotBlank() }.joinToString(" ")
-    val lengthText = seconds?.let { formatDuration(it) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val title: @Composable (Int) -> Unit = { lines ->
+
+    val titleText: @Composable () -> Unit = {
         Text(
-            episode.title, fontSize = 15.sp, lineHeight = 20.sp, maxLines = lines,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            fontWeight = if (playing) FontWeight.Bold else FontWeight.SemiBold,
+            title, fontSize = TitleSize, lineHeight = TitleLine, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Bold,
             color = if (playing) accent else MaterialTheme.colorScheme.onBackground
         )
     }
-    val rowModifier = modifier
-        .fillMaxWidth()
+    // status words: playing / watched / time left, in one short piece
+    val status: @Composable () -> Unit = {
+        when {
+            playing -> Text("Prehráva sa", fontSize = MetaSize, lineHeight = MetaLine, color = accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            finished -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("Pozreté", fontSize = MetaSize, lineHeight = MetaLine, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+            }
+            leftText != null -> Text(leftText, fontSize = MetaSize, lineHeight = MetaLine, color = muted, maxLines = 1)
+        }
+    }
+    val rowModifier = Modifier.fillMaxWidth()
         .combinedClickable(onClick = onPlay, onLongClick = onLongPress)
-        .background(if (playing) accent.copy(alpha = 0.12f) else Color.Transparent)
+        .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
 
     if (showPicture) {
-        // Prime style: picture with the facts beside it, the title underneath at full width
-        Column(rowModifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                    coil.compose.AsyncImage(
-                        model = episode.thumbnailUrl, contentDescription = null,
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                    )
-                    // how far it was watched: a thin bar along the bottom of the picture
-                    val total = seconds?.let { it * 1000L } ?: remember(changes, ids) { ids.maxOf { PlaybackPositions.lengthOf(context, it) } }
-                    if (resumeMs > 0 && total > 0) {
-                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.5f)))
-                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((resumeMs.toFloat() / total).coerceIn(0f, 1f)).height(3.dp).background(accent))
-                    }
-                    if (playing) {
-                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White,
-                            modifier = Modifier.align(Alignment.Center).size(32.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.5f)))
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (whenText.isNotBlank()) Text(whenText, fontSize = 13.sp, lineHeight = 17.sp, color = muted, maxLines = 1)
-                    if (lengthText != null) Text(lengthText, fontSize = 13.sp, lineHeight = 17.sp, color = muted, maxLines = 1)
-                    if (status != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (finished && !playing) {
-                                Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            Text(status, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1,
-                                color = if (playing) accent else if (finished) MaterialTheme.colorScheme.secondary else muted)
-                        }
-                    }
-                }
-                DownloadState(file != null, active, onDownload, onCancel)
+        // Prime's episode card: the picture full width, then title, "length · date" and the download button beside them
+        Column(rowModifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
+                coil.compose.AsyncImage(model = episode.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                // news pictures carry captions, so only the playing one gets a mark on it
+                if (playing) Icon(
+                    Icons.Filled.PlayArrow, null, tint = Color.White,
+                    modifier = Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(accent).padding(6.dp)
+                )
+                if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
             }
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.padding(end = 12.dp)) { title(3) }
+            Spacer(Modifier.height(10.dp))
+            Row {
+                Column(Modifier.weight(1f).padding(top = 2.dp)) {
+                    titleText()
+                    Spacer(Modifier.height(4.dp))
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val facts = listOfNotNull(lengthText, whenText.takeIf { it.isNotBlank() }).joinToString(" · ")
+                        if (facts.isNotEmpty()) Text(facts, fontSize = MetaSize, lineHeight = MetaLine, color = muted, maxLines = 1)
+                        status()
+                    }
+                }
+                Box(Modifier.offset(x = 10.dp)) { DownloadState(file != null, active, onDownload, onCancel) }
+            }
         }
     } else {
-        Row(rowModifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            // the mark sits beside the title's first line, not floating mid-row
-            Box(Modifier.width(28.dp).align(Alignment.Top).padding(top = 1.dp), contentAlignment = Alignment.CenterStart) {
-                when {
-                    playing -> Icon(Icons.Filled.PlayArrow, null, tint = accent, modifier = Modifier.size(22.dp))
-                    finished -> Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+        Row(rowModifier.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
+            Column(Modifier.weight(1f).padding(top = 2.dp)) {
+                titleText()
+                Spacer(Modifier.height(4.dp))
+                // date and length on one line; the status follows when it fits, else wraps whole onto the next
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val facts = listOfNotNull(whenText.takeIf { it.isNotBlank() }, lengthText).joinToString(" · ")
+                    if (facts.isNotEmpty()) Text(facts, fontSize = MetaSize, lineHeight = MetaLine, color = muted, maxLines = 1)
+                    status()
                 }
-            }
-            Column(Modifier.weight(1f)) {
-                title(3)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    listOfNotNull(whenText.takeIf { it.isNotBlank() }, lengthText).joinToString(" · "),
-                    fontSize = 13.sp, lineHeight = 17.sp, color = muted, maxLines = 1
-                )
-                // status on its own line, so it never wraps mid-sentence after a dangling "·"
-                if (status != null) {
-                    Text(status, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1,
-                        color = if (playing) accent else if (finished) MaterialTheme.colorScheme.secondary else muted)
+                if (progress != null) {
+                    Spacer(Modifier.height(6.dp))
+                    ProgressLine(progress, Modifier.fillMaxWidth(0.5f))
                 }
             }
             DownloadState(file != null, active, onDownload, onCancel)
@@ -363,27 +439,34 @@ private fun ShowEpisodeRow(
     }
 }
 
-/** Right edge of a row: download, its progress (tap to cancel), or a mark that it is downloaded. */
+/** Thin watched-so-far bar. */
+@Composable
+private fun ProgressLine(fraction: Float, modifier: Modifier, onPicture: Boolean = false, white: Boolean = false) {
+    Box(modifier.height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (onPicture) Color.Black.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(if (white) Color.White else MaterialTheme.colorScheme.primary))
+    }
+}
+
+/** Right edge of a row: download, its progress (tap to cancel), or a quiet mark that it is downloaded. */
 @Composable
 private fun DownloadState(downloaded: Boolean, active: ActiveDownload?, onDownload: (() -> Unit)?, onCancel: () -> Unit) {
-    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
         when {
             active != null && active.status != DownloadStatus.DONE && active.status != DownloadStatus.FAILED ->
                 IconButton(onClick = onCancel) {
                     if (active.status == DownloadStatus.DOWNLOADING) {
-                        CircularProgressIndicator(progress = { active.progress }, modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp,
+                        CircularProgressIndicator(progress = { active.progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant)
                     } else {
-                        CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                     }
                     Icon(Icons.Default.Close, "Zrušiť sťahovanie", modifier = Modifier.size(12.dp))
                 }
             downloaded || active?.status == DownloadStatus.DONE ->
-                // quiet: downloaded is a fact, not news; green is kept for "watched"
-                Icon(Icons.Filled.DownloadDone, "Stiahnuté", tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.DownloadForOffline, "Stiahnuté", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
             onDownload != null ->
                 IconButton(onClick = onDownload) {
-                    Icon(Icons.Outlined.Download, "Stiahnuť",
+                    Icon(Icons.Outlined.Download, "Stiahnuť", modifier = Modifier.size(22.dp),
                         tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
         }
@@ -394,4 +477,23 @@ private fun DownloadState(downloaded: Boolean, active: ActiveDownload?, onDownlo
 private fun formatClock(ms: Long): String {
     val s = (ms / 1000).toInt()
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/** Solid bar with back and the show's name, shown once the hero has scrolled away (Prime's detail page does this). */
+@Composable
+fun ScrolledTopBar(visible: Boolean, title: String, onBack: () -> Unit) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).statusBarsPadding()
+                .padding(start = 4.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Späť", tint = MaterialTheme.colorScheme.onBackground) }
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onBackground)
+        }
+    }
 }

@@ -2,7 +2,10 @@ package com.ta3.downloader.player
 
 /** Telling apart episode pictures from one repeated show template. */
 object Pictures {
-    /** Whether the pictures behind [uris] look different from each other (tiny grey thumbnails compared). */
+    /**
+     * Whether the pictures behind [uris] look different from each other. Each is shrunk to 16×9 colour points with its
+     * own average taken off (so a lighter or darker copy of one template still matches), then every pair is compared.
+     */
     suspend fun differ(context: android.content.Context, uris: List<android.net.Uri>): Boolean {
         if (uris.size < 2) return false
         val loader = coil.Coil.imageLoader(context)
@@ -12,18 +15,28 @@ object Pictures {
                     .scale(coil.size.Scale.FILL).allowHardware(false).build()
             )
             val bmp = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@mapNotNull null
-            val small = android.graphics.Bitmap.createScaledBitmap(bmp, 16, 9, true)
-            IntArray(16 * 9) { i ->
-                val p = small.getPixel(i % 16, i / 16)
-                (android.graphics.Color.red(p) + android.graphics.Color.green(p) + android.graphics.Color.blue(p)) / 3
-            }
+            print(android.graphics.Bitmap.createScaledBitmap(bmp, 16, 9, true))
         }
         if (prints.size < 2) return false
-        val first = prints.first()
-        // average brightness difference per point; identical pictures stay near 0 even when re-encoded
-        // measured: one show template with other text/crops 0-25, real episode pictures 30-90
-        val diffs = prints.drop(1).map { p -> p.indices.sumOf { kotlin.math.abs(p[it] - first[it]) } / p.size }
-        com.ta3.downloader.AppLogger.d("Player", "picture diffs ${uris.size} uris, ${prints.size} loaded: $diffs")
-        return diffs.any { it > 28 }
+        val diffs = prints.indices.flatMap { a -> (a + 1 until prints.size).map { b -> distance(prints[a], prints[b]) } }.sorted()
+        val median = diffs[diffs.size / 2]
+        com.ta3.downloader.AppLogger.d("Player", "picture diffs ${uris.size} uris, ${prints.size} loaded: median $median of $diffs")
+        return median > THRESHOLD
     }
+
+    /** Measured on the phone: templates with other text or crops stay low, real episode pictures well above. */
+    private const val THRESHOLD = 22
+
+    /** R, G, B of each point, minus the picture's own average per colour. */
+    private fun print(small: android.graphics.Bitmap): IntArray {
+        val px = IntArray(16 * 9) { small.getPixel(it % 16, it / 16) }
+        val channels = listOf<(Int) -> Int>(android.graphics.Color::red, android.graphics.Color::green, android.graphics.Color::blue)
+        return channels.flatMap { ch ->
+            val values = px.map(ch)
+            val mean = values.average().toInt()
+            values.map { it - mean }
+        }.toIntArray()
+    }
+
+    private fun distance(a: IntArray, b: IntArray): Int = a.indices.sumOf { kotlin.math.abs(a[it] - b[it]) } / a.size
 }
