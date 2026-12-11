@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -16,6 +17,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Plays downloaded episodes and online streams inside the app, in the background, with the usual lock screen /
@@ -27,6 +33,9 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private val handler = Handler(Looper.getMainLooper())
     private var currentId: String? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Online episodes whose stream is being looked up, by media id. */
+    private val resolving = mutableSetOf<String>()
 
     private val saver = object : Runnable {
         override fun run() {
@@ -61,11 +70,14 @@ class PlaybackService : MediaSessionService() {
                 // The previous episode played to its end: next time it starts from the beginning
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) currentId?.let { PlaybackPositions.markFinished(this@PlaybackService, it) }
                 currentId = mediaItem?.mediaId
+                resolveAround(player)
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && mediaItem != null) {
                     val at = PlaybackPositions.resumeAt(this@PlaybackService, mediaItem.mediaId)
                     if (at > 0) player.seekTo(at)
                 }
             }
+            // A placeholder that got prepared before its stream was found fails; the lookup prepares it again
+            override fun onPlayerError(error: PlaybackException) { resolveAround(player) }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) player.currentMediaItem?.let { PlaybackPositions.markFinished(this@PlaybackService, it.mediaId) }
             }
@@ -78,8 +90,45 @@ class PlaybackService : MediaSessionService() {
         handler.post(saver)
     }
 
+    /** Looks up the streams of the playing episode and the next one, if they are online placeholders. */
+    private fun resolveAround(player: ExoPlayer) {
+        val i = player.currentMediaItemIndex
+        if (i < 0 || i >= player.mediaItemCount) return
+        resolve(player, i)
+        if (i + 1 < player.mediaItemCount) resolve(player, i + 1)
+    }
+
+    private fun resolve(player: ExoPlayer, index: Int) {
+        val item = player.getMediaItemAt(index)
+        if (!Playback.isPending(item) || !resolving.add(item.mediaId)) return
+        scope.launch {
+            val url = try {
+                com.ta3.downloader.PlayResolver.resolve(Playback.episodeOf(item))
+            } catch (e: Exception) {
+                com.ta3.downloader.AppLogger.e("Play", "Resolve failed for ${item.mediaMetadata.title}: ${e.message}")
+                null
+            }
+            resolving.remove(item.mediaId)
+            // the queue may have changed meanwhile: find the item again
+            val at = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == item.mediaId } ?: return@launch
+            val isCurrent = at == player.currentMediaItemIndex
+            if (url == null) {
+                if (isCurrent) {
+                    android.widget.Toast.makeText(this@PlaybackService, "Nepodarilo sa prehrať: ${item.mediaMetadata.title}", android.widget.Toast.LENGTH_SHORT).show()
+                    if (player.hasNextMediaItem()) { player.seekToNextMediaItem(); player.prepare() }
+                }
+                return@launch
+            }
+            com.ta3.downloader.AppLogger.i("Play", "Play ${item.mediaMetadata.title}: ${url.take(80)}")
+            player.replaceMediaItem(at, Playback.resolved(item, url))
+            if (isCurrent) player.seekTo(at, PlaybackPositions.resumeAt(this@PlaybackService, item.mediaId))
+            if (player.playerError != null || player.playbackState == Player.STATE_IDLE) player.prepare()
+        }
+    }
+
     private fun save(player: Player) {
         val item = player.currentMediaItem ?: return
+        if (Playback.isPending(item)) return // nothing played yet: keep its watched/continue mark
         if (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE) return
         PlaybackPositions.save(this, item.mediaId, player.currentPosition, player.duration)
     }
@@ -94,6 +143,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(saver)
+        scope.cancel()
         session?.run {
             save(player)
             player.release()

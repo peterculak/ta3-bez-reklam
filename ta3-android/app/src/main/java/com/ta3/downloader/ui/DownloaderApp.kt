@@ -452,487 +452,116 @@ private fun TabItem(
 
 // ─── Episodes Tab ──────────────────────────────────────────────────────────────
 
+/** Chip row to switch between a tab's shows. */
 @Composable
-fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    Column(modifier = modifier.fillMaxSize()) {
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(LocalScroll.current.scrollState("ta3:chips"))
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            state.ta3Shows.forEach { show ->
-                val selected = show.name == state.selectedShow.name
-                FilterChip(
-                    selected = selected,
-                    onClick = { viewModel.selectShow(show) },
-                    label = { Text(show.displayName, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White
-                    )
+private fun <T> ShowChips(key: String, shows: List<T>, selected: (T) -> Boolean, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(LocalScroll.current.scrollState(key))
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        shows.forEach { show ->
+            FilterChip(
+                selected = selected(show),
+                onClick = { onSelect(show) },
+                label = { Text(label(show), fontSize = 12.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = Color.White
                 )
-            }
-        }
-
-        // Search bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = state.searchQuery,
-                    onValueChange = viewModel::setSearchQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        if (state.searchQuery.isEmpty()) {
-                            Text("Hľadať epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                        }
-                        inner()
-                    }
-                )
-                if (state.searchQuery.isNotEmpty()) {
-                    Icon(Icons.Default.Close, "Vymazať",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp).clickable { viewModel.setSearchQuery("") })
-                }
-            }
-        }
-
-        when {
-            state.loadingEpisodes -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Načítavam epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            state.episodeLoadError != null -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.ErrorOutline, null,
-                            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text(state.episodeLoadError, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { viewModel.fetchEpisodes() }) { Text("Opakovať") }
-                    }
-                }
-            }
-            else -> {
-                val episodes = viewModel.filteredEpisodes
-                LazyColumn(
-                    state = LocalScroll.current.list("ta3:${state.selectedShow.name}"),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (episodes.isEmpty()) {
-                        item {
-                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Žiadne epizódy", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    } else {
-                        items(episodes, key = { it.url }) { episode ->
-                            EpisodeCard(
-                                episode = episode,
-                                isDownloaded = state.downloadedFiles.any { it.episodeUrl == episode.url },
-                                activeDownload = state.activeDownloads[episode.url],
-                                onDownload = { viewModel.startDownload(episode) },
-                                onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
-                                onCancelDownload = { viewModel.cancelDownload(episode.url) }
-                            )
-                        }
-                    }
-                }
-            }
+            )
         }
     }
+}
+
+@Composable
+fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
+    val show = state.selectedShow
+    ShowPage(
+        listKey = "ta3:${show.name}", showName = show.name, title = show.displayName, channel = "TA3",
+        episodes = viewModel.filteredEpisodes, state = state,
+        loading = state.loadingEpisodes, error = state.episodeLoadError, onRetry = { viewModel.fetchEpisodes() },
+        query = state.searchQuery, onQuery = viewModel::setSearchQuery,
+        onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
+        modifier = modifier,
+        chips = { ShowChips("ta3:chips", state.ta3Shows, { it.name == show.name }, { it.displayName }, viewModel::selectShow) }
+    )
 }
 
 @Composable
 fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    Column(modifier = modifier.fillMaxSize()) {
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(LocalScroll.current.scrollState("stvr:chips"))
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            state.stvrShows.forEach { show ->
-                val selected = show.name == state.selectedStvrShow.name
-                FilterChip(
-                    selected = selected,
-                    onClick = { viewModel.selectStvrShow(show) },
-                    label = { Text(show.displayName, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White
-                    )
-                )
-            }
-        }
-
-        // Search bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = state.stvrSearchQuery,
-                    onValueChange = viewModel::setStvrSearchQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        if (state.stvrSearchQuery.isEmpty()) {
-                            Text("Hľadať epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                        }
-                        inner()
-                    }
-                )
-                if (state.stvrSearchQuery.isNotEmpty()) {
-                    Icon(Icons.Default.Close, "Vymazať",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp).clickable { viewModel.setStvrSearchQuery("") })
-                }
-            }
-        }
-
-        when {
-            state.stvrLoadingEpisodes -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Načítavam epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            state.stvrEpisodeLoadError != null -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.ErrorOutline, null,
-                            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text(state.stvrEpisodeLoadError, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { viewModel.fetchStvrEpisodes() }) { Text("Opakovať") }
-                    }
-                }
-            }
-            else -> {
-                val episodes = viewModel.filteredStvrEpisodes
-                LazyColumn(
-                    state = LocalScroll.current.list("stvr:${state.selectedStvrShow.name}"),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (episodes.isEmpty()) {
-                        item {
-                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Žiadne epizódy", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    } else {
-                        items(episodes, key = { it.url }) { episode ->
-                            EpisodeCard(
-                                episode = episode,
-                                isDownloaded = state.downloadedFiles.any { it.episodeUrl == episode.url },
-                                activeDownload = state.activeDownloads[episode.url],
-                                onDownload = { viewModel.startStvrDownload(episode) },
-                                onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
-                                onCancelDownload = { viewModel.cancelDownload(episode.url) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    val show = state.selectedStvrShow
+    ShowPage(
+        listKey = "stvr:${show.name}", showName = show.name, title = show.displayName, channel = "STVR",
+        episodes = viewModel.filteredStvrEpisodes, state = state,
+        loading = state.stvrLoadingEpisodes, error = state.stvrEpisodeLoadError, onRetry = { viewModel.fetchStvrEpisodes() },
+        query = state.stvrSearchQuery, onQuery = viewModel::setStvrSearchQuery,
+        onDownload = { viewModel.startStvrDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
+        modifier = modifier,
+        chips = { ShowChips("stvr:chips", state.stvrShows, { it.name == show.name }, { it.displayName }, viewModel::selectStvrShow) }
+    )
 }
 
 @Composable
 fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    Column(modifier = modifier.fillMaxSize()) {
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(LocalScroll.current.scrollState("tyzden:chips"))
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            state.tyzdenShows.forEach { show ->
-                val selected = show.name == state.selectedTyzdenShow.name
-                FilterChip(
-                    selected = selected,
-                    onClick = { viewModel.selectTyzdenShow(show) },
-                    label = { Text(show.displayName, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White
-                    )
-                )
-            }
-        }
-
-        // Search bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = state.tyzdenSearchQuery,
-                    onValueChange = viewModel::setTyzdenSearchQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        if (state.tyzdenSearchQuery.isEmpty()) {
-                            Text("Hľadať epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                        }
-                        inner()
-                    }
-                )
-                if (state.tyzdenSearchQuery.isNotEmpty()) {
-                    Icon(Icons.Default.Close, "Vymazať",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp).clickable { viewModel.setTyzdenSearchQuery("") })
-                }
-            }
-        }
-
-        when {
-            state.tyzdenLoadingEpisodes -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Načítavam epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            state.tyzdenEpisodeLoadError != null -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.ErrorOutline, null,
-                            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text(state.tyzdenEpisodeLoadError, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { viewModel.fetchTyzdenEpisodes() }) { Text("Opakovať") }
-                    }
-                }
-            }
-            else -> {
-                val episodes = viewModel.filteredTyzdenEpisodes
-                LazyColumn(
-                    state = LocalScroll.current.list("tyzden:${state.selectedTyzdenShow.name}"),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (episodes.isEmpty()) {
-                        item {
-                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Žiadne epizódy", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    } else {
-                        items(episodes, key = { it.url }) { episode ->
-                            EpisodeCard(
-                                episode = episode,
-                                isDownloaded = state.downloadedFiles.any { it.episodeUrl == episode.url },
-                                activeDownload = state.activeDownloads[episode.url],
-                                onDownload = { viewModel.startTyzdenDownload(episode) },
-                                onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
-                                onCancelDownload = { viewModel.cancelDownload(episode.url) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    val show = state.selectedTyzdenShow
+    ShowPage(
+        listKey = "tyzden:${show.name}", showName = show.name, title = show.displayName, channel = ".týždeň",
+        episodes = viewModel.filteredTyzdenEpisodes, state = state,
+        loading = state.tyzdenLoadingEpisodes, error = state.tyzdenEpisodeLoadError, onRetry = { viewModel.fetchTyzdenEpisodes() },
+        query = state.tyzdenSearchQuery, onQuery = viewModel::setTyzdenSearchQuery,
+        onDownload = { viewModel.startTyzdenDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
+        modifier = modifier,
+        chips = { ShowChips("tyzden:chips", state.tyzdenShows, { it.name == show.name }, { it.displayName }, viewModel::selectTyzdenShow) }
+    )
 }
 
 @Composable
 fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, joj24: Boolean = false) {
-    val context = LocalContext.current
     // This tab shows either the JOJ24 channels or all the other YouTube channels (see MainViewModel.ensureYtGroupSelection)
     val channels = remember(state.allYtChannels, joj24) { state.allYtChannels.filter { Joj24Scraper.handles(it) == joj24 } }
     LaunchedEffect(joj24, state.allYtChannels) { viewModel.ensureYtGroupSelection(joj24) }
-    Column(modifier = modifier.fillMaxSize()) {
-
-        val lazyListState = LocalScroll.current.list(if (joj24) "yt24:channels" else "yt:channels")
-        val selectedChannelName = state.selectedYtChannel?.name
-
-        LaunchedEffect(selectedChannelName) {
-            if (selectedChannelName == null) return@LaunchedEffect
-            // Wait reactively until the channel appears in allYtChannels
-            // (refreshYouTubeChannels runs async after the state update)
-            snapshotFlow { channels.indexOfFirst { it.name == selectedChannelName } }
-                .filter { it >= 0 }
-                .collect { index ->
-                    lazyListState.animateScrollToItem(index)
-                }
-        }
-
-        val selectedIndex = channels.indexOfFirst { it.name == selectedChannelName }
-
-        LazyRow(
-            state = lazyListState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(channels) { channel ->
-                val selected = channel.name == state.selectedYtChannel?.name
-                FilterChip(
-                    selected = selected,
-                    onClick = { viewModel.selectYtChannel(channel) },
-                    label = { Text(channel.displayName, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White
+    val channel = state.selectedYtChannel
+    ShowPage(
+        listKey = "yt:${channel?.name}", showName = channel?.name ?: "", title = channel?.displayName ?: "",
+        channel = if (joj24) "JOJ24" else "YouTube",
+        episodes = viewModel.filteredYtEpisodes, state = state,
+        loading = state.ytLoadingEpisodes, error = state.ytEpisodeLoadError, onRetry = { viewModel.fetchYtEpisodes() },
+        query = state.ytSearchQuery, onQuery = viewModel::setYtSearchQuery,
+        onDownload = { viewModel.startYtDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
+        modifier = modifier,
+        chips = {
+            val lazyListState = LocalScroll.current.list(if (joj24) "yt24:channels" else "yt:channels")
+            val selectedChannelName = channel?.name
+            LaunchedEffect(selectedChannelName) {
+                if (selectedChannelName == null) return@LaunchedEffect
+                // Wait reactively until the channel appears in allYtChannels
+                // (refreshYouTubeChannels runs async after the state update)
+                snapshotFlow { channels.indexOfFirst { it.name == selectedChannelName } }
+                    .filter { it >= 0 }
+                    .collect { index -> lazyListState.animateScrollToItem(index) }
+            }
+            LazyRow(
+                state = lazyListState,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(channels) { ch ->
+                    FilterChip(
+                        selected = ch.name == selectedChannelName,
+                        onClick = { viewModel.selectYtChannel(ch) },
+                        label = { Text(ch.displayName, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White
+                        )
                     )
-                )
-            }
-        }
-
-        // Search bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = state.ytSearchQuery,
-                    onValueChange = viewModel::setYtSearchQuery,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        if (state.ytSearchQuery.isEmpty()) {
-                            Text("Hľadať epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                        }
-                        inner()
-                    }
-                )
-                if (state.ytSearchQuery.isNotEmpty()) {
-                    Icon(Icons.Default.Close, "Vymazať",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp).clickable { viewModel.setYtSearchQuery("") })
                 }
             }
         }
-
-        when {
-            state.ytLoadingEpisodes -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Načítavam epizódy...", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            state.ytEpisodeLoadError != null -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.ErrorOutline, null,
-                            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text(state.ytEpisodeLoadError, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { viewModel.fetchYtEpisodes() }) { Text("Opakovať") }
-                    }
-                }
-            }
-            else -> {
-                val episodes = viewModel.filteredYtEpisodes
-                LazyColumn(
-                    state = LocalScroll.current.list("yt:${state.selectedYtChannel?.name}"),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (episodes.isEmpty()) {
-                        item {
-                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Žiadne epizódy", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    } else {
-                        items(episodes, key = { it.url }) { episode ->
-                            EpisodeCard(
-                                episode = episode,
-                                isDownloaded = state.downloadedFiles.any { it.episodeUrl == episode.url },
-                                activeDownload = state.activeDownloads[episode.url],
-                                onDownload = { viewModel.startYtDownload(episode) },
-                                onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
-                                onCancelDownload = { viewModel.cancelDownload(episode.url) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable

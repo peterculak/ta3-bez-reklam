@@ -51,6 +51,8 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
     // image was being resized. A plain placeholder until the real backdrop arrives reads better.
     val backdropUrl = detail?.backdropUrl
     val description = detail?.description?.takeIf { it.isNotBlank() } ?: ""
+    val sortedEpisodes = remember(state.jojEpisodes) { sortNewestFirst(state.jojEpisodes) }
+    val showPictures = rememberPicturesDiffer(sortedEpisodes)
 
     Box(modifier.fillMaxSize().background(bg)) {
         val fadePx = with(LocalDensity.current) { (screenHeight * 0.5f).toPx() }
@@ -101,14 +103,12 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .background(bg)
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     Box(
-                        Modifier.align(Alignment.TopCenter).offset(y = (-8).dp).width(40.dp).height(4.dp)
+                        Modifier.align(Alignment.TopCenter).width(40.dp).height(4.dp)
                             .clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                     )
-                    Text("Epizódy", fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground)
                 }
             }
 
@@ -151,20 +151,13 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
                         modifier = Modifier.fillMaxWidth().background(bg).padding(20.dp))
                 }
                 else -> {
-                    items(state.jojEpisodes, key = { it.url }) { episode ->
-                        Box(Modifier.fillMaxWidth().background(bg).padding(horizontal = 12.dp, vertical = 5.dp)) {
-                            EpisodeCard(
-                                episode = episode,
-                                isDownloaded = state.downloadedFiles.any { it.episodeUrl == episode.url },
-                                activeDownload = state.activeDownloads[episode.url],
-                                onDownload = { viewModel.startDownload(episode) },
-                                onPlay = { viewModel.playEpisode(context, episode) },
-                                onPlayLocal = { state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }?.let { openFileWithPlayer(context, it, state.downloadedFiles) } },
-                                onCancelDownload = { viewModel.cancelDownload(episode.url) },
-                                onShare = { viewModel.shareEpisode(context, episode) }
-                            )
-                        }
-                    }
+                    showEpisodes(
+                        sortedEpisodes, state, showPictures,
+                        onDownload = { viewModel.startDownload(it) },
+                        onCancelDownload = { viewModel.cancelDownload(it) },
+                        background = bg,
+                        onShare = { viewModel.shareEpisode(context, it) }
+                    )
                     if (state.jojHasMoreEpisodes) {
                         item {
                             LaunchedEffect(state.jojEpisodes.size) { viewModel.loadMoreJojEpisodes() }

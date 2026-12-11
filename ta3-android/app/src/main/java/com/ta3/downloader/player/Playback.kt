@@ -13,6 +13,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.ta3.downloader.DownloadedFile
+import com.ta3.downloader.Episode
 import com.ta3.downloader.ui.channelLabel
 import com.ta3.downloader.ui.downloadedThumbnail
 import com.ta3.downloader.ui.sortByBroadcast
@@ -89,11 +90,7 @@ object Playback {
     ) {
         val uri = Uri.parse(url)
         if (headers != null) uri.host?.let { headersByHost[it] = headers }
-        val mime = when {
-            url.contains(".m3u8") -> MimeTypes.APPLICATION_M3U8
-            url.contains(".mpd") -> MimeTypes.APPLICATION_MPD
-            else -> null
-        }
+        val mime = mimeOf(url)
         val item = MediaItem.Builder()
             .setMediaId(id)
             .setUri(uri)
@@ -107,6 +104,76 @@ object Playback {
             )
             .build()
         start(context, listOf(item), 0)
+    }
+
+    /**
+     * Plays [episodes] (a show, newest first) starting at [index]: downloaded ones from their file, the others online.
+     * Online episodes go in as placeholders that [PlaybackService] turns into a stream just before they play, so
+     * the queue carries on into older episodes whether or not they were downloaded.
+     */
+    fun playShow(context: Context, episodes: List<Episode>, downloads: List<DownloadedFile>, index: Int) {
+        if (episodes.isEmpty()) return
+        val byUrl = downloads.associateBy { it.episodeUrl }
+        val items = episodes.map { e ->
+            byUrl[e.url]?.takeIf { File(it.localPath).exists() }?.let(::itemFor) ?: pendingItemFor(e)
+        }
+        start(context, items, index)
+    }
+
+    /** Ids an episode can be remembered under (online address, downloaded file), for watched/continue marks. */
+    fun idsOf(episode: Episode, file: DownloadedFile?): List<String> =
+        listOfNotNull(episode.url, file?.localPath?.let { File(it).absolutePath })
+
+    private const val PENDING_SCHEME = "ta3-pending"
+
+    private fun pendingItemFor(e: Episode): MediaItem = MediaItem.Builder()
+        .setMediaId(e.url)
+        .setUri(Uri.Builder().scheme(PENDING_SCHEME).opaquePart(e.url).build())
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(e.title)
+                .setArtist(channelLabel(e.showName))
+                .setSubtitle(listOf(channelLabel(e.showName), e.date).filter { it.isNotBlank() }.joinToString(" · "))
+                .setArtworkUri(e.thumbnailUrl?.let(Uri::parse))
+                .setExtras(android.os.Bundle().apply {
+                    putString(EXTRA_WHEN, listOf(e.date, e.time).filter { it.isNotBlank() }.joinToString(" "))
+                    putInt(EXTRA_SECONDS, e.durationSeconds)
+                    putBoolean(EXTRA_PENDING, true)
+                    putString(EXTRA_SHOW, e.showName)
+                    e.directUrl?.let { putString(EXTRA_DIRECT, it) }
+                })
+                .build()
+        )
+        .build()
+
+    /** Whether [item] is an online episode whose stream has not been looked up yet. */
+    fun isPending(item: MediaItem): Boolean = item.localConfiguration?.uri?.scheme == PENDING_SCHEME
+
+    /** The episode behind a placeholder, for [com.ta3.downloader.PlayResolver]. */
+    fun episodeOf(item: MediaItem): Episode {
+        val ex = item.mediaMetadata.extras
+        return Episode(
+            title = item.mediaMetadata.title?.toString() ?: "",
+            date = "",
+            url = item.mediaId,
+            showName = ex?.getString(EXTRA_SHOW) ?: "",
+            directUrl = ex?.getString(EXTRA_DIRECT)
+        )
+    }
+
+    /** [item] with the stream it resolved to. */
+    fun resolved(item: MediaItem, url: String): MediaItem = item.buildUpon()
+        .setUri(url)
+        .setMimeType(mimeOf(url))
+        .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(
+            android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply { remove(EXTRA_PENDING) }
+        ).build())
+        .build()
+
+    private fun mimeOf(url: String): String? = when {
+        url.contains(".m3u8") -> MimeTypes.APPLICATION_M3U8
+        url.contains(".mpd") -> MimeTypes.APPLICATION_MPD
+        else -> null
     }
 
     private fun itemFor(file: DownloadedFile): MediaItem = MediaItem.Builder()
@@ -130,6 +197,11 @@ object Playback {
     const val EXTRA_WHEN = "when"
     /** File size, the key for [com.ta3.downloader.ui.MediaDuration]'s cache. */
     const val EXTRA_SIZE = "size"
+    /** Length in seconds the source gives for an online episode (0 = unknown). */
+    const val EXTRA_SECONDS = "seconds"
+    private const val EXTRA_PENDING = "pending"
+    private const val EXTRA_SHOW = "show"
+    private const val EXTRA_DIRECT = "direct"
 
     private fun start(context: Context, items: List<MediaItem>, index: Int) {
         val i = index.coerceIn(0, items.lastIndex)
