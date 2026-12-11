@@ -176,13 +176,11 @@ fun showPicture(ref: ShowRef, state: UiState): String? =
 
 /** A tile with its name and one grey line under it. */
 @Composable
-fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?, badge: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?, badge: Boolean = false, reserve: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
         PictureTile(picture, logo, Modifier.fillMaxWidth(), badge = badge)
         Spacer(Modifier.height(6.dp))
-        Text(title, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onBackground)
-        if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CardText(title, subtitle, 15.sp, 19.sp, reserve)
     }
 }
 

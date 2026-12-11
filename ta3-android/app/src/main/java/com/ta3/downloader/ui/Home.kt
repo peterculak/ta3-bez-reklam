@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -111,7 +112,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                         val logo = channelLogo(tab, vm)
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(shows, key = { it.name }) { ref ->
-                                TileWithText(showPicture(ref, state), logo, ref.title, null, modifier = Modifier.width(200.dp)) { vm.openShow(ref) }
+                                TileWithText(showPicture(ref, state), logo, ref.title, null, reserve = true, modifier = Modifier.width(200.dp)) { vm.openShow(ref) }
                             }
                         }
                     }
@@ -162,10 +163,26 @@ fun MediaCard(picture: String?, title: String, subtitle: String?, fraction: Floa
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(title, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        CardText(title, subtitle, 14.sp, 18.sp)
+    }
+}
+
+/**
+ * Card title (up to 2 lines) with its grey line right under it. Always as tall as a 2-line title,
+ * with [reserve], so cards in a sideways row are the same height and the rows below don't jump when a long title scrolls in.
+ */
+@Composable
+fun CardText(title: String, subtitle: String?, size: androidx.compose.ui.unit.TextUnit, line: androidx.compose.ui.unit.TextUnit, reserve: Boolean = true) {
+    val sub = subtitle?.takeIf { it.isNotBlank() }
+    @Composable fun lines(t: String, s: String?) = Column {
+        Text(t, fontSize = size, lineHeight = line, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onBackground)
-        if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (s != null) Text(s, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Box {
+        if (reserve) Box(Modifier.alpha(0f)) { lines("X\nX", sub?.let { "X" }) }
+        lines(title, sub)
     }
 }
 
