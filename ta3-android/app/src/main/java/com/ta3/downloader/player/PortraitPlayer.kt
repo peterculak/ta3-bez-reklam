@@ -3,7 +3,6 @@ package com.ta3.downloader.player
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -85,8 +84,10 @@ private val SHEET_BG = Color(0xFF141719)
 private val HANDLE = Color(0xFF656565)
 private val TRACK = Color(0xFF30363B)
 private val PILL_GREY = Color(0xFF33373D)
-private const val SETTLE_DOWN_MS = 430   // picture settling in the middle after letting go
-private const val SETTLE_UP_MS = 480     // picture settling back at the top
+// The picture carries on at the finger's speed when let go and eases to a stop, never pausing first: a
+// critically damped spring. Stiffness picked so it settles in Prime's measured 430 ms (down) and 480 ms (up).
+private const val SETTLE_DOWN_STIFFNESS = 260f
+private const val SETTLE_UP_STIFFNESS = 200f
 private const val FADE_MS = 200          // the sheet and the bottom strip fading in or out
 private const val SHEET_SPEED = 0.55f    // the sheet sinks this much faster than the picture
 
@@ -115,15 +116,22 @@ internal fun PortraitPlayer(
     val p = remember { Animatable(0f) }
     var focused by remember { mutableStateOf(false) }
     var travel by remember { mutableStateOf(1f) }
-    val settle: (Boolean) -> Unit = { on ->
+    // velocity: the finger's speed on letting go, in px/s (down positive)
+    val settle: (Boolean, Float) -> Unit = { on, velocity ->
         focused = on
-        scope.launch { p.animateTo(if (on) 1f else 0f, tween(if (on) SETTLE_DOWN_MS else SETTLE_UP_MS, easing = FastOutSlowInEasing)) }
+        scope.launch {
+            p.animateTo(
+                if (on) 1f else 0f,
+                androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = if (on) SETTLE_DOWN_STIFFNESS else SETTLE_UP_STIFFNESS, visibilityThreshold = 0.0005f),
+                initialVelocity = velocity / travel
+            )
+        }
     }
     val drag = FocusDrag(
         move = { dy -> scope.launch { p.snapTo((p.value + dy / travel).coerceIn(-0.035f, 1.05f)) } },
-        end = { v -> settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 0.65f; else -> p.value > 0.35f }) }
+        end = { v -> settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 0.65f; else -> p.value > 0.35f }, v) }
     )
-    BackHandler(enabled = focused) { settle(false) }
+    BackHandler(enabled = focused) { settle(false, 0f) }
 
     // controls: shown on tap, hidden after a few seconds of playing untouched
     var controlsVisible by remember { mutableStateOf(true) }
@@ -178,17 +186,8 @@ internal fun PortraitPlayer(
                                 modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).padding(horizontal = 14.dp, vertical = 5.dp))
                         }
                     }
-                    item {
-                        val md = c.mediaMetadata
-                        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp)) {
-                            Text(md.title?.toString() ?: "", fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            md.subtitle?.let {
-                                Spacer(Modifier.height(4.dp))
-                                Text(readable(it.toString()), fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
-                            }
-                        }
-                    }
-                    if (queue.size > 1) itemsIndexed(queue, key = { i, it -> "$i|${it.mediaId}" }) { i, item ->
+                    // like Prime's sheet: straight into the list, no title block (a lone item is the list's one row)
+                    itemsIndexed(queue, key = { i, it -> "$i|${it.mediaId}" }) { i, item ->
                         EpisodeRow(item, playing = i == current, tick = tick, showPicture = showPictures) { Playback.jumpTo(context, c, i) }
                     }
                 }
@@ -332,7 +331,7 @@ internal fun PortraitPlayer(
                         .offset { IntOffset(0, (videoTop() - centreTop).toInt().coerceAtMost(0)) }
                         .padding(bottom = dp(navBottom.toFloat()) + 14.dp)
                         .graphicsLayer { alpha = strip }
-                        .pointerInput(Unit) { detectTapGestures { settle(false) } },
+                        .pointerInput(Unit) { detectTapGestures { settle(false, 0f) } },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(Icons.Filled.KeyboardArrowUp, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(30.dp))
