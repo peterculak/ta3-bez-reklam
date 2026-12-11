@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -163,8 +164,11 @@ internal fun PortraitPlayer(
     var focused by remember { mutableStateOf(false) }
     var travel by remember { mutableStateOf(1f) }
     var overshootUp by remember { mutableStateOf(0.075f) }
-    // a swipe down from the normal layout is under way (the sheet's "dragging" look)
+    // a swipe or its glide is under way; the picture away from home
     var sheetDragging by remember { mutableStateOf(false) }
+    // Prime: the sheet keeps the ^ and the gap while the picture is below its home, including the glide back
+    // home after a flick up from cinema mode; it turns back into the bar the moment the picture arrives
+    val dragLook by remember { derivedStateOf { sheetDragging && p.value > 0f } }
     // velocity: the finger's speed on letting go, in px/s (down positive)
     val settle: (Boolean, Float) -> Unit = { on, velocity ->
         focused = on
@@ -181,7 +185,7 @@ internal fun PortraitPlayer(
         // a finger on the screen keeps the controls up (or hidden) as they are: restart their hide timer
         move = { dy ->
             lastTouch = System.currentTimeMillis()
-            if (!focused) sheetDragging = true
+            sheetDragging = true
             scope.launch { p.snapTo((p.value + dy / travel).coerceIn(-overshootUp, 1.05f)) }
         },
         end = { v -> settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 0.65f; else -> p.value > 0.35f }, v) }
@@ -220,18 +224,18 @@ internal fun PortraitPlayer(
         if (sheetAlpha > 0f) {
             val listState = rememberLazyListState()
             LaunchedEffect(current) { if (current >= 3) listState.animateScrollToItem(current + 1) }
-            val dragGap = { if (sheetDragging) SHEET_DRAG_DROP * scale + (videoTop() - statusTop) * SHEET_SPEED else 0f }
+            val dragGap = { if (dragLook) SHEET_DRAG_DROP * scale + (videoTop() - statusTop) * SHEET_SPEED else 0f }
             Column(
                 Modifier.fillMaxWidth().height(dp(screenH - statusTop - videoH))
                     .offset { IntOffset(0, (videoTop() + videoH + dragGap()).toInt()) }
                     .graphicsLayer { alpha = sheetAlpha }
                     .background(SHEET_BG)
                     // the contents drop only 7 px when the sheet's edge drops 24
-                    .graphicsLayer { translationY = if (sheetDragging) (SHEET_CONTENT_DROP - SHEET_DRAG_DROP) * scale else 0f }
+                    .graphicsLayer { translationY = if (dragLook) (SHEET_CONTENT_DROP - SHEET_DRAG_DROP) * scale else 0f }
             ) {
                 // Prime: handle 41-50 px under the sheet's edge, pill top at 74 px, pill 109 px tall (2.875 px per dp)
                 Box(Modifier.fillMaxWidth().padding(top = 14.6.dp, bottom = 7.95.dp).height(3.5.dp), contentAlignment = Alignment.Center) {
-                    if (sheetDragging) androidx.compose.foundation.Canvas(Modifier.requiredSize(30.dp, 8.dp).offset(y = (-2).dp)) {
+                    if (dragLook) androidx.compose.foundation.Canvas(Modifier.requiredSize(30.dp, 8.dp).offset(y = (-2).dp)) {
                         val w = 3.dp.toPx()
                         val path = androidx.compose.ui.graphics.Path().apply {
                             moveTo(w / 2, size.height - w / 2); lineTo(size.width / 2, w / 2); lineTo(size.width - w / 2, size.height - w / 2)
