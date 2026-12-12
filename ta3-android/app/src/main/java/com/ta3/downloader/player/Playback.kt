@@ -23,9 +23,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The app's handle on [PlaybackService]: starts downloaded files and online streams in the app's own player
- * ([PlayerActivity]) and reports what is playing for the player bar.
+ * ([PlayerPage], or the player of the page they are on) and reports what is playing for the player bar.
  */
 object Playback {
+    /** Whether the queue was loaded by Stiahnuté, whose own player then shows it. */
+    var queueIsDownloads = false
+        private set
+
     data class NowPlaying(val id: String, val title: String, val artworkUri: Uri?)
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -85,15 +89,15 @@ object Playback {
 
     /**
      * Plays [files] one after another in the order given, from [from] (else the first). Stiahnuté plays them in its
-     * own player on the page ([open] false) instead of opening the player screen.
+     * own player on the page.
      */
-    fun playFiles(context: Context, files: List<DownloadedFile>, from: DownloadedFile? = null, open: Boolean = true) {
+    fun playFiles(context: Context, files: List<DownloadedFile>, from: DownloadedFile? = null) {
         val queue = files.filter { File(it.localPath).exists() }
         if (queue.isEmpty()) {
             android.widget.Toast.makeText(context, "Súbory sa nenašli", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == from?.localPath }.coerceAtLeast(0), open)
+        start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == from?.localPath }.coerceAtLeast(0), open = false, downloads = true)
     }
 
     /**
@@ -104,7 +108,7 @@ object Playback {
         val queue = files.filter { File(it.localPath).exists() }
         if (queue.isEmpty()) return
         val items = queue.map(::itemFor)
-        start(context, items, items.indexOfFirst { it.mediaId == at }.coerceAtLeast(0), open = false, play = false)
+        start(context, items, items.indexOfFirst { it.mediaId == at }.coerceAtLeast(0), open = false, play = false, downloads = true)
     }
 
     private fun whenOf(item: MediaItem) = item.mediaMetadata.extras?.getString(EXTRA_WHEN).orEmpty()
@@ -391,7 +395,8 @@ object Playback {
         return item.mediaMetadata.extras?.getString(EXTRA_EPISODE)?.let { PlaybackPositions.resumeAt(context, it) } ?: 0L
     }
 
-    private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true) {
+    private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true, downloads: Boolean = false) {
+        queueIsDownloads = downloads
         val i = index.coerceIn(0, items.lastIndex)
         withController(context) { c ->
             val sameQueue = c.mediaItemCount == items.size &&
@@ -409,13 +414,12 @@ object Playback {
             }
             if (play) c.play()
         }
-        if (open) openPlayer(context)
+        if (open) PlayerPage.open = true
     }
 
-    /** [fromPage]: full screen for a page's player (Stiahnuté), which closes again when full screen ends. */
-    fun openPlayer(context: Context, fromPage: Boolean = false) {
-        context.startActivity(Intent(context, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra(PlayerActivity.EXTRA_FROM_PAGE, fromPage))
+    /** Full screen for a page's player; it closes again, back to the page, when full screen ends. */
+    fun openFullScreen(context: Context) {
+        context.startActivity(Intent(context, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Jumps to another item of the queue (episode list in the player), remembering where the current one was left. */

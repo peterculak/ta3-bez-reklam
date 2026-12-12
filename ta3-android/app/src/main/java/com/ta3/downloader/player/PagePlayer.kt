@@ -32,7 +32,11 @@ import java.io.File
 
 /** What the app around a page's player needs to know: it is on show (no mini player), and how far its sheet shows. */
 object PagePlayerChrome {
-    var shown by mutableStateOf(false)
+    /** The page on show; pages cross-fade, so one only clears what is still its own. */
+    private var owner by mutableStateOf<Any?>(null)
+    val shown get() = owner != null
+    fun show(page: Any) { owner = page; sheetAlpha = 1f }
+    fun hide(page: Any) { if (owner === page) { owner = null; sheetAlpha = 1f } }
     /** The sheet's opacity: the app's bottom bar fades with it, so cinema mode is as dark as the player screen's. */
     var sheetAlpha by mutableFloatStateOf(1f)
 }
@@ -42,7 +46,7 @@ object PagePlayerChrome {
  * file, unless it already has one of them (it then stays on that one, as left).
  */
 @Composable
-fun PagePlayer(
+internal fun PagePlayer(
     files: List<DownloadedFile>, shown: Boolean, bottomInset: Dp,
     content: @Composable (focused: Boolean, bottomPadding: Dp) -> Unit
 ) {
@@ -56,7 +60,7 @@ fun PagePlayer(
             currentId in listed && c.isPlaying -> {}   // playing one of them: carry on
             else -> Playback.loadFiles(context, files, at = currentId)
         }
-    }, content = content)
+    }) { _, _ -> content(focused, bottomPadding) }
 }
 
 /**
@@ -69,10 +73,10 @@ fun PagePlayer(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PagePlayer(
+internal fun PagePlayer(
     shown: Boolean, bottomInset: Dp, loadKey: Any?, load: (MediaController) -> Unit,
     appChrome: Boolean = true, onLeave: (() -> Unit)? = null, emptyPicture: String? = null,
-    content: @Composable (focused: Boolean, bottomPadding: Dp) -> Unit
+    content: @Composable PortraitSheetScope.(c: MediaController, s: PlayerSnapshot) -> Unit
 ) {
     val context = LocalContext.current
     val controller by produceState(Playback.controllerOrNull()) { Playback.withController(context) { value = it } }
@@ -85,8 +89,9 @@ fun PagePlayer(
     }
 
     if (appChrome) DisposableEffect(shown) {
-        PagePlayerChrome.shown = shown
-        onDispose { PagePlayerChrome.shown = false; PagePlayerChrome.sheetAlpha = 1f }
+        val page = Any()
+        if (shown) PagePlayerChrome.show(page)
+        onDispose { PagePlayerChrome.hide(page) }
     }
     var focused by remember { mutableStateOf(false) }
 
@@ -105,6 +110,29 @@ fun PagePlayer(
         onDispose { lifecycle.removeObserver(o) }
     }
 
+    // The page stays upright; turning the phone while something plays goes to full screen (with auto-rotate on). Leaving
+    // full screen with the phone still on its side stays on the page: it has to be held upright once before it turns again.
+    val fullScreen = { toFullscreen = true; Playback.openFullScreen(context) }
+    val activity = context as? ComponentActivity
+    DisposableEffect(activity, shown) {
+        if (activity == null || !shown) return@DisposableEffect onDispose {}
+        var ready = true
+        val turns = object : android.view.OrientationEventListener(activity) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN) return
+                if (heldUpright(degrees)) ready = true
+                else if (ready && heldSideways(degrees) && c.playWhenReady && c.mediaItemCount > 0 && autoRotates(activity) &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) { ready = false; fullScreen() }
+            }
+        }
+        activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (turns.canDetectOrientation()) turns.enable()
+        onDispose {
+            turns.disable()
+            activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
     // cinema mode hides the system bars, as the player screen has them hidden
     val window = (context as? ComponentActivity)?.window
     val bars = remember(window) { window?.let { WindowInsetsControllerCompat(it, it.decorView) } }
@@ -113,7 +141,7 @@ fun PagePlayer(
     PortraitPlayer(
         c, s,
         onClose = if (focused) ({ c.pause() }) else onLeave,
-        onFullscreen = { toFullscreen = true; Playback.openPlayer(context, fromPage = true) },
+        onFullscreen = { fullScreen() },
         // the sheet already leaves room for the navigation bar: only the rest of the app's bottom bar
         embedded = true, bound = shown,
         bottomInset = (bottomInset - with(androidx.compose.ui.platform.LocalDensity.current) {
@@ -130,5 +158,5 @@ fun PagePlayer(
         },
         onSheetAlpha = { if (shown && appChrome) PagePlayerChrome.sheetAlpha = it },
         emptyPicture = emptyPicture
-    ) { content(focused, bottomPadding) }
+    ) { content(c, s) }
 }

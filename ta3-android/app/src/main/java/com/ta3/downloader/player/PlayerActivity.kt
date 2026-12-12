@@ -92,11 +92,12 @@ import kotlinx.coroutines.delay
  * 10 s; below it the episodes of the queue (the show, newest first). Turning the phone or the full-screen button
  * shows only the picture. The player itself lives in [PlaybackService], so audio carries on when this is closed.
  */
+/** Full screen for the player of a page ([PagePlayer]), which is what shows again when it closes. */
 class PlayerActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
 
     /**
-     * The full-screen button locks the screen to landscape or upright. Once the phone is actually held that way the
+     * Full screen starts locked to landscape. Once the phone is actually held that way the
      * lock comes off again, so turning the phone keeps working (as in Prime) when auto-rotate is on.
      */
     private val unlocker by lazy {
@@ -104,17 +105,13 @@ class PlayerActivity : ComponentActivity() {
             override fun onOrientationChanged(degrees: Int) {
                 if (degrees == ORIENTATION_UNKNOWN) return
                 val held = when (requestedOrientation) {
-                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> degrees < 30 || degrees > 330
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> degrees in 60..120 || degrees in 240..300
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> heldSideways(degrees)
                     else -> return
                 }
-                if (held && autoRotate()) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                if (held && autoRotates(this@PlayerActivity)) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }
-
-    private fun autoRotate() =
-        android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
 
     override fun onResume() {
         super.onResume()
@@ -131,23 +128,19 @@ class PlayerActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = AndroidColor.BLACK
         Playback.withController(this) { controller = it }
-        if (fromPage && savedInstanceState == null) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (savedInstanceState == null) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         setContent {
             TA3Theme {
-                if (fromPage) {
-                    // full screen of a page's player: upright again is the page itself
-                    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    var wasLandscape by remember { mutableStateOf(false) }
-                    LaunchedEffect(landscape) { if (landscape) wasLandscape = true else if (wasLandscape) finish() }
-                }
+                // upright again is the page it came from
+                val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                var wasLandscape by remember { mutableStateOf(false) }
+                LaunchedEffect(landscape) { if (landscape) wasLandscape = true else if (wasLandscape) finish() }
                 controller?.let { c ->
                     PlayerScreen(
                         c,
                         onClose = { finish() },
                         onFullscreen = { on ->
-                            if (!on && fromPage) finish()
-                            else requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            if (on) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else finish()
                         }
                     )
                 } ?: Box(Modifier.fillMaxSize().background(Color.Black))
@@ -159,20 +152,35 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         // going back to the page it came from is not leaving
-        controller?.let { if (it.videoSize.width > 0 && !isChangingConfigurations && !(fromPage && isFinishing)) it.pause() }
+        controller?.let { if (it.videoSize.width > 0 && !isChangingConfigurations && !isFinishing) it.pause() }
     }
-
-    /** Opened by a page's player (Stiahnuté) for full screen: it closes again when that ends. */
-    private val fromPage get() = intent.getBooleanExtra(EXTRA_FROM_PAGE, false)
-
-    companion object { const val EXTRA_FROM_PAGE = "fromPage" }
 }
+
+/** The phone's auto-rotate setting. */
+internal fun autoRotates(context: android.content.Context) =
+    android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+
+internal fun heldSideways(degrees: Int) = degrees in 60..120 || degrees in 240..300
+internal fun heldUpright(degrees: Int) = degrees < 30 || degrees > 330
 
 internal val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
 
 internal fun formatTime(ms: Long): String {
     val s = (ms.coerceAtLeast(0) / 1000).toInt()
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/**
+ * Whether the queue's rows show pictures. The same one on every episode (a show logo) tells them apart no better than
+ * the title: then leave it out. Compared by the images themselves, since each episode often has its own link to an
+ * identical picture.
+ */
+@Composable
+internal fun rememberShowPictures(queue: List<MediaItem>): Boolean {
+    val context = LocalContext.current
+    val artworks = remember(queue) { queue.mapNotNull { it.mediaMetadata.artworkUri }.distinct().take(6) }
+    val differ by androidx.compose.runtime.produceState(false, artworks) { value = Pictures.differ(context, artworks) }
+    return differ
 }
 
 @Composable
@@ -199,10 +207,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
     BackHandler(enabled = landscape) { if (panelOpen) panelOpen = false else onFullscreen(false) }
 
     val queue = snapshot.queue
-    // The same picture on every episode (a show logo) tells them apart no better than the title: then leave it out.
-    // Compared by the images themselves, since each episode often has its own link to an identical picture.
-    val artworks = remember(queue) { queue.mapNotNull { it.mediaMetadata.artworkUri }.distinct().take(6) }
-    val showPictures by androidx.compose.runtime.produceState(false, artworks) { value = Pictures.differ(context, artworks) }
+    val showPictures = rememberShowPictures(queue)
     val current = snapshot.current
     val picture = snapshot.picture
 

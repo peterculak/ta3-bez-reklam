@@ -73,7 +73,8 @@ class PlaybackService : MediaSessionService() {
             }
         })
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            this, 0, Intent(this, com.ta3.downloader.MainActivity::class.java).setAction(com.ta3.downloader.MainActivity.ACTION_OPEN_PLAYER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()

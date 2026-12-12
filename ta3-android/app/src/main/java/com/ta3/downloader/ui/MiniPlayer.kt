@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 
 /** Bar at the bottom of the app while something plays in the app's own player. Tap it to open the player. */
 @Composable
-fun MiniPlayer() {
+fun MiniPlayer(onOpen: () -> Unit) {
     val context = LocalContext.current
     val now by Playback.nowPlaying.collectAsState()
     val current = now ?: return
@@ -59,7 +59,7 @@ fun MiniPlayer() {
     ) {
         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp))
         Row(
-            Modifier.fillMaxWidth().clickable { Playback.openPlayer(context) }.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().clickable { onOpen() }.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             coil.compose.AsyncImage(

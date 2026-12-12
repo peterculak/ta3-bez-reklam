@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
             AutoDownloadWorker.runNow(this)
         }
 
-        handleIntent(intent)
+        if (savedInstanceState == null || intent?.action != ACTION_OPEN_PLAYER) handleIntent(intent)
 
         setContent {
             TA3Theme {
@@ -108,7 +108,16 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    companion object {
+        /** The playback notification: shows the player of what is playing. */
+        const val ACTION_OPEN_PLAYER = "com.ta3.downloader.OPEN_PLAYER"
+    }
+
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ACTION_OPEN_PLAYER) {
+            viewModel.openPlayer()
+            return
+        }
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
             

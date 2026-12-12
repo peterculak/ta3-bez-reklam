@@ -74,18 +74,19 @@ fun DownloaderApp(viewModel: MainViewModel) {
     androidx.activity.compose.BackHandler(enabled = viewModel.backOf(state) != null) { viewModel.back() }
 
     CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse) {
+    // a page with the player on top is up: Stiahnuté, or the player over a tab
+    val pagePlayer = com.ta3.downloader.player.PlayerPage.open || state.dest == Dest.DOWNLOADED && com.ta3.downloader.player.PagePlayerChrome.shown
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            // Stiahnuté's player: the bar fades with its sheet into cinema mode, and is out of the way once gone
-            val pagePlayer = state.dest == Dest.DOWNLOADED && com.ta3.downloader.player.PagePlayerChrome.shown
+            // a page's player: the bar fades with its sheet into cinema mode, and is out of the way once gone
             val barAlpha = if (pagePlayer) com.ta3.downloader.player.PagePlayerChrome.sheetAlpha else 1f
             Column(
                 Modifier.graphicsLayer { alpha = barAlpha }
                     .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (barAlpha > 0f) p.place(0, 0) } }
             ) {
-                if (!pagePlayer) MiniPlayer()   // the page shows the player itself
+                if (!pagePlayer) MiniPlayer(viewModel::openPlayer)   // the page shows the player itself
                 BottomNav(state.dest, viewModel::goTo)
             }
         }
@@ -93,11 +94,12 @@ fun DownloaderApp(viewModel: MainViewModel) {
         val pad = Modifier.padding(innerPadding)
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
             Screens(state, viewModel, pad)
+            com.ta3.downloader.player.PlayerPageHost(LocalBottomBar.current)
         }
 
         // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
         val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null)) ||
-            state.dest == Dest.DOWNLOADED && com.ta3.downloader.player.PagePlayerChrome.shown
+            pagePlayer
         if (!pageWithPicture) {
             Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)))
         }
@@ -207,7 +209,8 @@ fun DownloaderApp(viewModel: MainViewModel) {
         }
 
         // Active downloads floating banner
-        if (state.activeDownloads.isNotEmpty()) {
+        // (not over the player opened on a tab: it would cover its list, and cinema mode)
+        if (state.activeDownloads.isNotEmpty() && !com.ta3.downloader.player.PlayerPage.open) {
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 ActiveDownloadsBanner(
                     downloads = state.activeDownloads.values.toList(),
@@ -760,11 +763,11 @@ fun DownloadsTab(
     // stay put under it and the list scrolls in its sheet
     val playable = remember(allSorted) { allSorted.any { java.io.File(it.localPath).exists() } }
     if (playable) {
-        com.ta3.downloader.player.PagePlayer(sortedDownloads, LocalScreenShown.current, bottomBar) { focused, bottomPadding ->
+        com.ta3.downloader.player.PagePlayer(sortedDownloads, LocalScreenShown.current && !com.ta3.downloader.player.PlayerPage.open, bottomBar) { focused, bottomPadding ->
             Column {
                 chips()
                 DownloadsList(state, sortedDownloads, channel, listState, PaddingValues(bottom = bottomPadding), !focused,
-                    onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f, open = false) },
+                    onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f) },
                     onDelete = onDelete, onClearAll = { showClearConfirm = true })
             }
         }

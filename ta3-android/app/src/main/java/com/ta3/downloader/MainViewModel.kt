@@ -249,9 +249,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ─── Navigation: bottom bar → channel → show ──────────────────────────────
 
     /** Bottom bar tap. Tapping the place you are on goes back to its start (Prime does the same). */
-    fun goTo(dest: Dest) = _state.update {
-        if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false)
-        else it.copy(dest = dest)
+    fun goTo(dest: Dest) {
+        // the player over a tab: its own tab shows that tab again as it was; it plays on in the bar
+        if (com.ta3.downloader.player.PlayerPage.open) {
+            com.ta3.downloader.player.PlayerPage.open = false
+            if (_state.value.dest == dest) return
+        }
+        _state.update {
+            if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false)
+            else it.copy(dest = dest)
+        }
+    }
+
+    /** The player of what is playing (the bar above the tabs, the notification): Stiahnuté's, or over the current tab. */
+    fun openPlayer() {
+        if (_state.value.movieDetail != null) return   // a film's page is its player
+        if (com.ta3.downloader.player.Playback.queueIsDownloads) {
+            com.ta3.downloader.player.PlayerPage.open = false
+            _state.update { it.copy(dest = Dest.DOWNLOADED, revealDownload = com.ta3.downloader.player.Playback.nowPlaying.value?.id) }
+        } else com.ta3.downloader.player.PlayerPage.open = true
     }
 
     fun openChannel(tab: Tab) {
@@ -379,7 +395,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         // the whole list, as the page itself queues it, so the page finds its own queue and leaves it playing
         val all = com.ta3.downloader.ui.sortByBroadcast(_state.value.downloadedFiles)
-        com.ta3.downloader.player.Playback.playFiles(context, all, from = file, open = false)
+        com.ta3.downloader.player.Playback.playFiles(context, all, from = file)
         _state.update { it.copy(dest = Dest.DOWNLOADED, downloadsChannel = null, revealDownload = file.localPath) }
     }
 

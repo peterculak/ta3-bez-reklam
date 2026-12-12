@@ -88,7 +88,7 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
                 }
             },
             appChrome = false, onLeave = close, emptyPicture = item.heroUrl
-        ) { focused, bottomPadding ->
+        ) { _, _ ->
             Column {
                 Heading(item, state)
                 if (item.isTv && state.browseSeasons.size > 1) LazyRow(
