@@ -130,17 +130,19 @@ fun MovieDetailScreen(
 
             // Stream list panel, slides up over the image
             item {
-                Box(
+                Column(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .background(bg)
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 16.dp)
                 ) {
                     val count = state.prehrajSearchResults.size
+                    // the handle on its own line, clear of the heading
                     Box(
-                        Modifier.align(Alignment.TopCenter).offset(y = (-8).dp).width(40.dp).height(4.dp)
+                        Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(4.dp)
                             .clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                     )
+                    Spacer(Modifier.height(18.dp))
                     val ep = state.seriesEpisode
                     Text(
                         when {
