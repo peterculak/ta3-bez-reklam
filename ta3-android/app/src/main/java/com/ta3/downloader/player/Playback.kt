@@ -185,7 +185,8 @@ object Playback {
     private const val SERIES_PREFIX = "prehraj-series:"
     fun isSeriesKey(id: String) = id.startsWith(SERIES_PREFIX)
     /** The player id of a series episode, which its position is saved under. */
-    fun seriesKey(seriesId: Int, e: SeriesEpisode) = "$SERIES_PREFIX$seriesId:" + "S%02dE%02d".format(e.season, e.episode)
+    fun seriesKey(seriesId: Int, e: SeriesEpisode) = seriesKey(seriesId, e.season, e.episode)
+    fun seriesKey(seriesId: Int, season: Int, episode: Int) = "$SERIES_PREFIX$seriesId:" + "S%02dE%02d".format(season, episode)
     /** "S01E03" of a series key. */
     fun codeOf(id: String) = id.substringAfterLast(':')
 

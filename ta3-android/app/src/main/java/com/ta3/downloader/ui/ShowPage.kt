@@ -453,7 +453,7 @@ private fun ShowEpisodeRow(
 
 /** Thin watched-so-far bar. */
 @Composable
-private fun ProgressLine(fraction: Float, modifier: Modifier, onPicture: Boolean = false, white: Boolean = false) {
+internal fun ProgressLine(fraction: Float, modifier: Modifier, onPicture: Boolean = false, white: Boolean = false) {
     Box(modifier.height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (onPicture) Color.Black.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(if (white) Color.White else MaterialTheme.colorScheme.primary))
     }

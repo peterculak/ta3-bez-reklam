@@ -478,4 +478,14 @@ enum class TmdbSort(val label: String) {
     val minVotes: Int get() = if (this == RATING) 100 else 0
 }
 data class TmdbSeason(val number: Int, val episodeCount: Int)
-data class TmdbEpisode(val number: Int, val name: String)
+data class TmdbEpisode(
+    val number: Int,
+    val name: String,
+    val stillPath: String? = null,
+    val overview: String = "",
+    val runtimeMinutes: Int = 0,
+    val airDate: String = "",
+) {
+    /** The episode's own picture (a frame from it), 16:9. */
+    val stillUrl: String? get() = stillPath?.let { "https://image.tmdb.org/t/p/w780$it" }
+}

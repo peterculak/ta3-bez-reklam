@@ -131,7 +131,13 @@ object TmdbApi {
     suspend fun episodes(tvId: Int, season: Int): List<TmdbEpisode> = withContext(Dispatchers.IO) {
         get("/tv/$tvId/season/$season").getAsJsonArray("episodes")?.map {
             val o = it.asJsonObject
-            TmdbEpisode(o.get("episode_number").asInt, o.str("name"))
+            TmdbEpisode(
+                o.get("episode_number").asInt, o.str("name"),
+                stillPath = o.str("still_path").ifBlank { null },
+                overview = o.str("overview"),
+                runtimeMinutes = o.get("runtime")?.takeIf { !it.isJsonNull }?.asInt ?: 0,
+                airDate = o.str("air_date"),
+            )
         } ?: emptyList()
     }
 }

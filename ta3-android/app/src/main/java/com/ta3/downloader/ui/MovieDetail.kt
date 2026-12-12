@@ -13,6 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -176,22 +179,9 @@ fun MovieDetailScreen(
                         }
                     }
                 }
+                val pictures = state.browseEpisodes.any { it.stillUrl != null }
                 items(state.browseEpisodes, key = { "ep${it.number}" }) { ep ->
-                    Box(Modifier.fillMaxWidth().background(bg).padding(horizontal = 12.dp, vertical = 4.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .clickable { onEpisode(state.browseSelectedSeason, ep.number) }
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("E%02d".format(ep.number), color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.width(44.dp))
-                            Text(ep.name.ifEmpty { "Epizóda ${ep.number}" }, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 2,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onBackground)
-                        }
-                    }
+                    SeriesEpisodeRow(item.id, state.browseSelectedSeason, ep, pictures) { onEpisode(state.browseSelectedSeason, ep.number) }
                 }
             } else when {
                 state.prehrajSearching -> item {
@@ -247,5 +237,82 @@ fun MovieDetailScreen(
             onClick = goBack,
             modifier = Modifier.statusBarsPadding().padding(8.dp).clip(CircleShape).background(Color(0x99000000))
         ) { Icon(Icons.Default.ArrowBack, "Späť", tint = Color.White) }
+    }
+}
+
+/**
+ * A series episode, like the show page's rows: Prime's card (its picture full width, title, "length · date",
+ * watched / time left, a few lines of plot) or, when the season has no pictures, the same without one.
+ * Tapping it lists the episode's files on Prehraj.to.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPicture: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val changes by com.ta3.downloader.player.PlaybackPositions.changes.collectAsState()
+    val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
+    val id = com.ta3.downloader.player.Playback.seriesKey(seriesId, season, ep.number)
+    val playing = nowPlaying?.id == id
+    val finished = remember(changes, id) { com.ta3.downloader.player.PlaybackPositions.isFinished(context, id) }
+    val resumeMs = remember(changes, id) { com.ta3.downloader.player.PlaybackPositions.resumeAt(context, id) }
+    val totalMs = ep.runtimeMinutes.takeIf { it > 0 }?.let { it * 60_000L }
+        ?: remember(changes, id) { com.ta3.downloader.player.PlaybackPositions.lengthOf(context, id) }
+    val progress = if (resumeMs > 0 && totalMs > 0 && !finished) (resumeMs.toFloat() / totalMs).coerceIn(0f, 1f) else null
+
+    val bg = MaterialTheme.colorScheme.background
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val facts = listOfNotNull(
+        ep.runtimeMinutes.takeIf { it > 0 }?.let { formatDuration(it * 60) },
+        ep.airDate.takeIf { it.isNotBlank() }?.let { formatWhen(it, "") }
+    ).joinToString(" · ")
+
+    Column(
+        Modifier.fillMaxWidth().background(bg).clickable(onClick = onClick)
+            .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)
+    ) {
+        if (showPicture) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
+                if (ep.stillUrl != null) AsyncImage(model = ep.stillUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                else Icon(Icons.Outlined.Movie, null, tint = muted.copy(alpha = 0.5f),
+                    modifier = Modifier.align(Alignment.Center).size(40.dp))
+                if (playing) Icon(
+                    Icons.Filled.PlayArrow, null, tint = Color.White,
+                    modifier = Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(accent).padding(6.dp)
+                )
+                if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        Text(
+            "${ep.number}. " + ep.name.ifBlank { "Epizóda ${ep.number}" },
+            fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            color = if (playing) accent else MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (facts.isNotEmpty()) Text(facts, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+            when {
+                playing -> Text("Prehráva sa", fontSize = 12.sp, lineHeight = 16.sp, color = accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                finished -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("Pozreté", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                }
+                progress != null -> Text("zostáva ${formatDuration(((totalMs - resumeMs) / 1000).toInt().coerceAtLeast(0))}",
+                    fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+            }
+        }
+        if (!showPicture && progress != null) {
+            Spacer(Modifier.height(6.dp))
+            ProgressLine(progress, Modifier.fillMaxWidth(0.5f))
+        }
+        if (ep.overview.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(ep.overview, fontSize = 13.sp, lineHeight = 18.sp, color = muted, maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
 }
