@@ -120,6 +120,9 @@ fun downloadTitle(file: DownloadedFile): String = episodeTitle(file.title, chann
 object MediaDuration {
     private val cache = android.util.LruCache<String, Int>(512)
 
+    /** The length when it was read before, without waiting (so rows get their final size at once). */
+    fun cached(path: String, sizeBytes: Long): Int? = cache.get("$path|$sizeBytes")?.takeIf { it > 0 }
+
     suspend fun of(path: String, sizeBytes: Long): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val key = "$path|$sizeBytes"
         cache.get(key)?.let { return@withContext it.takeIf { d -> d > 0 } }

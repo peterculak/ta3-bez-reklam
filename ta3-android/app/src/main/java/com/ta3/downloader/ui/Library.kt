@@ -221,6 +221,27 @@ fun ListRow(picture: String?, logo: Any?, title: String, subtitle: String?, logo
     }
 }
 
+/** The white full-width "Prehrať všetko" of a channel page and of Stiahnuté. */
+@Composable
+fun PlayAllButton(loading: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = !loading,
+        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
+        shape = RoundedCornerShape(8.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.White, contentColor = Color.Black,
+            disabledContainerColor = Color.White.copy(alpha = 0.7f), disabledContentColor = Color.Black
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.Black, strokeWidth = 2.dp)
+        else Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(if (loading) "Načítavam…" else "Prehrať všetko", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
 /** A channel made of shows: name and logo, "Prehrať všetko", then its shows as a grid or list. */
 @Composable
 fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
@@ -241,23 +262,7 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
                     Text(showCount(shows.size), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            val loading = state.playAllLoading == tab
-            Button(
-                onClick = { vm.playChannel(context, tab) },
-                enabled = !loading,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White, contentColor = Color.Black,
-                    disabledContainerColor = Color.White.copy(alpha = 0.7f), disabledContentColor = Color.Black
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.Black, strokeWidth = 2.dp)
-                else Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (loading) "Načítavam…" else "Prehrať všetko", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
-            }
+            PlayAllButton(loading = state.playAllLoading == tab) { vm.playChannel(context, tab) }
             Text(
                 "Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)

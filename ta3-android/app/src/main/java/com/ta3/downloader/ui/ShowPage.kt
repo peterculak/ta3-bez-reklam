@@ -362,7 +362,12 @@ private fun ShowEpisodeRow(
     val playing = nowPlaying?.id in ids
     val finished = remember(changes, ids) { ids.any { PlaybackPositions.isFinished(context, it) } }
     val resumeMs = remember(changes, ids) { ids.maxOf { PlaybackPositions.resumeAt(context, it) } }
-    val seconds by produceState(episode.durationSeconds.takeIf { it > 0 }, file?.localPath) {
+    // the length known right away where possible: from the list, read before, or saved by the player; reading the file
+    // comes late and made the grey line wrap and push the rows below down as the page opened
+    val known = episode.durationSeconds.takeIf { it > 0 }
+        ?: file?.let { MediaDuration.cached(it.localPath, it.fileSizeBytes) }
+        ?: remember(ids) { (ids.maxOf { PlaybackPositions.lengthOf(context, it) } / 1000).toInt().takeIf { it > 0 } }
+    val seconds by produceState(known, file?.localPath) {
         if (value == null && file != null) value = MediaDuration.of(file.localPath, file.fileSizeBytes)
     }
     val totalMs = seconds?.let { it * 1000L } ?: remember(changes, ids) { ids.maxOf { PlaybackPositions.lengthOf(context, it) } }

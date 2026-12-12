@@ -97,6 +97,16 @@ object Playback {
         start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == file.localPath })
     }
 
+    /** Plays [files] one after another in the order given (Stiahnuté's "Prehrať všetko"). */
+    fun playFiles(context: Context, files: List<DownloadedFile>) {
+        val queue = files.filter { File(it.localPath).exists() }
+        if (queue.isEmpty()) {
+            android.widget.Toast.makeText(context, "Súbory sa nenašli", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        start(context, queue.map(::itemFor), 0)
+    }
+
     /**
      * The downloads [file] plays with: the rest of its show, newest first. Prehraj.to downloads are films and series
      * from many sources under one name: a series episode plays with the same series' episodes in order, a film alone.

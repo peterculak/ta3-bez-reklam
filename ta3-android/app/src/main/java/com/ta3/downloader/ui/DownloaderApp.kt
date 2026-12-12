@@ -707,7 +707,14 @@ fun DownloadsTab(
         )
     }
 
-    val sortedDownloads = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles) }
+    val allSorted = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles) }
+    // channel filter: one pill per channel that has downloads, most downloads first
+    val channelOf = { f: DownloadedFile -> channelLabel(f.showName).substringBefore(" • ") }
+    val channels = remember(allSorted) { allSorted.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } }
+    var channel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    if (channel != null && channel !in channels) channel = null
+    val sortedDownloads = remember(allSorted, channel) { if (channel == null) allSorted else allSorted.filter { channelOf(it) == channel } }
+    val context = androidx.compose.ui.platform.LocalContext.current
     if (state.downloadedFiles.isEmpty() && state.activeDownloads.isEmpty()) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -741,15 +748,31 @@ fun DownloadsTab(
         }
 
         if (state.downloadedFiles.isNotEmpty()) {
+            if (channels.size > 1) item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                ) {
+                    item { Pill("Všetko", channel == null, { channel = null }) }
+                    items(channels) { c -> Pill(c, channel == c, { channel = c }) }
+                }
+            }
+            item {
+                PlayAllButton(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) {
+                    com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads)
+                }
+            }
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                    // the button's height kept when it is hidden, so the list doesn't jump between pills
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(com.ta3.downloader.ui.episodeCount(state.downloadedFiles.size), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Text(com.ta3.downloader.ui.episodeCount(sortedDownloads.size), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp)
-                    TextButton(
+                    // clears every channel's downloads, so only offered when the list shows them all
+                    if (channel == null) TextButton(
                         onClick = { showClearConfirm = true },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
