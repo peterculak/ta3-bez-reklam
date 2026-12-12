@@ -54,6 +54,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("grid_view", true)
         set(v) = prefs.edit { putBoolean("grid_view", v) }
 
+    /** Stiahnuté's tip about swiping a row to delete it has been read or followed. */
+    var swipeTipSeen: Boolean
+        get() = prefs.getBoolean("swipe_delete_tip_seen", false)
+        set(v) = prefs.edit { putBoolean("swipe_delete_tip_seen", v) }
+
     /** The latest picture seen for a show, used on its tile until its episodes load again. */
     fun showPicture(showName: String): String? = prefs.getString("show_pic_$showName", null)
 

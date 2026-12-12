@@ -31,7 +31,15 @@ internal fun PagePlayer(
         when {
             queue == listed && c.playbackState != Player.STATE_IDLE -> {}
             Tv.device != null && c.mediaItemCount > 0 -> {}   // a look at the list doesn't stop the TV
-            currentId in listed && c.isPlaying -> {}   // playing one of them: carry on
+            // playing one of them: carry on, past any that were deleted
+            currentId in listed && c.isPlaying ->
+                for (i in queue.indices.reversed()) if (gone(queue[i])) c.removeMediaItem(i)
+            // the current one was deleted: the one after it takes its place (after the last, the one before)
+            currentId != null && gone(currentId) -> {
+                val i = c.currentMediaItemIndex
+                val next = queue.drop(i + 1).firstOrNull { it in listed } ?: queue.take(i).lastOrNull { it in listed }
+                Playback.loadFiles(context, files, at = next)
+            }
             else -> Playback.loadFiles(context, files, at = currentId)
         }
     }, onSmall = onSmall) { _, _ -> content(focused, bottomPadding) }
@@ -74,3 +82,6 @@ internal fun PagePlayer(
         onDispose { PlayerStage.hide(page) }
     }
 }
+
+/** A download whose file is no longer there (online items' ids are no paths). */
+private fun gone(id: String) = id.startsWith("/") && !File(id).exists()

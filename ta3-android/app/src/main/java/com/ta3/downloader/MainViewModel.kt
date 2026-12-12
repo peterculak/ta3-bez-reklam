@@ -128,6 +128,8 @@ data class UiState(
     val playAllLoading: Tab? = null,
     /** Stiahnuté's channel pill (null = all). */
     val downloadsChannel: String? = null,
+    /** Stiahnuté still has to tell about swiping a row to delete it. */
+    val swipeTip: Boolean = false,
     /** A download just opened from elsewhere (its path): Stiahnuté scrolls to it, once. */
     val revealDownload: String? = null,
     /** Hľadať's videos found online, by where they were found. */
@@ -208,7 +210,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             prehrajEmail = settings.prehrajEmail,
             prehrajPassword = settings.prehrajPassword,
             loggingEnabled = settings.loggingEnabled,
-            gridView = settings.gridView
+            gridView = settings.gridView,
+            swipeTip = !settings.swipeTipSeen
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -418,6 +421,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setDownloadsChannel(channel: String?) = _state.update { it.copy(downloadsChannel = channel) }
+    fun swipeTipSeen() {
+        if (!_state.value.swipeTip) return
+        settings.swipeTipSeen = true
+        _state.update { it.copy(swipeTip = false) }
+    }
     fun downloadRevealed() = _state.update { it.copy(revealDownload = null) }
 
     // ─── Shows ─────────────────────────────────────────────────────────────────

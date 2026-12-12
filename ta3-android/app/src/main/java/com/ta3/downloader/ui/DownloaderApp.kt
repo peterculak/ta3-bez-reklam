@@ -373,7 +373,8 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 onOpen = { viewModel.openDownloaded(context, it) },
                 onClearAll = { viewModel.clearAllDownloads() },
                 onChannel = viewModel::setDownloadsChannel,
-                onRevealed = viewModel::downloadRevealed
+                onRevealed = viewModel::downloadRevealed,
+                onSwipeTipSeen = viewModel::swipeTipSeen
             )
         }
         Dest.SEARCH -> SearchScreen(state, viewModel, pad)
@@ -691,6 +692,7 @@ fun DownloadsTab(
     onClearAll: () -> Unit,
     onChannel: (String?) -> Unit,
     onRevealed: () -> Unit,
+    onSwipeTipSeen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -757,6 +759,14 @@ fun DownloadsTab(
     // The video can leave the page for the corner (swiped small, or one from elsewhere that was there already, which a
     // look at this page must not stop): the page is then the plain list
     val shown = LocalScreenShown.current
+    // the row swiped open, shared by both lists below; leaving the page or changing the pill closes it
+    var openRow by remember(shown, channel) { mutableStateOf<String?>(null) }
+    val onOpenRow = { url: String? -> openRow = url; if (url != null) onSwipeTipSeen() }
+    val tip: @Composable () -> Unit = {
+        androidx.compose.animation.AnimatedVisibility(state.swipeTip && state.downloadedFiles.isNotEmpty(), enter = EnterTransition.None, exit = fadeOut() + shrinkVertically()) {
+            SwipeTip(onSwipeTipSeen, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+        }
+    }
     val paths = remember(allSorted) { allSorted.map { java.io.File(it.localPath).absolutePath }.toSet() }
     var small by remember(shown) {
         val now = com.ta3.downloader.player.Playback.controllerOrNull()
@@ -773,15 +783,17 @@ fun DownloadsTab(
         Column(modifier.padding(bottom = bottomBar)) {
             LibraryTitle("Stiahnuté")
             chips()
+            tip()
             DownloadsList(state, sortedDownloads, channel, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
-                onOpen = onOpen, onDelete = onDelete, onClearAll = { showClearConfirm = true })
+                openRow, onOpenRow, onOpen = onOpen, onDelete = onDelete, onClearAll = { showClearConfirm = true })
         }
     }
     if (playable) {
         com.ta3.downloader.player.PagePlayer(sortedDownloads, shown && !small && !com.ta3.downloader.player.PlayerPage.open, bottomBar, onSmall = { small = true }) { focused, bottomPadding ->
             Column {
                 chips()
-                DownloadsList(state, sortedDownloads, channel, listState, PaddingValues(bottom = bottomPadding), !focused,
+                tip()
+                DownloadsList(state, sortedDownloads, channel, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
                     onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f) },
                     onDelete = onDelete, onClearAll = { showClearConfirm = true })
             }
@@ -793,9 +805,12 @@ fun DownloadsTab(
 @Composable
 private fun DownloadsList(
     state: UiState, sortedDownloads: List<DownloadedFile>, channel: String?, listState: androidx.compose.foundation.lazy.LazyListState,
-    padding: PaddingValues, scrollable: Boolean, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit, onClearAll: () -> Unit
+    padding: PaddingValues, scrollable: Boolean, openRow: String?, onOpenRow: (String?) -> Unit, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit, onClearAll: () -> Unit
 ) {
     val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
+    LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) onOpenRow(null) }
+    // rows close the gap a deleted one leaves; changing the pill swaps the list at once
+    var deleted by remember(channel) { mutableStateOf(false) }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().pullsPlayer(listState),
@@ -846,8 +861,23 @@ private fun DownloadsList(
                 }
             }
             itemsIndexed(sortedDownloads, key = { _, f -> f.episodeUrl }) { i, file ->
-                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-                DownloadedFileCard(file, current = nowPlaying?.id == java.io.File(file.localPath).absolutePath, onOpen = onOpen, onDelete = onDelete)
+                val open = openRow == file.episodeUrl
+                Column(
+                    Modifier.animateItem(
+                        fadeInSpec = null,
+                        placementSpec = if (deleted) tween(260) else null,
+                        fadeOutSpec = if (deleted) tween(160) else null
+                    )
+                ) {
+                    if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+                    SwipeToDelete(
+                        open, onOpen = { onOpenRow(if (it) file.episodeUrl else null) },
+                        onDelete = { deleted = true; onDelete(file) }
+                    ) {
+                        DownloadedFileCard(file, current = nowPlaying?.id == java.io.File(file.localPath).absolutePath,
+                            onOpen = { if (open) onOpenRow(null) else onOpen(it) })
+                    }
+                }
             }
         }
     }
@@ -902,28 +932,11 @@ fun DownloadedFileCard(
     file: DownloadedFile,
     /** Loaded in the player on top: marked as in the player's own episode list. */
     current: Boolean,
-    onOpen: (DownloadedFile) -> Unit,
-    onDelete: (DownloadedFile) -> Unit
+    onOpen: (DownloadedFile) -> Unit
 ) {
-    var showConfirm by remember { mutableStateOf(false) }
-
     val channelInfo = channelLabel(file)
 
     val isYouTube = remember(file.showName) { com.ta3.downloader.CustomChannelManager.getAllYouTubeChannels().any { it.name == file.showName } }
-
-    if (showConfirm) {
-        AlertDialog(
-            onDismissRequest = { showConfirm = false },
-            title = { Text("Vymazať epizódu") },
-            text = { Text("Vymazať \"${file.title}\" zo zariadenia?") },
-            confirmButton = {
-                TextButton(onClick = { onDelete(file); showConfirm = false }) {
-                    Text("Vymazať", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("Zrušiť") } }
-        )
-    }
 
     // Prime-style row: picture with the facts beside it, the title at full width under both; tap plays
     val thumbnail = remember(file.thumbnailUrl, file.episodeUrl) { downloadedThumbnail(file) }
@@ -932,7 +945,7 @@ fun DownloadedFileCard(
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxWidth().clickable { onOpen(file) }.background(if (current) accent.copy(alpha = 0.10f) else Color.Transparent).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
+    Column(Modifier.fillMaxWidth().clickable { onOpen(file) }.background(if (current) accent.copy(alpha = 0.10f) else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row {
             PictureTile(thumbnail, com.ta3.downloader.ChannelLogos.fixedLogo(file.showName), Modifier.width(132.dp), badge = false)
             Spacer(Modifier.width(12.dp))
@@ -946,13 +959,10 @@ fun DownloadedFileCard(
                 if (isYouTube && file.source == "manual") Text("Stiahnuté ručne", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
                 if (current) Text("Prehráva sa", fontSize = 12.sp, lineHeight = 16.sp, color = accent, maxLines = 1)
             }
-            IconButton(onClick = { showConfirm = true }) {
-                Icon(Icons.Outlined.Delete, "Vymazať", tint = muted, modifier = Modifier.size(22.dp))
-            }
         }
         Spacer(Modifier.height(8.dp))
         Text(remember(file.title) { downloadTitle(file) }, color = if (current) accent else MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 20.sp,
-            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 12.dp))
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 
