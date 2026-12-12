@@ -108,8 +108,10 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
                     state = listState, modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = bottomPadding), userScrollEnabled = !focused
                 ) {
-                    if (item.isTv) episodes(item, state, nowPlaying?.id) { ep -> viewModel.loadSeriesEpisode(context, ep, play = true) }
-                    else files(state, nowPlaying?.id) { url -> viewModel.loadFilmFile(context, url, play = true) }
+                    if (item.isTv) episodes(item, state, nowPlaying?.id, onRetry = { viewModel.openBrowseItem(item) }) { ep ->
+                        viewModel.loadSeriesEpisode(context, ep, play = true)
+                    }
+                    else files(state, nowPlaying?.id, onRetry = viewModel::retryFilmFiles) { url -> viewModel.loadFilmFile(context, url, play = true) }
                 }
             }
         }
@@ -132,8 +134,14 @@ private fun Heading(item: TmdbItem, state: UiState) {
 }
 
 /** The shown season's episodes; the previous season stays (dimmed) while the picked one loads. */
-private fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: String?, onPlay: (Int) -> Unit) {
-    if (state.browseEpisodes.isEmpty()) { item { Spinner() }; return }
+private fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: String?, onRetry: () -> Unit, onPlay: (Int) -> Unit) {
+    if (state.browseEpisodes.isEmpty()) {
+        item {
+            if (state.browseError != null) Empty("Epizódy sa nepodarilo načítať", "Skontrolujte pripojenie k internetu a skúste znova.", onRetry)
+            else Spinner()
+        }
+        return
+    }
     val pictures = state.browseEpisodes.any { it.stillUrl != null }
     val season = state.browseEpisodesSeason
     val switching = season != state.browseSelectedSeason
@@ -152,11 +160,18 @@ private fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: St
 }
 
 /** The film's files, best first: what tells them apart (length, size, quality, dubbing) under each name. */
-private fun LazyListScope.files(state: UiState, playingId: String?, onPlay: (String) -> Unit) {
+private fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () -> Unit, onPlay: (String) -> Unit) {
     when {
         state.prehrajSearching -> item { Spinner() }
-        state.prehrajSearchError != null -> item { Note(state.prehrajSearchError, isError = true) }
-        state.prehrajSearchResults.isEmpty() -> item { Note("Žiadne súbory sa nenašli") }
+        state.prehrajSearchError != null -> item { Empty("Prehraj.to sa nepodarilo načítať", state.prehrajSearchError, onRetry) }
+        state.prehrajSearchResults.isEmpty() -> item {
+            // say what was looked for, so a film named differently there makes sense
+            val names = state.movieTitles.joinToString(", ") { "„$it“" }
+            val year = state.movieDetail?.year?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+            Empty("Na Prehraj.to sme nenašli žiadne video",
+                "Hľadali sme $names$year. Nikto ho tam zatiaľ nenahral, alebo ho Prehraj.to mimo Slovenska a Česka " +
+                    "neukazuje – vtedy pomôže slovenská VPN.", onRetry)
+        }
         else -> items(state.prehrajSearchResults, key = { it.pageUrl }) { m ->
             val tags = PrehrajPick.tags(m)
             // what decides first: the dubbing and quality, then length and size
@@ -178,11 +193,14 @@ private fun Spinner() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlign
     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
 }
 
+/** Nothing to list: what happened in a line, why underneath, and a way to try again. */
 @Composable
-private fun Note(text: String, isError: Boolean = false) = Text(
-    text, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.fillMaxWidth().padding(20.dp),
-    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-)
+private fun Empty(title: String, text: String, onRetry: () -> Unit) = Column(Modifier.fillMaxWidth().padding(20.dp)) {
+    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+    Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp))
+    androidx.compose.material3.OutlinedButton(onClick = onRetry, modifier = Modifier.padding(top = 14.dp)) { Text("Skúsiť znova") }
+}
 
 /**
  * A row of the sheet, an episode or a file: its picture on the left (with the watched-so-far line, ✓ when watched,

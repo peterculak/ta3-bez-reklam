@@ -774,7 +774,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update {
             it.copy(
                 movieDetail = item, movieDetails = null, prehrajSearchResults = emptyList(), prehrajSearchError = null,
-                prehrajSearching = !item.isTv, movieTitles = names, moviePlay = play,
+                prehrajSearching = !item.isTv, movieTitles = names, moviePlay = play, browseError = null,
                 browseSeasons = emptyList(), browseEpisodes = emptyList(), browseSelectedSeason = startSeason, browseEpisodesSeason = 0
             )
         }
@@ -825,11 +825,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { if (it.movieDetail?.id == item.id) it.copy(prehrajSearchResults = list, prehrajSearching = false) else it }
         } catch (e: Exception) {
             AppLogger.e("MainViewModel", "prehraj film search failed: ${e.message}")
+            // the page heads this with "Prehraj.to sa nepodarilo načítať"; the details are in the log
             val msg = if (e.message?.contains("HTTP 429") == true)
-                "prehraj.to odmietol požiadavku (HTTP 429). Je zapnutá VPN? Inak skúste o chvíľu."
-            else "Hľadanie zlyhalo: ${e.message}"
+                "Prehraj.to odmietlo hľadanie, zrejme priveľa naraz. Skúste o chvíľu znova."
+            else "Skontrolujte pripojenie k internetu a skúste znova."
             _state.update { if (it.movieDetail?.id == item.id) it.copy(prehrajSearching = false, prehrajSearchError = msg) else it }
         }
+    }
+
+    /** The film page's "Skúsiť znova": searches Prehraj.to again with the names already known. */
+    fun retryFilmFiles() {
+        val item = _state.value.movieDetail?.takeIf { !it.isTv } ?: return
+        val titles = _state.value.movieTitles
+        _state.update { it.copy(prehrajSearching = true, prehrajSearchError = null, prehrajSearchResults = emptyList()) }
+        viewModelScope.launch { findFilmFiles(item, titles, _state.value.movieDetails?.runtimeMinutes ?: 0) }
     }
 
     /** The series episode last watched, (season, episode), or null when none was. */
