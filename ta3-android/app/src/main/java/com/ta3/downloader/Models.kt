@@ -26,6 +26,20 @@ data class Episode(
     val directUrl: String? = null
 )
 
+/** A video found online in Hľadať. Its [episode] has no date: the exact one is only known once the video is looked up. */
+data class FoundVideo(
+    val episode: Episode,
+    /** The channel's name as its site shows it. */
+    val channel: String,
+    /** Roughly when it came out, as the site says it ("3 months ago"); null when it doesn't. */
+    val published: String? = null,
+    /** On air now: no length, nothing to resume or download. */
+    val live: Boolean = false
+)
+
+/** Some results of a search and, when there are more, how to get them. */
+class FoundPage(val videos: List<FoundVideo>, val more: (suspend () -> FoundPage)?)
+
 /**
  * PERSISTED (downloads_registry.json). Every field carries an explicit @SerializedName so the file format does not depend
  * on R8's renaming: new files use the real names, files written by older builds used R8's letters a, b, c, ... in

@@ -7,10 +7,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
+import org.schabi.newpipe.extractor.exceptions.PaidContentException
+import org.schabi.newpipe.extractor.exceptions.ParsingException
+import org.schabi.newpipe.extractor.exceptions.PrivateContentException
+import org.schabi.newpipe.extractor.exceptions.YoutubeMusicPremiumContentException
+import org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler
+import org.schabi.newpipe.extractor.search.SearchExtractor
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.ContentAvailability
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
 import java.util.concurrent.TimeUnit
 
 /**
@@ -378,6 +394,78 @@ object YouTubeScraper {
         return ""
     }
 
+    /** The day each video looked up came out (its search result only says "3 months ago"). */
+    private val published = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun publishedOn(videoUrl: String): String? = published[videoUrl]
+
+    private fun lookUp(videoUrl: String): StreamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl).also { info ->
+        info.uploadDate?.offsetDateTime()?.let {
+            published[videoUrl] = it.atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        }
+    }
+
+    /** Searches all of YouTube for videos. Nothing found is an empty page. */
+    suspend fun search(query: String): FoundPage = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val started = System.currentTimeMillis()
+        val handler = ServiceList.YouTube.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), "")
+        val info = readable { SearchInfo.getInfo(ServiceList.YouTube, handler) }
+        if (info.relatedItems.isEmpty()) info.errors.firstOrNull { it !is SearchExtractor.NothingFoundException }?.let { throw it }
+        AppLogger.d(TAG, "Search: ${info.relatedItems.size} results in ${System.currentTimeMillis() - started} ms")
+        foundPage(handler, info.relatedItems, info.nextPage)
+    }
+
+    /** YouTube now and then answers with a page that can't be read, mostly the first time; asked again it is fine. */
+    private suspend fun <T> readable(ask: () -> T): T {
+        repeat(2) {
+            try { return ask() } catch (e: ParsingException) {
+                if (e is ContentNotAvailableException) throw e
+                AppLogger.w(TAG, "Unreadable answer from YouTube, asking again: ${e.message}")
+                kotlinx.coroutines.delay(300)
+            }
+        }
+        return ask()
+    }
+
+    private fun foundPage(handler: SearchQueryHandler, items: List<InfoItem>, next: Page?): FoundPage = FoundPage(
+        items.filterIsInstance<StreamInfoItem>().mapNotNull(::foundVideo),
+        if (!Page.isValid(next)) null else suspend {
+            withContext(Dispatchers.IO) {
+                val page = readable { SearchInfo.getMoreItems(ServiceList.YouTube, handler, next) }
+                foundPage(handler, page.items, page.nextPage)
+            }
+        }
+    )
+
+    /** Null for what nobody can play here: members only, paid, or not out yet. */
+    private fun foundVideo(item: StreamInfoItem): FoundVideo? {
+        if (item.contentAvailability !in setOf(ContentAvailability.AVAILABLE, ContentAvailability.UNKNOWN)) return null
+        val id = item.url.substringAfter("watch?v=", "").take(11).takeIf { it.length == 11 } ?: return null
+        val channel = item.uploaderName.orEmpty().trim()
+        // a channel of the app's own keeps its key, so its downloads stay together
+        val known = YOUTUBE_CHANNELS.firstOrNull { it.channelId.isNotEmpty() && item.uploaderUrl.orEmpty().endsWith(it.channelId) }
+        return FoundVideo(
+            Episode(
+                title = item.name, date = "", url = "https://www.youtube.com/watch?v=$id",
+                showName = known?.name ?: channel.ifBlank { "YouTube" },
+                durationSeconds = item.duration.coerceAtLeast(0).toInt(), thumbnailUrl = thumbnailFor(id)
+            ),
+            channel = channel, published = item.textualUploadDate,
+            live = item.streamType == StreamType.LIVE_STREAM || item.streamType == StreamType.AUDIO_LIVE_STREAM
+        )
+    }
+
+    /** Why a video or a search failed, for the listener; null when there is nothing more to say than that it did. */
+    fun reasonOf(e: Throwable): String? = when (e) {
+        is AgeRestrictedContentException -> "Video je len pre prihlásených (vekové obmedzenie)."
+        is PrivateContentException -> "Video je súkromné."
+        is GeographicRestrictionException -> "Video nie je dostupné v tejto krajine."
+        is PaidContentException, is YoutubeMusicPremiumContentException -> "Video je len pre platiacich."
+        is ContentNotAvailableException -> "Video už nie je dostupné."
+        is java.io.IOException -> "Skontrolujte pripojenie na internet."
+        else -> null
+    }
+
     /**
      * Resolve the best audio-only stream URL for a YouTube video.
      * Uses NewPipeExtractor to extract the direct audio URL that can be passed to FFmpeg.
@@ -386,7 +474,7 @@ object YouTubeScraper {
         ensureInitialized()
         AppLogger.d(TAG, "Resolving audio URL for: $videoUrl")
 
-        val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val streamInfo = lookUp(videoUrl)
         val audioStreams = streamInfo.audioStreams
         val durationMs = streamInfo.duration * 1000L
 
@@ -424,7 +512,7 @@ object YouTubeScraper {
      */
     suspend fun resolvePlayableUrl(videoUrl: String): String = withContext(Dispatchers.IO) {
         ensureInitialized()
-        val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val info = lookUp(videoUrl)
         // A plain progressive file plays everywhere; VLC crashes on YouTube's HLS playlists, so HLS is the last resort.
         val muxed = info.videoStreams?.maxByOrNull { it.resolution?.replace(Regex("[^0-9]"), "")?.toIntOrNull() ?: 0 }
         AppLogger.d(TAG, "Play URL: muxed=${muxed?.resolution} hls=${!info.hlsUrl.isNullOrEmpty()}")
@@ -443,7 +531,7 @@ object YouTubeScraper {
 
     suspend fun resolveTvTracks(videoUrl: String): TvTracks = withContext(Dispatchers.IO) {
         ensureInitialized()
-        val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val info = lookUp(videoUrl)
         val pictures = info.videoOnlyStreams.orEmpty()
             .filter { it.isUrl && it.codec?.startsWith("avc1") == true && it.height in 1..1080 && it.indexEnd > 0 }
             .distinctBy { it.height }.sortedByDescending { it.height }
@@ -465,7 +553,7 @@ object YouTubeScraper {
         ensureInitialized()
         AppLogger.d(TAG, "Resolving highest quality video and audio URLs for: $videoUrl")
 
-        val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val streamInfo = lookUp(videoUrl)
         val durationMs = streamInfo.duration * 1000L
 
         // Find best audio stream
@@ -537,7 +625,7 @@ object YouTubeScraper {
         ensureInitialized()
         AppLogger.d(TAG, "Resolving shared video details for: $videoUrl")
 
-        val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val streamInfo = lookUp(videoUrl)
         
         val title = streamInfo.name ?: "Neznáme video"
         val uploader = streamInfo.uploaderName ?: "Zdieľané video"

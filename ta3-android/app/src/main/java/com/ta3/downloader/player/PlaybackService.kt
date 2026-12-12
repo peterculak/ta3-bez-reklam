@@ -141,11 +141,14 @@ class PlaybackService : MediaSessionService() {
     private fun resolve(player: Player, index: Int) {
         val item = player.getMediaItemAt(index)
         if (!Playback.isPending(item) || !resolving.add(item.mediaId)) return
+        if (Playback.failure.value?.id == item.mediaId) Playback.failure.value = null
         scope.launch {
+            var failure: Exception? = null
             val url = try {
                 com.ta3.downloader.PlayResolver.resolve(Playback.episodeOf(item))
             } catch (e: Exception) {
                 com.ta3.downloader.AppLogger.e("Play", "Resolve failed for ${item.mediaMetadata.title}: ${e.message}")
+                failure = e
                 null
             }
             resolving.remove(item.mediaId)
@@ -154,20 +157,31 @@ class PlaybackService : MediaSessionService() {
             val isCurrent = at == player.currentMediaItemIndex
             if (url == null) {
                 if (isCurrent) {
-                    android.widget.Toast.makeText(this@PlaybackService, "Nepodarilo sa prehrať: ${item.mediaMetadata.title}", android.widget.Toast.LENGTH_SHORT).show()
+                    val reason = failure?.let { com.ta3.downloader.YouTubeScraper.reasonOf(it) }
+                    if (Playback.isFound(item)) {
+                        player.pause()
+                        // said under the player, where it stays; a toast when that isn't on show
+                        Playback.failure.value = Playback.Failure(item.mediaId, reason, final = failure is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException)
+                        if (PlayerPage.open) return@launch
+                    }
+                    android.widget.Toast.makeText(this@PlaybackService, listOfNotNull("Nepodarilo sa prehrať: ${item.mediaMetadata.title}", reason).joinToString("\n"), android.widget.Toast.LENGTH_SHORT).show()
                     if (player.hasNextMediaItem()) { player.seekToNextMediaItem(); player.prepare() }
                 }
                 return@launch
             }
             com.ta3.downloader.AppLogger.i("Play", "Play ${item.mediaMetadata.title}: ${url.take(80)}")
             player.replaceMediaItem(at, Playback.resolved(item, url))
-            if (isCurrent) player.seekTo(at, PlaybackPositions.resumeAt(this@PlaybackService, item.mediaId))
+            if (isCurrent) {
+                if (Playback.isLive(item)) player.seekToDefaultPosition(at) // what is on air now
+                else player.seekTo(at, PlaybackPositions.resumeAt(this@PlaybackService, item.mediaId))
+            }
             if (player.playerError != null || player.playbackState == Player.STATE_IDLE) player.prepare()
         }
     }
 
     private fun save(player: Player) {
         val item = player.currentMediaItem ?: return
+        if (Playback.isLive(item)) return
         if (Playback.isPending(item)) return // nothing played yet: keep its watched/continue mark
         if (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE) return
         PlaybackPositions.save(this, item.mediaId, player.currentPosition, player.duration)

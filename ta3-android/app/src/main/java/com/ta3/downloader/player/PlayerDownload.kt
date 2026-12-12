@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 internal fun PlayerDownloadButton(c: MediaController, item: MediaItem?, touch: () -> Unit) {
     val context = LocalContext.current
     val target = remember(item?.mediaId, item?.localConfiguration?.uri?.scheme) { Playback.downloadOf(item) } ?: return
+    if (Playback.failure.collectAsState().value?.let { it.final && it.id == item?.mediaId } == true) return // can't be had
     val active = DownloadStateTracker.activeDownloads.collectAsState().value[target.url]
     val finished = active?.status == DownloadStatus.DONE
     var downloaded by remember(target.url) { mutableStateOf(false) }

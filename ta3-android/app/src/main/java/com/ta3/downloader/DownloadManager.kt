@@ -41,6 +41,17 @@ class DownloadManager(private val context: Context) {
         fun shouldRetryPending(p: PendingDownload, acceptedDates: Set<String>): Boolean =
             if (p.source == "manual") p.attemptCount < MAX_MANUAL_ATTEMPTS else p.date in acceptedDates
 
+        /** A channel's name as a folder: without what a file system refuses. The app's own shows keep theirs unchanged. */
+        internal fun folderName(show: String): String =
+            show.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), " ").replace(Regex("""\s+"""), " ").trim(' ', '.').take(60).trim().ifBlank { ROOT_YOUTUBE }
+
+        internal fun youtubeId(url: String) = url.substringAfter("v=", url.substringAfterLast('/')).takeWhile { it.isLetterOrDigit() || it == '-' || it == '_' }
+
+        /** A video's title as a file name, in any alphabet; the video's id when nothing of the title can be used. */
+        internal fun youtubeFileName(title: String, url: String): String =
+            title.replace(Regex("""[^\p{L}\p{M}\p{N} ._-]"""), "").trim().replace(" ", "_").take(80)
+                .takeIf { name -> name.any { it.isLetterOrDigit() } } ?: youtubeId(url)
+
         /**
          * True when auto-delete must leave [entry] alone. Auto-delete only ever removes downloads the app itself
          * labelled "auto". Everything the user downloaded by hand ("manual"), and everything of unknown origin
@@ -131,8 +142,21 @@ class DownloadManager(private val context: Context) {
 
     private fun youtubeDownloadDir(showName: String): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "$ROOT_YOUTUBE/$showName").also { it.mkdirs() }
+        return File(base, "$ROOT_YOUTUBE/${folderName(showName)}").also { it.mkdirs() }
     }
+
+    /** Where a YouTube video is saved; a channel's second video of the same name gets its id added. */
+    private fun youtubeFile(episode: Episode, extension: String): File {
+        val dir = youtubeDownloadDir(episode.showName)
+        val name = youtubeFileName(episode.title, episode.url)
+        val file = File(dir, "$name.$extension")
+        val taken = loadRegistryInternal().any { it.localPath == file.absolutePath && it.episodeUrl != episode.url }
+        return if (taken) File(dir, "${name}_${youtubeId(episode.url)}.$extension") else file
+    }
+
+    /** A video found in Hľadať comes without its date; looking its streams up has told it. */
+    private fun dated(e: Episode): Episode =
+        if (e.date.isNotBlank()) e else e.copy(date = YouTubeScraper.publishedOn(e.url) ?: java.time.LocalDate.now().toString())
 
     private val registryMutex = kotlinx.coroutines.sync.Mutex()
 
@@ -853,14 +877,15 @@ class DownloadManager(private val context: Context) {
      * Uses NewPipeExtractor to resolve the direct audio stream URL, then FFmpeg to download.
      */
     suspend fun downloadYouTubeAudio(
-        episode: Episode,
+        wanted: Episode,
         source: String? = null,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
 
         // 1. Resolve the direct audio stream URL and duration via NewPipeExtractor
-        val (audioUrl, durationMs) = YouTubeScraper.resolveAudioUrlAndDuration(episode.url)
+        val (audioUrl, durationMs) = YouTubeScraper.resolveAudioUrlAndDuration(wanted.url)
+        val episode = dated(wanted)
         onProgress(0.05f)
 
         // 2. Look up display name for the channel
@@ -868,13 +893,7 @@ class DownloadManager(private val context: Context) {
         val showDisplayName = channel?.displayName ?: episode.showName
 
         // 3. Build output path
-        val safeTitle = episode.title
-            .replace(Regex("[^a-zA-Z0-9áäčďéíľĺňóôŕšťúýžÁÄČĎÉÍĽĹŇÓÔŔŠŤÚÝŽ ._-]"), "")
-            .trim()
-            .replace(" ", "_")
-            .take(80)
-        val fileName = "${safeTitle}.m4a"
-        val outFile = File(youtubeDownloadDir(episode.showName), fileName)
+        val outFile = youtubeFile(episode, "m4a")
         if (outFile.exists()) outFile.delete()
 
         // 4. Build ISO datetime and display title for metadata
@@ -886,7 +905,7 @@ class DownloadManager(private val context: Context) {
         val safeMetaTitle = displayTitle.replace("\"", "'")
         val safeMetaArtist = showDisplayName.replace("\"", "'")
 
-        val tempFile = File(youtubeDownloadDir(episode.showName), "$fileName.tmp")
+        val tempFile = File(outFile.parentFile, "${outFile.name}.tmp")
         if (tempFile.exists()) tempFile.delete()
 
         val expectedMinBytes = if (durationMs > 0) (durationMs / 1000.0 * 8000).toLong() else 0L
@@ -1025,25 +1044,20 @@ class DownloadManager(private val context: Context) {
      * Download a YouTube video with high-quality video and audio muxed.
      */
     suspend fun downloadYouTubeVideo(
-        episode: Episode,
+        wanted: Episode,
         source: String? = null,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
 
-        val (videoUrl, audioUrl, durationMs) = YouTubeScraper.resolveHighestQualityVideoAndAudio(episode.url)
+        val (videoUrl, audioUrl, durationMs) = YouTubeScraper.resolveHighestQualityVideoAndAudio(wanted.url)
+        val episode = dated(wanted)
         onProgress(0.05f)
 
         val channel = CustomChannelManager.getAllYouTubeChannels().find { it.name == episode.showName }
         val showDisplayName = channel?.displayName ?: episode.showName
 
-        val safeTitle = episode.title
-            .replace(Regex("[^a-zA-Z0-9áäčďéíľĺňóôŕšťúýžÁÄČĎÉÍĽĹŇÓÔŔŠŤÚÝŽ ._-]"), "")
-            .trim()
-            .replace(" ", "_")
-            .take(80)
-        val fileName = "${safeTitle}.mp4"
-        val outFile = File(youtubeDownloadDir(episode.showName), fileName)
+        val outFile = youtubeFile(episode, "mp4")
         if (outFile.exists()) outFile.delete()
 
         val isoDateTime = if (episode.time.isNotEmpty()) "${episode.date}T${episode.time}:00" else episode.date
@@ -1052,7 +1066,7 @@ class DownloadManager(private val context: Context) {
         val safeMetaArtist = showDisplayName.replace("\"", "'")
 
         muxYouTube(
-            videoUrl, audioUrl, durationMs, outFile, safeTitle,
+            videoUrl, audioUrl, durationMs, outFile, outFile.nameWithoutExtension,
             "-metadata artist=\"$safeMetaArtist\" " +
                 "-metadata album=\"$safeMetaArtist\" " +
                 "-metadata title=\"$safeMetaTitle\" " +

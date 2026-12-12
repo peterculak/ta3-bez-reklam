@@ -20,6 +20,11 @@ fun channelLabel(showName: String): String = when {
     else -> showName
 }
 
+/** [channelLabel] of a download; a video of a YouTube channel the app doesn't list still belongs to YouTube. */
+fun channelLabel(file: DownloadedFile): String = channelLabel(file.showName).let {
+    if (" • " in it || YOUTUBE_ID.find(file.episodeUrl) == null) it else "YouTube • $it"
+}
+
 /**
  * The picture for a downloaded episode: the one stored with it, or (older YouTube downloads) the one YouTube serves
  * for that video, which needs no stored address.
@@ -140,4 +145,22 @@ object MediaDuration {
         cache.put(key, seconds)
         seconds.takeIf { it > 0 }
     }
+}
+
+private val AGO = Regex("""(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago""")
+
+/** "Streamed 3 months ago" (how YouTube says when a video came out) as "pred 3 mesiacmi"; null when it isn't that. */
+fun agoInSlovak(text: String?): String? {
+    val (number, unit) = AGO.find(text?.lowercase() ?: return null)?.destructured ?: return null
+    val n = number.toIntOrNull() ?: return null
+    val (one, many) = when (unit) {
+        "second" -> return "pred chvíľou"
+        "minute" -> "minútou" to "minútami"
+        "hour" -> "hodinou" to "hodinami"
+        "day" -> if (n == 1) return "včera" else "dňom" to "dňami"
+        "week" -> "týždňom" to "týždňami"
+        "month" -> "mesiacom" to "mesiacmi"
+        else -> "rokom" to "rokmi"
+    }
+    return if (n == 1) "pred $one" else "pred $n $many"
 }

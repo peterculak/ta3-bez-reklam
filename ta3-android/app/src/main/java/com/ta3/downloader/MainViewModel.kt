@@ -140,7 +140,20 @@ data class UiState(
     /** Stiahnuté's channel pill (null = all). */
     val downloadsChannel: String? = null,
     /** A download just opened from elsewhere (its path): Stiahnuté scrolls to it, once. */
-    val revealDownload: String? = null
+    val revealDownload: String? = null,
+    /** Hľadať's videos found online. */
+    val found: FoundResults = FoundResults()
+)
+
+/** Videos found online for [query]; while [loading], [videos] are still the last query's. */
+data class FoundResults(
+    val query: String = "",
+    val videos: List<FoundVideo> = emptyList(),
+    val loading: Boolean = false,
+    /** There are more to load. */
+    val more: Boolean = false,
+    /** Why the search (or loading more) failed. */
+    val error: String? = null
 )
 
 /** The bottom bar's places. */
@@ -1332,6 +1345,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ytEpisodeLoadError = "Failed to load YouTube episodes: ${e.message}"
                     )
                 }
+            }
+        }
+    }
+
+    // ─── Hľadať: videos online ─────────────────────────────────────────────────
+
+    private var foundJob: kotlinx.coroutines.Job? = null
+    private var foundMore: (suspend () -> FoundPage)? = null
+
+    /** Searches YouTube for [query]; asking again for the same only retries a failed search. */
+    fun searchVideos(query: String) {
+        val now = _state.value.found
+        if (query == now.query && now.error == null) return
+        foundJob?.cancel()
+        foundMore = null
+        if (query.length < 2) { _state.update { it.copy(found = FoundResults()) }; return }
+        _state.update { it.copy(found = now.copy(query = query, loading = true, more = false, error = null)) }
+        foundJob = viewModelScope.launch {
+            val results = try {
+                val page = YouTubeScraper.search(query)
+                foundMore = page.more
+                FoundResults(query, page.videos.distinctBy { it.episode.url }, more = page.more != null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e("MainViewModel", "YouTube search failed", e)
+                FoundResults(query, error = YouTubeScraper.reasonOf(e) ?: "Skúste to o chvíľu znova.")
+            }
+            _state.update { it.copy(found = results) }
+        }
+    }
+
+    /** The next results, when the list is scrolled to its end. */
+    fun moreVideos() {
+        val more = foundMore ?: return
+        if (foundJob?.isActive == true) return
+        _state.update { it.copy(found = it.found.copy(error = null)) }
+        foundJob = viewModelScope.launch {
+            try {
+                val page = more()
+                foundMore = page.more
+                _state.update { st ->
+                    st.copy(found = st.found.copy(videos = (st.found.videos + page.videos).distinctBy { it.episode.url }, more = page.more != null))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e("MainViewModel", "More YouTube results failed", e)
+                _state.update { it.copy(found = it.found.copy(error = YouTubeScraper.reasonOf(e) ?: "Skúste to o chvíľu znova.")) }
             }
         }
     }

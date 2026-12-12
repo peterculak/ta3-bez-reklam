@@ -195,29 +195,41 @@ fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?,
 
 /** A list row: small picture (or logo), name, grey line, arrow. */
 @Composable
-fun ListRow(picture: String?, logo: Any?, title: String, subtitle: String?, logoOnly: Boolean = false, onClick: () -> Unit) {
+fun ListRow(
+    picture: String?, logo: Any?, title: String, subtitle: String?, logoOnly: Boolean = false,
+    /** For a video: a second grey line, and its length on the picture; it plays, so it has no arrow. */
+    detail: String? = null, length: String? = null, arrow: Boolean = true, onClick: () -> Unit
+) {
     // a channel without a logo of its own shows its first word in the logo's place
     val noLogo: @Composable () -> Unit = {
         Text(title.split(" ").first(), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, color = MaterialTheme.colorScheme.onBackground)
     }
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = if (arrow) Alignment.CenterVertically else Alignment.Top
     ) {
         if (logoOnly) {
             Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
                 if (logo != null) Logo(logo, 36.dp) else noLogo()
             }
         } else {
-            PictureTile(picture, logo, Modifier.width(112.dp), badge = false)
+            Box {
+                PictureTile(picture, logo, Modifier.width(if (arrow) 112.dp else 128.dp), badge = false)
+                if (length != null) Text(
+                    length, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = if (arrow) 2 else 3, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onBackground)
-            if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!detail.isNullOrBlank()) Text(detail, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (arrow) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

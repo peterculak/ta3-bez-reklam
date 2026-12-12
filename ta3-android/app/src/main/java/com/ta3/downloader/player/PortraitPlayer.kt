@@ -51,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -249,25 +250,49 @@ internal fun rememberPlayerSnapshot(c: MediaController): PlayerSnapshot {
 }
 
 /**
- * The player screen's episodes sheet: the Epizódy pill (straight into cinema mode, Prime's X-Ray) and the queue.
+ * The player screen's episodes sheet: the Epizódy pill (straight into cinema mode, Prime's X-Ray) and the queue. A
+ * video found in Hľadať plays alone; the results it was picked from are listed instead.
  */
 @Composable
 internal fun EpisodesSheet(scope: PortraitSheetScope, c: MediaController, s: PlayerSnapshot, showPictures: Boolean) {
     val context = LocalContext.current
+    val found = Playback.found
+    val address = s.queue.singleOrNull()?.let(Playback::addressOf)
+    val at = remember(found, address) { found.indexOfFirst { it.episode.url == address } }
+    if (at >= 0) {
+        val rows = remember(found) { found.map(Playback::foundItemFor) }
+        val failure by Playback.failure.collectAsState()
+        EpisodesSheet(
+            scope, rows, at, s.tick, showPictures = true, pill = "Výsledky",
+            note = failure?.takeIf { it.id == address }?.let { f ->
+                { com.ta3.downloader.ui.Empty("Video sa nedá prehrať", f.reason ?: "Skúste to o chvíľu znova.", if (f.final) null else ({ Playback.playFound(context, found[at], found) })) }
+            }
+        ) { Playback.playFound(context, found[it], found) }
+    } else EpisodesSheet(scope, s.queue, s.current, s.tick, showPictures, pill = "Epizódy") { Playback.jumpTo(context, c, it) }
+}
+
+/** [note]: said above the list. */
+@Composable
+private fun EpisodesSheet(
+    scope: PortraitSheetScope, items: List<MediaItem>, current: Int, tick: Int, showPictures: Boolean, pill: String,
+    note: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit
+) {
     val listState = rememberLazyListState()
-    LaunchedEffect(s.current) { if (s.current >= 3) listState.animateScrollToItem(s.current + 1) }
+    LaunchedEffect(current) { if (current >= 3) listState.animateScrollToItem(current + 1) }
+    LaunchedEffect(note != null) { if (note != null) listState.scrollToItem(0) }
     LazyColumn(Modifier.pullsPlayer(listState), state = listState, userScrollEnabled = !scope.focused, contentPadding = PaddingValues(bottom = scope.bottomPadding)) {
-        if (s.queue.size > 1) item {
+        if (items.size > 1) item {
             Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(Color.White)
                     .clickable(enabled = !scope.focused) { scope.glideToCinema() }.padding(horizontal = 15.5.dp), contentAlignment = Alignment.Center) {
-                    Text("Epizódy", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text(pill, color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                 }
             }
         }
+        note?.let { item { it() } }
         // like Prime's sheet: straight into the list, no title block (a lone item is the list's one row)
-        itemsIndexed(s.queue, key = { i, it -> "$i|${it.mediaId}" }) { i, item ->
-            EpisodeRow(item, playing = i == s.current, tick = s.tick, showPicture = showPictures) { Playback.jumpTo(context, c, i) }
+        itemsIndexed(items, key = { i, it -> "$i|${it.mediaId}" }) { i, item ->
+            EpisodeRow(item, playing = i == current && note == null, tick = tick, showPicture = showPictures) { onPick(i) }
         }
     }
 }

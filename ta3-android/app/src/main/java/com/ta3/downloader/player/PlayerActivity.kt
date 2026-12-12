@@ -425,7 +425,8 @@ internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPictur
     val finished = PlaybackPositions.isFinished(context, item.mediaId)
     val resumeAt = PlaybackPositions.resumeAt(context, item.mediaId)
     val extras = item.mediaMetadata.extras
-    val whenText = extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable)
+    val whenText = extras?.getString(Playback.EXTRA_ABOUT)?.takeIf { it.isNotBlank() }
+        ?: extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable)
     val size = extras?.getLong(Playback.EXTRA_SIZE) ?: 0L
     val seconds by androidx.compose.runtime.produceState<Int?>(null, item.mediaId) {
         value = if (item.mediaId.startsWith("/")) com.ta3.downloader.ui.MediaDuration.of(item.mediaId, size)

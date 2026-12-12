@@ -719,7 +719,7 @@ fun DownloadsTab(
 
     val allSorted = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles) }
     // channel filter: one pill per channel that has downloads, most downloads first
-    val channelOf = { f: DownloadedFile -> channelLabel(f.showName).substringBefore(" • ") }
+    val channelOf = { f: DownloadedFile -> channelLabel(f).substringBefore(" • ") }
     val channels = remember(allSorted) { allSorted.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     val channel = state.downloadsChannel?.takeIf { it in channels }
     val sortedDownloads = remember(allSorted, channel) { if (channel == null) allSorted else allSorted.filter { channelOf(it) == channel } }
@@ -899,7 +899,7 @@ fun DownloadedFileCard(
 ) {
     var showConfirm by remember { mutableStateOf(false) }
 
-    val channelInfo = channelLabel(file.showName)
+    val channelInfo = channelLabel(file)
 
     val isYouTube = remember(file.showName) { com.ta3.downloader.CustomChannelManager.getAllYouTubeChannels().any { it.name == file.showName } }
 

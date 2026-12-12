@@ -194,13 +194,13 @@ private fun Spinner() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlign
     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
 }
 
-/** Nothing to list: what happened in a line, why underneath, and a way to try again. */
+/** Nothing to list: what happened in a line, why underneath, and a way to try again (null: trying again won't help). */
 @Composable
-private fun Empty(title: String, text: String, onRetry: () -> Unit) = Column(Modifier.fillMaxWidth().padding(20.dp)) {
+internal fun Empty(title: String, text: String, onRetry: (() -> Unit)?) = Column(Modifier.fillMaxWidth().padding(20.dp)) {
     Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
     Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp))
-    androidx.compose.material3.OutlinedButton(onClick = onRetry, modifier = Modifier.padding(top = 14.dp)) { Text("Skúsiť znova") }
+    if (onRetry != null) androidx.compose.material3.OutlinedButton(onClick = onRetry, modifier = Modifier.padding(top = 14.dp)) { Text("Skúsiť znova") }
 }
 
 /**

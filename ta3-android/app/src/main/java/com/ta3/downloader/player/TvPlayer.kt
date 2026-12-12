@@ -516,7 +516,8 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
 
     private companion object {
         const val TAG = "TvPlayer"
-        const val VOLUME_STEPS = 50
+        /** As TVs count it, so one press of a volume button is one step on the TV. */
+        const val VOLUME_STEPS = 100
         /** How long before the end the next YouTube video is fetched. */
         const val FETCH_AHEAD_MS = 180_000L
         val COMMANDS: Player.Commands = Player.Commands.Builder().addAll(

@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -250,6 +252,54 @@ object Playback {
         start(context, items, index)
     }
 
+    /** The results [playFound] was started from, listed under the player while one of them plays. */
+    var found by androidx.compose.runtime.mutableStateOf<List<com.ta3.downloader.FoundVideo>>(emptyList())
+        private set
+    private var foundFiles: List<DownloadedFile> = emptyList()
+
+    /**
+     * Plays a video found in Hľadať (from its file when downloaded). It is alone in the queue: the other results
+     * [listed] with it are no series, so it stops at its end, and one that can't be played doesn't turn into another.
+     */
+    fun playFound(
+        context: Context, video: com.ta3.downloader.FoundVideo,
+        listed: List<com.ta3.downloader.FoundVideo> = listOf(video), downloads: List<DownloadedFile> = foundFiles
+    ) {
+        found = listed
+        foundFiles = downloads
+        if (!video.live) FoundHistory.record(context, video)
+        val file = downloads.firstOrNull { it.episodeUrl == video.episode.url && File(it.localPath).exists() }
+        start(context, listOf(file?.let(::itemFor) ?: foundItemFor(video)), 0)
+    }
+
+    internal fun foundItemFor(v: com.ta3.downloader.FoundVideo): MediaItem {
+        val item = pendingItemFor(v.episode)
+        val md = item.mediaMetadata
+        val about = listOfNotNull(v.channel.ifBlank { null }, if (v.live) "Naživo" else com.ta3.downloader.ui.agoInSlovak(v.published))
+        return item.buildUpon().setMediaMetadata(md.buildUpon().setExtras(android.os.Bundle(md.extras!!).apply {
+            putString(EXTRA_ABOUT, about.joinToString("\n"))
+            putBoolean(EXTRA_FOUND, true)
+            putBoolean(EXTRA_LIVE, v.live)
+        }).build()).build()
+    }
+
+    /** The address of the video [item] plays, online or from its file. */
+    fun addressOf(item: MediaItem): String = item.mediaMetadata.extras?.getString(EXTRA_EPISODE) ?: item.mediaId
+
+    fun isFound(item: MediaItem) = item.mediaMetadata.extras?.getBoolean(EXTRA_FOUND) == true
+    /** On air now: it has no place to come back to, and no end to download to. */
+    fun isLive(item: MediaItem?) = item?.mediaMetadata?.extras?.getBoolean(EXTRA_LIVE) == true
+
+    /** Why the found video with this id didn't play; said under the player. [final]: trying again won't help. */
+    data class Failure(val id: String, val reason: String?, val final: Boolean)
+    val failure = MutableStateFlow<Failure?>(null)
+
+    /** Remembers where [p] is in what it plays. */
+    private fun savePlace(context: Context, p: Player) {
+        val item = p.currentMediaItem ?: return
+        if (!isLive(item)) PlaybackPositions.save(context, item.mediaId, p.currentPosition, p.duration)
+    }
+
     /** Ids an episode can be remembered under (online address, downloaded file), for watched/continue marks. */
     fun idsOf(episode: Episode, file: DownloadedFile?): List<String> =
         listOfNotNull(episode.url, file?.localPath?.let { File(it).absolutePath })
@@ -318,7 +368,7 @@ object Playback {
      * The address of the YouTube video the phone has to fetch before a TV can play [item] ([TvVideos]); null for
      * anything else, and for a video downloaded with its picture.
      */
-    fun tvFetchOf(item: MediaItem?): String? = item?.takeIf { fileOf(it)?.extension != "mp4" }
+    fun tvFetchOf(item: MediaItem?): String? = item?.takeIf { fileOf(it)?.extension != "mp4" && !isLive(it) }
         ?.let(::tvEpisodeOf)?.takeIf { com.ta3.downloader.PlayResolver.isYoutube(it) }?.url
 
     /** The stream [item] already has, if it is an online one that has been looked up. */
@@ -326,13 +376,13 @@ object Playback {
         item.localConfiguration?.uri?.takeIf { it.scheme == "http" || it.scheme == "https" }?.toString()
 
     /**
-     * What the player's download button downloads for [item], or null when it has none: a file on the phone, or a
-     * stream that names no source (a loose Prehraj.to search result). Saved under the item's id, so the button and
+     * What the player's download button downloads for [item], or null when it has none: a file on the phone, a live
+     * broadcast, or a stream that names no source (a loose Prehraj.to search result). Saved under the item's id, so the button and
      * the show pages find it again. A Prehraj.to item's [Episode.directUrl] is its file's stream (null until looked up).
      */
     fun downloadOf(item: MediaItem?): Episode? {
         item ?: return null
-        if (item.localConfiguration?.uri?.scheme == "file") return null
+        if (item.localConfiguration?.uri?.scheme == "file" || isLive(item)) return null
         val ex = item.mediaMetadata.extras ?: return null
         val show = ex.getString(EXTRA_SHOW)?.takeIf { it.isNotBlank() } ?: return null
         val md = item.mediaMetadata
@@ -414,6 +464,10 @@ object Playback {
     const val EXTRA_SIZE = "size"
     /** Length in seconds the source gives for an online episode (0 = unknown). */
     const val EXTRA_SECONDS = "seconds"
+    /** What a found video's row says in place of its date: channel and "pred 3 mesiacmi". */
+    const val EXTRA_ABOUT = "about"
+    private const val EXTRA_FOUND = "found"
+    private const val EXTRA_LIVE = "live"
     private const val EXTRA_PENDING = "pending"
     /** The online episode a downloaded file came from (its page address), to fetch its picture ([VideoSwap]). */
     private const val EXTRA_EPISODE = "episode"
@@ -441,7 +495,7 @@ object Playback {
             } else if (sameQueue) {
                 if (play) jumpTo(context, c, i) else seekWithin(context, c, i)
             } else {
-                c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
+                savePlace(context, c)
                 if (!play) c.pause()
                 c.setMediaItems(items, i, resumeAt(context, items[i]))
                 c.prepare()
@@ -464,14 +518,14 @@ object Playback {
 
     private fun seekWithin(context: Context, c: MediaController, index: Int) {
         if (index != c.currentMediaItemIndex) {
-            c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
+            savePlace(context, c)
             c.seekTo(index, resumeAt(context, c.getMediaItemAt(index)))
         }
     }
 
     /** Stops and clears the player (the bar's close button). */
     fun stop(context: Context) = withController(context) { c ->
-        c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
+        savePlace(context, c)
         c.pause()
         c.clearMediaItems()
         c.stop()

@@ -1,0 +1,44 @@
+package com.ta3.downloader.player
+
+import android.content.Context
+import com.ta3.downloader.Episode
+import com.ta3.downloader.FoundVideo
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Videos found in Hľadať and played: they belong to no list the app loads, so Home's "Pokračovať" needs this to show
+ * and start them again. Positions themselves stay in [PlaybackPositions], under the video's address.
+ */
+object FoundHistory {
+    private const val PREFS = "found_history"
+    private const val KEY = "entries"
+    /** Older entries drop off; Home only shows started ones anyway. */
+    private const val MAX = 60
+
+    fun record(context: Context, video: FoundVideo) {
+        val rest = all(context).filter { it.episode.url != video.episode.url }
+        val list = (listOf(video) + rest).take(MAX)
+        prefs(context).edit().putString(KEY, JSONArray(list.map(::toJson)).toString()).apply()
+    }
+
+    fun all(context: Context): List<FoundVideo> = try {
+        val arr = JSONArray(prefs(context).getString(KEY, "[]"))
+        (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+    } catch (e: Exception) { emptyList() }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // "3 months ago" is not kept: it would be wrong by the time it is shown again
+    private fun toJson(v: FoundVideo) = JSONObject()
+        .put("url", v.episode.url).put("title", v.episode.title).put("show", v.episode.showName)
+        .put("seconds", v.episode.durationSeconds).put("thumb", v.episode.thumbnailUrl ?: "").put("channel", v.channel)
+
+    private fun fromJson(o: JSONObject) = FoundVideo(
+        Episode(
+            title = o.getString("title"), date = "", url = o.getString("url"), showName = o.getString("show"),
+            durationSeconds = o.optInt("seconds"), thumbnailUrl = o.optString("thumb").ifBlank { null }
+        ),
+        channel = o.optString("channel")
+    )
+}
