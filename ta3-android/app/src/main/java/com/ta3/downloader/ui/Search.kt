@@ -184,9 +184,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 if (filter == Filter.APP && nothingHere) item(key = "app:none") { Nothing("V aplikácii sa nič nenašlo") }
             }
             if (withPrehraj && (filter == Filter.ALL || filter == Filter.PREHRAJ)) {
-                films(state, waiting = state.foundFilmsQuery != typed, onAll = {
-                    vm.setPrehrajSearchQuery(typed); vm.openChannel(Tab.PREHRAJ); vm.searchPrehraj()
-                }) { vm.openBrowseItem(it) }
+                films(state, waiting = state.foundFilmsQuery != typed, onAll = if (filter == Filter.ALL) ({ filter = Filter.PREHRAJ }) else null, onMore = vm::moreFilms) { vm.openBrowseItem(it) }
                 if (filter == Filter.ALL) prehrajRow(prehraj, typed, onMore = { filter = Filter.PREHRAJ }, onRetry = { vm.searchVideos(FoundSource.PREHRAJ, typed) }) { play(it, prehraj) }
                 else {
                     if (state.foundFilms.isNotEmpty()) item(key = "h:prehraj") { RowHeading("Videá") }
@@ -206,13 +204,15 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
     }
 }
 
-/** Films and series as a sideways row of posters; the heading opens all of them in Prehraj.to's channel. */
-private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: () -> Unit, onOpen: (com.ta3.downloader.TmdbItem) -> Unit) {
+/** Films and series as a sideways row of posters; more load as it nears its end. */
+private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: (() -> Unit)?, onMore: () -> Unit, onOpen: (com.ta3.downloader.TmdbItem) -> Unit) {
     if (state.foundFilms.isEmpty()) return
     item(key = "h:films") { RowHeading("Filmy a seriály", onAll) }
     item(key = "films") {
         val row = rememberLazyListState()
         LaunchedEffect(state.foundFilmsQuery) { row.scrollToItem(0) }
+        val nearEnd by remember { derivedStateOf { row.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) >= totalItemsCount - 6 } } }
+        LaunchedEffect(nearEnd, state.foundFilmsPage, waiting) { if (nearEnd && !waiting) onMore() }
         LazyRow(
             Modifier.alpha(if (waiting) 0.5f else 1f), state = row,
             contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)

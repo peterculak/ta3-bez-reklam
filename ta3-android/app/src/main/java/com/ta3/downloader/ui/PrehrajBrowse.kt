@@ -13,9 +13,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
@@ -26,8 +24,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -40,8 +36,6 @@ class BrowseActions(
     val onSort: (TmdbSort) -> Unit,
     val onLoadMoreGenre: () -> Unit,
     val onOpenItem: (TmdbItem) -> Unit,
-    val onSearchDirect: () -> Unit,
-    val onLoadMoreSearch: () -> Unit,
     val scroll: BrowseScroll
 )
 
@@ -58,33 +52,24 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
 
     val type = state.browseType
     Column(modifier = modifier.fillMaxSize()) {
-        // Movies / Series switch + genres on ONE row (saves vertical space); font scale capped
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = minOf(density.fontScale, 1.0f))) {
-            val genres = state.browseGenres[type].orEmpty()
-            LazyRow(
-                state = actions.scroll.list("chips"),
-                modifier = Modifier.revealHeaderOnDrag(),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item { FilterChip(selected = type == "movie", onClick = { actions.onType("movie") }, label = { Text("Filmy", maxLines = 1) }) }
-                item { FilterChip(selected = type == "tv", onClick = { actions.onType("tv") }, label = { Text("Seriály", maxLines = 1) }) }
-                if (genres.isNotEmpty()) {
-                    item { Spacer(Modifier.width(8.dp)) }
-                    item {
-                        FilterChip(selected = state.browseGenre == null, onClick = { actions.onGenre(null) }, label = { Text("Všetko", maxLines = 1) })
-                    }
-                    items(TmdbGenre.LISTS, key = { it.id }) { l ->
-                        FilterChip(selected = state.browseGenre == l, onClick = { actions.onGenre(l) }, label = { Text(l.name, maxLines = 1) })
-                    }
-                    items(genres, key = { it.id }) { g ->
-                        FilterChip(selected = state.browseGenre?.id == g.id, onClick = { actions.onGenre(g) }, label = { Text(g.name, maxLines = 1) })
-                    }
-                }
+        // Films / series switch, then the genres, in one row
+        val genres = state.browseGenres[type].orEmpty()
+        LazyRow(
+            state = actions.scroll.list("chips"),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+        ) {
+            item { Pill("Filmy", type == "movie", { actions.onType("movie") }) }
+            item { Pill("Seriály", type == "tv", { actions.onType("tv") }) }
+            if (genres.isNotEmpty()) {
+                item { Box(Modifier.padding(horizontal = 4.dp).size(1.dp, 20.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))) }
+                item { Pill("Všetko", state.browseGenre == null, { actions.onGenre(null) }) }
+                items(TmdbGenre.LISTS, key = { it.id }) { l -> Pill(l.name, state.browseGenre == l, { actions.onGenre(l) }) }
+                items(genres, key = { it.id }) { g -> Pill(g.name, state.browseGenre?.id == g.id, { actions.onGenre(g) }) }
             }
         }
-        Spacer(Modifier.height(2.dp))
 
         state.browseError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
@@ -197,56 +182,6 @@ fun PosterCard(item: TmdbItem, modifier: Modifier = Modifier, onClick: () -> Uni
 }
 
 private val Color_scrim = androidx.compose.ui.graphics.Color(0xAA000000)
-
-/** Search results from TMDB as poster tiles; tapping one opens its detail page. */
-@Composable
-fun TmdbSearchResults(state: UiState, actions: BrowseActions, modifier: Modifier = Modifier) {
-    val gridState = actions.scroll.grid("tmdbsearch:${state.tmdbSearchQuery}")
-    val far by remember(gridState) { derivedStateOf { gridState.firstVisibleItemIndex > 4 } }
-    ScrollToTopHost(showButton = far, onTop = { gridState.animateScrollToItem(0) }, modifier = modifier) {
-        when {
-            state.tmdbSearching && state.tmdbResults.isEmpty() ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                }
-            state.tmdbSearchError != null && state.tmdbResults.isEmpty() ->
-                Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.tmdbSearchError, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-                    TextButton(onClick = actions.onSearchDirect) { Text("Hľadať priamo na prehraj.to") }
-                }
-            else -> LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(110.dp),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                    TextButton(onClick = actions.onSearchDirect, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                        Icon(Icons.Default.Search, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Hľadať „${state.tmdbSearchQuery}“ priamo na prehraj.to", fontSize = 13.sp, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (state.tmdbResults.isEmpty()) {
-                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                        Text("Nič sa nenašlo pre „${state.tmdbSearchQuery}“", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 14.sp, modifier = Modifier.padding(vertical = 24.dp))
-                    }
-                }
-                itemsIndexed(state.tmdbResults, key = { _, i -> "${i.mediaType}${i.id}" }) { index, item ->
-                    if (index >= state.tmdbResults.size - 6) {
-                        LaunchedEffect(state.tmdbResults.size) { actions.onLoadMoreSearch() }
-                    }
-                    PosterCard(item, Modifier.fillMaxWidth()) { actions.onOpenItem(item) }
-                }
-            }
-        }
-    }
-}
 
 private fun List<TmdbItem>.sortedFor(sort: TmdbSort): List<TmdbItem> = when (sort) {
     TmdbSort.RECOMMENDED -> this

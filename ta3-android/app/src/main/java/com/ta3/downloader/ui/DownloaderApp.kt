@@ -31,9 +31,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -46,12 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -344,25 +338,17 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 tab == Tab.JOJ -> Column(pad) { LibraryTitle(channelName(tab), onBack = { viewModel.back() }); JojTab(state, viewModel) }
                 tab == Tab.PREHRAJ -> Column(pad) {
                     LibraryTitle(channelName(tab), onBack = { viewModel.back() })
-                    PrehrajTab(
-                        state = state,
-                        onSearchQueryChange = { viewModel.setPrehrajSearchQuery(it) },
-                        onSearch = { viewModel.searchPrehraj() },
-                        onExtractUrl = { viewModel.extractPrehrajUrl(it) },
-                        onDownload = { movie, url -> viewModel.downloadPrehrajMovie(movie, url) },
-                        onCancelDownload = { viewModel.cancelDownload(it) },
-                        browse = BrowseActions(
+                    PrehrajBrowse(
+                        state,
+                        BrowseActions(
                             onLoad = { viewModel.loadBrowse() },
                             onType = { viewModel.setBrowseType(it) },
                             onGenre = { viewModel.selectBrowseGenre(it) },
                             onSort = { viewModel.setBrowseSort(it) },
                             onLoadMoreGenre = { viewModel.loadMoreGenre() },
                             onOpenItem = { viewModel.openBrowseItem(it) },
-                            onSearchDirect = { viewModel.searchPrehrajDirect() },
-                            onLoadMoreSearch = { viewModel.loadMoreTmdbResults() },
                             scroll = viewModel.browseScroll
-                        ),
-                        onBackToBrowse = { viewModel.backToPrehrajBrowse() }
+                        )
                     )
                 }
                 !state.showOpen -> ChannelPage(tab, state, viewModel, pad)
@@ -1008,299 +994,6 @@ fun ActiveDownloadsBanner(downloads: List<ActiveDownload>, modifier: Modifier = 
         }
     }
 }
-
-// ─── Prehraj.to Tab ────────────────────────────────────────────────────────────
-
-@Composable
-fun PrehrajTab(
-    state: UiState,
-    onSearchQueryChange: (String) -> Unit,
-    onSearch: () -> Unit,
-    onExtractUrl: (PrehrajMovie) -> Unit,
-    onDownload: (PrehrajMovie, String) -> Unit,
-    onCancelDownload: (String) -> Unit,
-    browse: BrowseActions,
-    onBackToBrowse: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    val context = LocalContext.current
-    Column(modifier = modifier.fillMaxSize()) {
-
-        // Search bar — compact, single line, font scale capped so large system fonts don't wrap/grow it
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = minOf(density.fontScale, 1.0f))) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .revealHeaderOnDrag()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = state.prehrajSearchQuery,
-                    onValueChange = onSearchQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onBackground),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        keyboard?.hide()
-                        onSearch()
-                    }),
-                    decorationBox = { inner ->
-                        if (state.prehrajSearchQuery.isEmpty()) {
-                            Text("Hľadať filmy a seriály…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
-                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        }
-                        inner()
-                    }
-                )
-                if (state.prehrajSearchQuery.isNotEmpty()) {
-                    Icon(Icons.Default.Close, "Vymazať",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp).clickable { onSearchQueryChange("") })
-                }
-                Spacer(Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable { keyboard?.hide(); onSearch() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text("Hľadať", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        maxLines = 1, softWrap = false)
-                }
-            }
-        }
-        }
-
-        if (state.prehrajSearchActive) {
-            TextButton(onClick = onBackToBrowse, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Icon(Icons.Default.ArrowBack, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Späť na prehliadanie", fontSize = 13.sp)
-            }
-        }
-
-        // Content
-        when {
-            !state.prehrajSearchActive -> PrehrajBrowse(state, browse, Modifier.weight(1f))
-            !state.prehrajDirect -> TmdbSearchResults(state, browse, Modifier.weight(1f))
-            state.prehrajSearching -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Prehľadávam prehraj.to…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            state.prehrajSearchError != null -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.ErrorOutline, null,
-                            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(48.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text(state.prehrajSearchError, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp)
-                    }
-                }
-            }
-            state.prehrajSearchResults.isEmpty() && state.prehrajSearchQuery.isEmpty() -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.Movie, null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.size(72.dp))
-                        Spacer(Modifier.height(16.dp))
-                        Text("Vyhľadať film", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Tu sa zobrazia výsledky z prehraj.to",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            fontSize = 13.sp)
-                    }
-                }
-            }
-            state.prehrajSearchResults.isEmpty() -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Žiadne výsledky", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            else -> {
-                val resultsState = LocalScroll.current.list("prehraj:results")
-                val resultsFar by remember(resultsState) { derivedStateOf { resultsState.firstVisibleItemIndex > 3 } }
-                ScrollToTopHost(showButton = resultsFar, onTop = { resultsState.animateScrollToItem(0) }) {
-                LazyColumn(
-                    state = resultsState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(state.prehrajSearchResults, key = { it.pageUrl }) { movie ->
-                        val resolvedUrl = state.prehrajResolvedUrls[movie.pageUrl]
-                        PrehrajMovieCard(
-                            movie = movie,
-                            activeDownload = state.activeDownloads[movie.pageUrl],
-                            isDownloaded = state.downloadedFiles.any { it.episodeUrl == movie.pageUrl },
-                            resolvedUrl = resolvedUrl,
-                            onExtractUrl = { onExtractUrl(movie) },
-                            onDownload = { url -> onDownload(movie, url) },
-                            onPlay = { url -> playUrl(context, url, movie.title, id = movie.pageUrl, artworkUrl = movie.thumbnailUrl.ifBlank { null }) },
-                            onShare = { url ->
-                                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(android.content.Intent.EXTRA_SUBJECT, movie.title)
-                                    putExtra(android.content.Intent.EXTRA_TEXT, url)
-                                }
-                                context.startActivity(android.content.Intent.createChooser(intent, "Zdieľať URL videa"))
-                            },
-                            onCancel = { onCancelDownload(movie.pageUrl) }
-                        )
-                    }
-                }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun PrehrajMovieCard(
-    movie: PrehrajMovie,
-    activeDownload: ActiveDownload?,
-    isDownloaded: Boolean,
-    resolvedUrl: String?,
-    onExtractUrl: () -> Unit,
-    onDownload: (String) -> Unit,
-    onPlay: (String) -> Unit,
-    onShare: (String) -> Unit,
-    onCancel: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(0.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    if (movie.year.isNotEmpty()) {
-                        Text(movie.year, color = MaterialTheme.colorScheme.primary,
-                            fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-                        Spacer(Modifier.height(2.dp))
-                    }
-                    Text(movie.title, color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Outlined.Movie, null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                    modifier = Modifier.size(24.dp))
-            }
-
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-            Spacer(Modifier.height(10.dp))
-
-            when {
-                activeDownload != null -> {
-                    Column {
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                            Text(
-                                when (activeDownload.status) {
-                                    DownloadStatus.RESOLVING -> "Získavam URL videa…"
-                                    DownloadStatus.DONE -> "Hotovo!"
-                                    DownloadStatus.FAILED -> "Zlyhalo: ${activeDownload.errorMessage}"
-                                    else -> "Sťahujem ${(activeDownload.progress * 100).toInt()}%"
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp, fontWeight = FontWeight.Medium
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (activeDownload.status == DownloadStatus.DONE) {
-                                    Icon(Icons.Default.CheckCircle, null,
-                                        tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
-                                } else if (activeDownload.status == DownloadStatus.DOWNLOADING || activeDownload.status == DownloadStatus.RESOLVING) {
-                                    IconButton(onClick = onCancel, modifier = Modifier.size(24.dp)) {
-                                        Icon(Icons.Default.Close, "Zrušiť", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { activeDownload.progress },
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).height(4.dp),
-                            color = when (activeDownload.status) {
-                                DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
-                                DownloadStatus.DONE -> MaterialTheme.colorScheme.secondary
-                                else -> MaterialTheme.colorScheme.primary
-                            },
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                    }
-                }
-                isDownloaded -> {
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.CheckCircle, null,
-                                tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
-                            Text("Stiahnuté", color = MaterialTheme.colorScheme.secondary,
-                                fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text("Pozrieť stiahnuté →", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                    }
-                }
-                resolvedUrl != null -> {
-                    // Three equal-width, single-line actions (respects the user's font size)
-                    run {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            @Composable
-                            fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-                                TextButton(onClick = onClick, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                    Icon(icon, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(label, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
-                                }
-                            }
-                            Action(Icons.Outlined.PlayArrow, "Prehrať") { onPlay(resolvedUrl) }
-                            Action(Icons.Outlined.Share, "Zdieľať") { onShare(resolvedUrl) }
-                            Action(Icons.Outlined.Download, "Stiahnuť") { onDownload(resolvedUrl) }
-                        }
-                    }
-                }
-                else -> {
-                    TextButton(onClick = onExtractUrl, contentPadding = PaddingValues(start = 0.dp, end = 4.dp)) {
-                        Icon(Icons.Outlined.Link, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Získať URL", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
 
 /** The play button laid over episode pictures: the same dark circle everywhere, readable on any picture. */
 @Composable

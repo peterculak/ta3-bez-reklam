@@ -62,8 +62,7 @@ data class UiState(
     val showEnabledMap: Map<String, Boolean> = TA3_SHOWS.associate { it.name to true },
     val prehrajEmail: String = "",
     val prehrajPassword: String = "",
-    // Prehraj.to tab
-    val prehrajSearchQuery: String = "",
+    // Prehraj.to: the open film's files
     val prehrajSearchResults: List<PrehrajMovie> = emptyList(),
     val prehrajSearching: Boolean = false,
     val prehrajSearchError: String? = null,
@@ -73,9 +72,7 @@ data class UiState(
     val logFilePath: String = "",
     val prehrajLoginStatus: PrehrajLoginStatus = PrehrajLoginStatus.LOGGED_OUT,
     val prehrajLoginError: String? = null,
-    val prehrajResolvedUrls: Map<String, String> = emptyMap(),
     // Prehraj browse (TMDB)
-    val prehrajSearchActive: Boolean = false,           // true = showing prehraj.to results, false = browse
     val browseType: String = "movie",                   // "movie" | "tv"
     val browseRows: Map<String, List<TmdbItem>> = emptyMap(),   // key "<type>:<category>"
     val browseGenres: Map<String, List<TmdbGenre>> = emptyMap(),
@@ -87,14 +84,6 @@ data class UiState(
     val browseListCache: Map<String, Pair<List<TmdbItem>, Int>> = emptyMap(),
     val browseLoading: Boolean = false,
     val browseError: String? = null,
-    // Search: the search bar queries TMDB and shows poster tiles; "direct" = classic prehraj.to file search
-    val tmdbResults: List<TmdbItem> = emptyList(),
-    val tmdbSearching: Boolean = false,
-    val tmdbSearchError: String? = null,
-    val tmdbSearchQuery: String = "",
-    val tmdbPage: Int = 0,
-    val tmdbTotalPages: Int = 0,
-    val prehrajDirect: Boolean = false,
     val movieDetail: TmdbItem? = null,                  // full-screen movie / series page
     /** Whether the open page plays as soon as it has loaded (Home's "Pokračovať"), not paused. */
     val moviePlay: Boolean = false,
@@ -145,7 +134,10 @@ data class UiState(
     val found: Map<FoundSource, FoundResults> = emptyMap(),
     /** Hľadať's films and series (TMDB) and the query they are for. */
     val foundFilms: List<TmdbItem> = emptyList(),
-    val foundFilmsQuery: String = ""
+    val foundFilmsQuery: String = "",
+    /** How many of TMDB's pages [foundFilms] holds, and whether there are more. */
+    val foundFilmsPage: Int = 0,
+    val foundFilmsMore: Boolean = false
 )
 
 /** Videos found online for [query]; while [loading], [videos] are still the last query's. */
@@ -179,7 +171,6 @@ class BrowseScroll {
     fun scrollState(key: String) = scrolls.getOrPut(key) { androidx.compose.foundation.ScrollState(0) }
     fun resetGrids() = grids.clear()
     /** Forget a saved position so the next visit starts at the top. */
-    fun drop(key: String) { lists.remove(key) }
     fun dropGrid(key: String) { grids.remove(key) }
 }
 
@@ -600,88 +591,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setPrehrajSearchQuery(q: String) = _state.update {
-        it.copy(prehrajSearchQuery = q, prehrajSearchActive = it.prehrajSearchActive && q.isNotEmpty(),
-            prehrajDirect = it.prehrajDirect && q.isNotEmpty())
-    }
-
-    /** Search bar: look the title up on TMDB and show matching movies/series as tiles. */
-    fun searchPrehraj() {
-        val query = _state.value.prehrajSearchQuery.trim()
-        if (query.isEmpty()) return
-        browseScroll.dropGrid("tmdbsearch:$query")
-        _state.update {
-            it.copy(prehrajSearchActive = true, prehrajDirect = false, tmdbSearchQuery = query, tmdbResults = emptyList(),
-                tmdbSearching = true, tmdbSearchError = null, tmdbPage = 0, tmdbTotalPages = 0)
-        }
-        loadMoreTmdbResults()
-    }
-
-    fun loadMoreTmdbResults() {
-        val st = _state.value
-        if (st.tmdbSearchQuery.isEmpty() || (st.tmdbSearching && st.tmdbResults.isNotEmpty())) return
-        if (st.tmdbPage > 0 && st.tmdbPage >= st.tmdbTotalPages) return
-        val page = st.tmdbPage + 1
-        val query = st.tmdbSearchQuery
-        viewModelScope.launch {
-            _state.update { it.copy(tmdbSearching = true) }
-            try {
-                val r = TmdbApi.search(query, page)
-                _state.update {
-                    if (it.tmdbSearchQuery != query) it   // user searched something else meanwhile
-                    else it.copy(
-                        tmdbResults = (it.tmdbResults + r.items).distinctBy { i -> "${i.mediaType}${i.id}" },
-                        tmdbPage = page, tmdbTotalPages = r.totalPages, tmdbSearching = false
-                    )
-                }
-            } catch (e: Exception) {
-                AppLogger.e("MainViewModel", "TMDB search failed: ${e.message}")
-                _state.update { it.copy(tmdbSearching = false, tmdbSearchError = "Hľadanie zlyhalo: ${e.message}") }
-            }
-        }
-    }
-
-    /** Fallback: search prehraj.to files directly by the typed text. */
-    fun searchPrehrajDirect() {
-        val query = _state.value.prehrajSearchQuery.trim()
-        if (query.isEmpty()) return
-        _state.update { it.copy(prehrajDirect = true) }
-        runPrehrajSearch(listOf(query))
-    }
-
-    /** Try each query in turn and show the first one that returns results. */
-    private fun runPrehrajSearch(queries: List<String>, showResultsScreen: Boolean = true) {
-        browseScroll.drop("prehraj:results")
-        viewModelScope.launch {
-            // Detail pages run this with showResultsScreen=false; they must not change which list sits behind them
-            _state.update { it.copy(prehrajSearchActive = if (showResultsScreen) true else it.prehrajSearchActive, prehrajSearching = true, prehrajSearchError = null, prehrajSearchResults = emptyList()) }
-            try {
-                var shownQuery = queries.first()
-                var results = emptyList<PrehrajMovie>()
-                for (q in queries) {
-                    results = PrehrajScraper.search(q)
-                    shownQuery = q
-                    if (results.isNotEmpty()) break
-                }
-                _state.update { it.copy(prehrajSearchQuery = if (showResultsScreen) shownQuery else it.prehrajSearchQuery, prehrajSearchResults = results, prehrajSearching = false) }
-            } catch (e: Exception) {
-                AppLogger.e("MainViewModel", "prehraj search failed: ${e.message}")
-                val msg = if (e.message?.contains("HTTP 429") == true)
-                    "prehraj.to odmietol požiadavku (HTTP 429). Je zapnutá VPN? Inak skúste o chvíľu."
-                else "Search failed: ${e.message}"
-                _state.update { it.copy(prehrajSearching = false, prehrajSearchError = msg) }
-            }
-        }
-    }
-
     // ─── Prehraj browse (TMDB) ─────────────────────────────────────────────────
-
-    fun backToPrehrajBrowse() = _state.update {
-        it.copy(
-            prehrajSearchActive = false, prehrajSearchQuery = "", prehrajSearchResults = emptyList(), prehrajSearchError = null,
-            prehrajDirect = false, tmdbResults = emptyList(), tmdbSearchQuery = "", tmdbSearchError = null, tmdbSearching = false
-        )
-    }
 
     fun setBrowseType(type: String) {
         if (_state.value.browseType == type) return
@@ -998,40 +908,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 android.widget.Toast.makeText(context, "Nepodarilo sa prehrať: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
             }
         }
-    }
-
-    /**
-     * Resolve the direct MP4 URL for a prehraj.to movie and store it in state.
-     */
-    fun extractPrehrajUrl(movie: PrehrajMovie) {
-        if (_state.value.activeDownloads.containsKey(movie.pageUrl)) return
-        viewModelScope.launch {
-            DownloadStateTracker.addDownload(movie.pageUrl, movie.title, "prehraj")
-            try {
-                val directUrl = PrehrajScraper.resolveVideoUrl(movie.pageUrl)
-                _state.update { it.copy(prehrajResolvedUrls = it.prehrajResolvedUrls + (movie.pageUrl to directUrl)) }
-                DownloadStateTracker.removeDownload(movie.pageUrl)
-            } catch (e: Exception) {
-                Log.e("MainViewModel", "Failed to resolve prehraj video: ${e.message}")
-                DownloadStateTracker.updateError(movie.pageUrl, e.message)
-                kotlinx.coroutines.delay(4000)
-                DownloadStateTracker.removeDownload(movie.pageUrl)
-            }
-        }
-    }
-
-    /**
-     * Enqueue a download for a prehraj.to movie using its already resolved URL.
-     */
-    fun downloadPrehrajMovie(movie: PrehrajMovie, directUrl: String) {
-        if (_state.value.activeDownloads.containsKey(movie.pageUrl)) return
-        val episode = Episode(
-            title = movie.title,
-            date = movie.year,
-            url = movie.pageUrl,
-            showName = "prehraj"
-        )
-        DownloadEpisodeWorker.enqueue(getApplication(), episode, directUrl)
     }
 
     // ─── Settings ──────────────────────────────────────────────────────────────
@@ -1439,18 +1315,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun searchFilms(query: String) {
         if (query == _state.value.foundFilmsQuery) return
         filmsJob?.cancel()
-        if (query.length < 2 || !TmdbApi.isConfigured) { _state.update { it.copy(foundFilms = emptyList(), foundFilmsQuery = query) }; return }
+        if (query.length < 2 || !TmdbApi.isConfigured) { _state.update { it.copy(foundFilms = emptyList(), foundFilmsQuery = query, foundFilmsMore = false) }; return }
         filmsJob = viewModelScope.launch {
-            val items = try {
-                TmdbApi.search(query, 1).items.filter { it.posterUrl != null }.distinctBy { "${it.mediaType}${it.id}" }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AppLogger.w("MainViewModel", "Films for Hľadať failed: ${e.message}")
-                emptyList()
+            val r = filmsPage(query, 1)
+            _state.update {
+                it.copy(foundFilms = r?.items.orEmpty(), foundFilmsQuery = query, foundFilmsPage = 1, foundFilmsMore = r != null && r.totalPages > 1)
             }
-            _state.update { it.copy(foundFilms = items, foundFilmsQuery = query) }
         }
+    }
+
+    /** The next page of Hľadať's films, as its row nears the end. */
+    fun moreFilms() {
+        val st = _state.value
+        if (!st.foundFilmsMore || filmsJob?.isActive == true) return
+        filmsJob = viewModelScope.launch {
+            val page = st.foundFilmsPage + 1
+            val r = filmsPage(st.foundFilmsQuery, page)
+            _state.update {
+                it.copy(foundFilms = (it.foundFilms + r?.items.orEmpty()).distinctBy { f -> "${f.mediaType}${f.id}" },
+                    foundFilmsPage = page, foundFilmsMore = r != null && page < r.totalPages)
+            }
+        }
+    }
+
+    /** One page of films and series that have a poster; null when TMDB fails. */
+    private suspend fun filmsPage(query: String, page: Int): TmdbSearchPage? = try {
+        val r = TmdbApi.search(query, page)
+        r.copy(items = r.items.filter { it.posterUrl != null }.distinctBy { "${it.mediaType}${it.id}" })
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLogger.w("MainViewModel", "Films for Hľadať failed: ${e.message}")
+        null
     }
 
     fun setYtSearchQuery(q: String) = _state.update { it.copy(ytSearchQuery = q) }
