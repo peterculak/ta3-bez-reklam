@@ -73,8 +73,6 @@ object PlayerStage {
     var floats by mutableStateOf(false)
         internal set
     val pageShown get() = page != null
-    /** How far up from the app's tabs the downloads banner reaches, px; 0 = none. */
-    var banner by mutableFloatStateOf(0f)
 
     /** 0 = on its page, 1 = in the corner. */
     internal val small = Animatable(1f)
@@ -210,8 +208,6 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
     mini.allowed = floats
     mini.alpha = alpha
     mini.bottomBar = bottomBar
-    val density = LocalDensity.current
-    LaunchedEffect(mini, PlayerStage.banner) { mini.above(PlayerStage.banner, density) }
     mini.onSmall = { page?.onSmall?.invoke() }
     mini.onOpen = onOpen
     val ending = remember { Animatable(0f) }

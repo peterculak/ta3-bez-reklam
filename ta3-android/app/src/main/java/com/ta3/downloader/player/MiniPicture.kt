@@ -116,11 +116,6 @@ internal class MiniPicture(val m: Animatable<Float, *>) {
     /** 1 = closed. */
     var ending: () -> Float = { 0f }
     var bottomBar by mutableStateOf(0.dp)
-    /** How much higher than usual it rests at the bottom, px: above the downloads banner while there is one. */
-    val lift = Animatable(0f)
-    suspend fun above(banner: Float, d: Density) {
-        lift.animateTo(if (banner > 0f) (banner + with(d) { (SIDE_GAP - BOTTOM_GAP).toPx() }).coerceAtLeast(0f) else 0f, tween(200))
-    }
     var onSmall: () -> Unit = {}
     var onOpen: () -> Unit = {}
     var onClose: () -> Unit = {}
@@ -159,7 +154,7 @@ internal class MiniPicture(val m: Animatable<Float, *>) {
             if (hidden) { if (atRight) screen.width else -s.width }
             else if (atRight) screen.width - SIDE_GAP.toPx() - s.width else SIDE_GAP.toPx(),
             if (hidden) hiddenY
-            else if (atBottom) screen.height - bottomBar.toPx() - BOTTOM_GAP.toPx() - lift.value - s.height else statusTop + TOP_GAP.toPx()
+            else if (atBottom) screen.height - bottomBar.toPx() - BOTTOM_GAP.toPx() - s.height else statusTop + TOP_GAP.toPx()
         )
     }
 

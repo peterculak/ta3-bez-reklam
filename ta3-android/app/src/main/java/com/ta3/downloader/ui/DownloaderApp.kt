@@ -51,7 +51,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.player.pullsPlayer
 import com.ta3.downloader.*
@@ -70,7 +69,6 @@ fun DownloaderApp(viewModel: MainViewModel) {
 
     CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse) {
     val stage = com.ta3.downloader.player.PlayerStage
-    val density = LocalDensity.current
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -83,7 +81,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) MiniPlayer(viewModel::openPlayer)
-                BottomNav(state.dest, viewModel::goTo)
+                BottomNav(state.dest, state.activeDownloads.values, viewModel::goTo)
             }
         }
     ) { innerPadding ->
@@ -208,20 +206,15 @@ fun DownloaderApp(viewModel: MainViewModel) {
             )
         }
 
-        // Active downloads floating banner
-        // (not over the player opened on a tab: it would cover its list, and cinema mode)
-        if (state.activeDownloads.isNotEmpty() && !com.ta3.downloader.player.PlayerPage.open && state.movieDetail == null) {
-            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                ActiveDownloadsBanner(
-                    downloads = state.activeDownloads.values.toList(),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    // what floats rests above it
-                    onHeight = { h -> stage.banner = if (h > 0) h + with(density) { 12.dp.toPx() } else 0f }
-                )
-            }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            DownloadsNotice(
+                state.activeDownloads, allowed = state.dest != Dest.DOWNLOADED && !stage.pageShown && state.movieDetail == null,
+                onOpen = { viewModel.goTo(Dest.DOWNLOADED) }
+            )
         }
+        // a failed one is marked on the tab until Stiahnuté shows it
+        val unseen = state.activeDownloads.values.any { it.status == DownloadStatus.FAILED && !it.failureSeen }
+        LaunchedEffect(state.dest, unseen) { if (unseen && state.dest == Dest.DOWNLOADED) DownloadStateTracker.failuresSeen() }
     }
     }
 }
@@ -371,6 +364,8 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 state = state,
                 onDelete = { viewModel.deleteDownload(it.episodeUrl) },
                 onOpen = { viewModel.openDownloaded(context, it) },
+                onCancel = { viewModel.cancelDownload(it.episode.url) },
+                onRetry = { viewModel.retryDownload(it) },
                 onClearAll = { viewModel.clearAllDownloads() },
                 onChannel = viewModel::setDownloadsChannel,
                 onRevealed = viewModel::downloadRevealed,
@@ -427,7 +422,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
 
 /** Prime-style bottom bar: icons with short names, the current one white, no pill behind it. */
 @Composable
-private fun BottomNav(current: Dest, onGo: (Dest) -> Unit) {
+private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (Dest) -> Unit) {
     val items = listOf(
         Triple(Dest.HOME, "Domov", Icons.Outlined.Home to Icons.Filled.Home),
         Triple(Dest.CHANNELS, "Kanály", Icons.Outlined.LiveTv to Icons.Filled.LiveTv),
@@ -448,7 +443,8 @@ private fun BottomNav(current: Dest, onGo: (Dest) -> Unit) {
                     Modifier.weight(1f).fillMaxHeight().clickable { onGo(dest) }.padding(top = 8.dp, bottom = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(if (selected) icons.second else icons.first, null, tint = color, modifier = Modifier.size(26.dp))
+                    val icon = @Composable { m: Modifier -> Icon(if (selected) icons.second else icons.first, null, tint = color, modifier = m.size(26.dp)) }
+                    if (dest == Dest.DOWNLOADED) DownloadsTabIcon(active, icon) else icon(Modifier)
                     Spacer(Modifier.height(2.dp))
                     Text(label, fontSize = 11.sp, lineHeight = 13.sp, color = color, maxLines = 1, overflow = TextOverflow.Clip,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
@@ -689,6 +685,8 @@ fun DownloadsTab(
     state: UiState,
     onDelete: (DownloadedFile) -> Unit,
     onOpen: (DownloadedFile) -> Unit,
+    onCancel: (ActiveDownload) -> Unit,
+    onRetry: (ActiveDownload) -> Unit,
     onClearAll: () -> Unit,
     onChannel: (String?) -> Unit,
     onRevealed: () -> Unit,
@@ -714,12 +712,20 @@ fun DownloadsTab(
     val allSorted = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles) }
     // channel filter: one pill per channel that has downloads, most downloads first
     val channelOf = { f: DownloadedFile -> channelLabel(f).substringBefore(" • ") }
-    val channels = remember(allSorted) { allSorted.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } }
+    // each look at the page starts with everything in its place by date
+    val shown = LocalScreenShown.current
+    val look = remember { object { var shown = false; var count = 0 } }
+    if (shown && !look.shown) look.count++
+    look.shown = shown
+    val order = remember(look.count) { DownloadRows() }
+    val allRows = remember(allSorted, state.activeDownloads, order) { order.of(allSorted, state.activeDownloads) }
+    val channels = remember(allSorted, allRows.size) { allRows.map { it.file }.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     val channel = state.downloadsChannel?.takeIf { it in channels }
     val sortedDownloads = remember(allSorted, channel) { if (channel == null) allSorted else allSorted.filter { channelOf(it) == channel } }
+    val rows = remember(allRows, channel) { if (channel == null) allRows else allRows.filter { channelOf(it.file) == channel } }
     val context = androidx.compose.ui.platform.LocalContext.current
     val bottomBar = LocalBottomBar.current
-    if (state.downloadedFiles.isEmpty() && state.activeDownloads.isEmpty()) {
+    if (allRows.isEmpty()) {
         LibraryTitle("Stiahnuté")
         Box(modifier.fillMaxSize().padding(bottom = bottomBar), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -737,15 +743,14 @@ fun DownloadsTab(
 
     val listState = LocalScroll.current.list("downloads")
     LaunchedEffect(state.revealDownload) {
-        val row = sortedDownloads.indexOfFirst { it.localPath == state.revealDownload }
+        val row = rows.indexOfFirst { it.file.localPath == state.revealDownload }
         if (state.revealDownload == null) return@LaunchedEffect
-        // above the rows: the count, and while something downloads its heading, cards and gap
-        val above = 1 + if (state.activeDownloads.isEmpty()) 0 else state.activeDownloads.size + 2
-        if (row == 0) listState.scrollToItem(0) else if (row > 0) listState.scrollToItem(above + row)
+        // the count is above the rows
+        if (row == 0) listState.scrollToItem(0) else if (row > 0) listState.scrollToItem(1 + row)
         onRevealed()
     }
     val chips: @Composable () -> Unit = {
-        if (state.downloadedFiles.isNotEmpty() && channels.size > 1) LazyRow(
+        if (channels.size > 1) LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
         ) {
@@ -758,7 +763,6 @@ fun DownloadsTab(
     val playable = remember(allSorted) { allSorted.any { java.io.File(it.localPath).exists() } }
     // The video can leave the page for the corner (swiped small, or one from elsewhere that was there already, which a
     // look at this page must not stop): the page is then the plain list
-    val shown = LocalScreenShown.current
     // the row swiped open, shared by both lists below; leaving the page or changing the pill closes it
     var openRow by remember(shown, channel) { mutableStateOf<String?>(null) }
     val onOpenRow = { url: String? -> openRow = url; if (url != null) onSwipeTipSeen() }
@@ -784,8 +788,8 @@ fun DownloadsTab(
             LibraryTitle("Stiahnuté")
             chips()
             tip()
-            DownloadsList(state, sortedDownloads, channel, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
-                openRow, onOpenRow, onOpen = onOpen, onDelete = onDelete, onClearAll = { showClearConfirm = true })
+            DownloadsList(rows, sortedDownloads.size, channel, look.count, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
+                openRow, onOpenRow, onOpen = onOpen, onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true })
         }
     }
     if (playable) {
@@ -793,43 +797,35 @@ fun DownloadsTab(
             Column {
                 chips()
                 tip()
-                DownloadsList(state, sortedDownloads, channel, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
+                DownloadsList(rows, sortedDownloads.size, channel, look.count, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
                     onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f) },
-                    onDelete = onDelete, onClearAll = { showClearConfirm = true })
+                    onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true })
             }
         }
     }
 }
 
-/** Stiahnuté's list: downloads under way, the count (and Vymazať všetko), then the downloads. */
+/** Stiahnuté's list: the count of finished ones ([finished]) and Vymazať všetko, then the rows. [look]: see [DownloadRows]. */
 @Composable
 private fun DownloadsList(
-    state: UiState, sortedDownloads: List<DownloadedFile>, channel: String?, listState: androidx.compose.foundation.lazy.LazyListState,
-    padding: PaddingValues, scrollable: Boolean, openRow: String?, onOpenRow: (String?) -> Unit, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit, onClearAll: () -> Unit
+    rows: List<DownloadRow>, finished: Int, channel: String?, look: Int, listState: androidx.compose.foundation.lazy.LazyListState,
+    padding: PaddingValues, scrollable: Boolean, openRow: String?, onOpenRow: (String?) -> Unit, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit,
+    onCancel: (ActiveDownload) -> Unit, onRetry: (ActiveDownload) -> Unit, onClearAll: () -> Unit
 ) {
     val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) onOpenRow(null) }
-    // rows close the gap a deleted one leaves; changing the pill swaps the list at once
-    var deleted by remember(channel) { mutableStateOf(false) }
+    // rows close the gap a deleted one leaves and make room for a new one; changing the pill swaps the list at once
+    val before = remember(channel, look) { rows.size }
+    var moved by remember(channel, look) { mutableStateOf(false) }
+    val moving = moved || rows.size != before
+    if (rows.size != before) moved = true
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().pullsPlayer(listState),
         contentPadding = padding,
         userScrollEnabled = scrollable
     ) {
-        if (state.activeDownloads.isNotEmpty()) {
-            item {
-                Text("Prebieha", color = MaterialTheme.colorScheme.onBackground,
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp))
-            }
-            items(state.activeDownloads.values.toList(), key = { "active-${it.episodeUrl}" }) { dl ->
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) { ActiveDownloadCard(dl) }
-            }
-            item { Spacer(Modifier.height(4.dp)) }
-        }
-
-        if (state.downloadedFiles.isNotEmpty()) {
+        if (rows.isNotEmpty()) {
             item {
                 Row(
                     // the button's height kept when it is hidden, so the list doesn't jump between pills
@@ -837,10 +833,10 @@ private fun DownloadsList(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(com.ta3.downloader.ui.episodeCount(sortedDownloads.size), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Text(com.ta3.downloader.ui.episodeCount(finished), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp)
                     // clears every channel's downloads, so only offered when the list shows them all
-                    if (channel == null) TextButton(
+                    if (channel == null && finished > 0) TextButton(
                         onClick = onClearAll,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
@@ -860,22 +856,33 @@ private fun DownloadsList(
                     }
                 }
             }
-            itemsIndexed(sortedDownloads, key = { _, f -> f.episodeUrl }) { i, file ->
+            itemsIndexed(rows, key = { _, r -> r.file.episodeUrl }) { i, row ->
+                val file = row.file
+                val active = row.active
                 val open = openRow == file.episodeUrl
                 Column(
                     Modifier.animateItem(
-                        fadeInSpec = null,
-                        placementSpec = if (deleted) tween(260) else null,
-                        fadeOutSpec = if (deleted) tween(160) else null
+                        fadeInSpec = if (moving) tween(260) else null,
+                        placementSpec = if (moving) tween(260) else null,
+                        fadeOutSpec = if (moving) tween(160) else null
                     )
                 ) {
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
                     SwipeToDelete(
                         open, onOpen = { onOpenRow(if (it) file.episodeUrl else null) },
-                        onDelete = { deleted = true; onDelete(file) }
+                        onDelete = { moved = true; if (active != null) { onOpenRow(null); onCancel(active) } else onDelete(file) },
+                        label = if (active != null && active.status != DownloadStatus.FAILED) "Zrušiť" else "Vymazať",
+                        icon = if (active != null && active.status != DownloadStatus.FAILED) Icons.Default.Close else Icons.Outlined.Delete
                     ) {
-                        DownloadedFileCard(file, current = nowPlaying?.id == java.io.File(file.localPath).absolutePath,
-                            onOpen = { if (open) onOpenRow(null) else onOpen(it) })
+                        DownloadedFileCard(file, active, current = active == null && nowPlaying?.id == java.io.File(file.localPath).absolutePath,
+                            onCancel = { moved = true; active?.let(onCancel) },
+                            onOpen = {
+                                when {
+                                    open -> onOpenRow(null)
+                                    active == null -> onOpen(it)
+                                    active.status == DownloadStatus.FAILED -> onRetry(active)
+                                }
+                            })
                     }
                 }
             }
@@ -884,54 +891,13 @@ private fun DownloadsList(
 }
 
 @Composable
-fun ActiveDownloadCard(download: ActiveDownload) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(download.showName, color = MaterialTheme.colorScheme.primary,
-                fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(download.title, color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text(
-                    when (download.status) {
-                        DownloadStatus.RESOLVING -> "Spracúvam stream..."
-                        DownloadStatus.DONE -> "Dokončené"
-                        DownloadStatus.FAILED -> "Zlyhalo: ${download.errorMessage}"
-                        else -> "${(download.progress * 100).toInt()}% stiahnuté"
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
-                )
-                CircularProgressIndicator(
-                    progress = { download.progress },
-                    modifier = Modifier.size(28.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    strokeWidth = 3.dp
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { download.progress },
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).height(4.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
 fun DownloadedFileCard(
     file: DownloadedFile,
+    /** On its way: how it goes is shown in place of the length and size, so the row stays as it is when done. */
+    active: ActiveDownload?,
     /** Loaded in the player on top: marked as in the player's own episode list. */
     current: Boolean,
+    onCancel: () -> Unit,
     onOpen: (DownloadedFile) -> Unit
 ) {
     val channelInfo = channelLabel(file)
@@ -941,20 +907,25 @@ fun DownloadedFileCard(
     // Prime-style row: picture with the facts beside it, the title at full width under both; tap plays
     val thumbnail = remember(file.thumbnailUrl, file.episodeUrl) { downloadedThumbnail(file) }
     val durationSec by produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
-        value = MediaDuration.of(file.localPath, file.fileSizeBytes)
+        if (file.localPath.isNotEmpty()) value = MediaDuration.of(file.localPath, file.fileSizeBytes)
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().clickable { onOpen(file) }.background(if (current) accent.copy(alpha = 0.10f) else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row {
-            PictureTile(thumbnail, com.ta3.downloader.ChannelLogos.fixedLogo(file.showName), Modifier.width(132.dp), badge = false)
+            Box(Modifier.width(132.dp).clip(RoundedCornerShape(8.dp))) {
+                PictureTile(thumbnail, com.ta3.downloader.ChannelLogos.fixedLogo(file.showName), badge = false)
+                DownloadOverPicture(active, onCancel)
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(channelInfo.replace(" • ", " · "), fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val whenText = formatWhen(file.date, file.time ?: "")
                 if (whenText.isNotBlank()) Text(whenText, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
-                Text(listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
+                if (active != null) Text(progressText(active), fontSize = 12.sp, lineHeight = 16.sp,
+                    color = if (active.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else accent, maxLines = 2)
+                else Text(listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
                     fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 2)
                 if (isYouTube && file.source == "manual") Text("Stiahnuté ručne", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
                 if (current) Text("Prehráva sa", fontSize = 12.sp, lineHeight = 16.sp, color = accent, maxLines = 1)
@@ -967,43 +938,6 @@ fun DownloadedFileCard(
 }
 
 // ─── Settings Tab ──────────────────────────────────────────────────────────────
-
-// ─── Active Downloads Banner ───────────────────────────────────────────────────
-
-@Composable
-fun ActiveDownloadsBanner(downloads: List<ActiveDownload>, modifier: Modifier = Modifier, onHeight: (Int) -> Unit = {}) {
-    // Only real transfers count; "resolving" is just the page check and usually ends in a skip.
-    val inProgress = downloads.filter { it.status == DownloadStatus.DOWNLOADING }
-    // Debounce so a transfer that ends within a moment doesn't flash the banner.
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(inProgress.isNotEmpty()) {
-        if (inProgress.isNotEmpty()) { kotlinx.coroutines.delay(800); visible = true } else visible = false
-    }
-    if (inProgress.isEmpty() || !visible) return
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onHeight(0) } }
-
-    Card(
-        modifier = modifier.onSizeChanged { onHeight(it.height) }.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
-        elevation = CardDefaults.cardElevation(8.dp)
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White, strokeWidth = 2.5.dp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text("${inProgress.size} stiahnutí prebieha",
-                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(inProgress.first().title,
-                    color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
 
 /** The play button laid over episode pictures: the same dark circle everywhere, readable on any picture. */
 @Composable

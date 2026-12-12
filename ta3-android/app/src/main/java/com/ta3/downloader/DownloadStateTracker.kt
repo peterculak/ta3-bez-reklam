@@ -1,41 +1,108 @@
 package com.ta3.downloader
 
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Singleton to track running downloads across WorkManager workers and the UI.
  * Since WorkManager in this app runs in the default app process, workers
  * can directly update this singleton and the UI will reflect the changes instantly.
+ * A failed one stays until it is tried again or removed.
  */
 object DownloadStateTracker {
     private val _activeDownloads = MutableStateFlow<Map<String, ActiveDownload>>(emptyMap())
     val activeDownloads: StateFlow<Map<String, ActiveDownload>> = _activeDownloads.asStateFlow()
 
-    fun addDownload(episodeUrl: String, title: String, showName: String) {
+    /** Counts the automatic runs, so that one run's downloads are announced once. */
+    private val _autoRun = MutableStateFlow(0)
+    val autoRun: StateFlow<Int> = _autoRun.asStateFlow()
+    fun autoRunStarted() = _autoRun.update { it + 1 }
+
+    /** Automatic downloads share one worker, so each is stopped by its own job. */
+    private val jobs = ConcurrentHashMap<String, Job>()
+    fun setJob(episodeUrl: String, job: Job) {
+        jobs[episodeUrl] = job
+        job.invokeOnCompletion { jobs.remove(episodeUrl, job) }
+    }
+    fun cancelJob(episodeUrl: String) { jobs.remove(episodeUrl)?.cancel() }
+
+    /** Whether it is downloading now (a failed one is not). */
+    fun isRunning(episodeUrl: String): Boolean = _activeDownloads.value[episodeUrl]?.running == true
+
+    fun addDownload(episode: Episode, source: String?, directUrl: String? = episode.directUrl, video: Boolean = false) {
         _activeDownloads.update { current ->
-            if (current.containsKey(episodeUrl)) return@update current
-            current + (episodeUrl to ActiveDownload(episodeUrl, title, showName, 0f, DownloadStatus.RESOLVING))
+            val before = current[episode.url]
+            if (before?.running == true) return@update current
+            current + (episode.url to ActiveDownload(
+                episode, source, directUrl, video, 0f, DownloadStatus.RESOLVING,
+                // an automatic one shows once something downloads: many only find that there is no video yet
+                listed = source != "auto" || before?.listed == true
+            ))
         }
     }
 
     fun updateProgress(episodeUrl: String, progress: Float, status: DownloadStatus = DownloadStatus.DOWNLOADING) {
         _activeDownloads.update { current ->
-            val updated = current[episodeUrl]?.copy(progress = progress, status = status) ?: return@update current
-            current + (episodeUrl to updated)
+            val was = current[episodeUrl] ?: return@update current
+            // 0 is reported before the video's page is even looked at
+            if (status == DownloadStatus.DOWNLOADING && progress <= 0f) return@update current
+            // pieces fetched side by side can report out of order
+            current + (episodeUrl to was.copy(progress = maxOf(was.progress, progress), status = status, listed = true))
+        }
+    }
+
+    /** A video found in Hľadať has no date until it is looked up. */
+    fun dateFound(episodeUrl: String, date: String) {
+        _activeDownloads.update { current ->
+            val was = current[episodeUrl] ?: return@update current
+            current + (episodeUrl to was.copy(episode = was.episode.copy(date = date)))
         }
     }
 
     fun updateError(episodeUrl: String, errorMessage: String?) {
         _activeDownloads.update { current ->
-            val failed = current[episodeUrl]?.copy(status = DownloadStatus.FAILED, errorMessage = errorMessage) ?: return@update current
-            current + (episodeUrl to failed)
+            val was = current[episodeUrl] ?: return@update current
+            current + (episodeUrl to was.copy(status = DownloadStatus.FAILED, errorMessage = errorMessage, listed = true))
+        }
+    }
+
+    fun updateErrorIfRunning(episodeUrl: String) { if (isRunning(episodeUrl)) updateError(episodeUrl, null) }
+
+    /** The system stopped it; it starts over by itself. */
+    fun waitAgain(episodeUrl: String) {
+        _activeDownloads.update { current ->
+            val was = current[episodeUrl] ?: return@update current
+            current + (episodeUrl to was.copy(progress = 0f, status = DownloadStatus.RESOLVING))
         }
     }
 
     fun removeDownload(episodeUrl: String) {
         _activeDownloads.update { it - episodeUrl }
+    }
+
+    /** Takes the finished one away, unless it was started again meanwhile. */
+    fun removeFinished(episodeUrl: String) {
+        _activeDownloads.update { if (it[episodeUrl]?.status == DownloadStatus.DONE) it - episodeUrl else it }
+    }
+
+    /** Downloads left unfinished when the app was last closed. */
+    fun restoreFailed(pending: List<PendingDownload>) {
+        _activeDownloads.update { current ->
+            current + pending.filter { it.episodeUrl !in current }.associate {
+                it.episodeUrl to ActiveDownload(it.episode(), it.source, it.directUrl, it.video, 0f, DownloadStatus.FAILED, listed = true, failureSeen = true)
+            }
+        }
+    }
+
+    /** Stiahnuté was opened: its tab needs no dot for these any more. */
+    fun failuresSeen() {
+        _activeDownloads.update { current ->
+            if (current.values.none { it.status == DownloadStatus.FAILED && !it.failureSeen }) current
+            else current.mapValues { (_, d) -> if (d.status == DownloadStatus.FAILED) d.copy(failureSeen = true) else d }
+        }
     }
 }

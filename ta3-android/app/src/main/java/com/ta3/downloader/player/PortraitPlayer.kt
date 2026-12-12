@@ -750,7 +750,7 @@ internal fun PortraitPlayer(
 @Composable
 internal fun KeepDrawing(view: android.view.TextureView, mini: MiniPicture, playing: Boolean) {
     LaunchedEffect(view) {
-        androidx.compose.runtime.snapshotFlow { listOf(mini.m.value, mini.off.value, mini.alpha(), mini.big.value, mini.lift.value) }.collect { view.invalidate() }
+        androidx.compose.runtime.snapshotFlow { listOf(mini.m.value, mini.off.value, mini.alpha(), mini.big.value) }.collect { view.invalidate() }
     }
     LaunchedEffect(view, playing) {
         while (playing) {

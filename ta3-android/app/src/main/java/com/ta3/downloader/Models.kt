@@ -83,7 +83,9 @@ data class PendingDownload(
     @field:SerializedName("video") val video: Boolean = false,
     /** Picture of the episode, carried over to the finished download. */
     @field:SerializedName("thumbnailUrl") val thumbnailUrl: String? = null
-)
+) {
+    fun episode() = Episode(title = title, date = date, time = time, url = episodeUrl, showName = showName, thumbnailUrl = thumbnailUrl)
+}
 
 enum class DownloadStatus {
     IDLE,
@@ -93,14 +95,28 @@ enum class DownloadStatus {
     FAILED
 }
 
+/** [progress] 0f..1f. [listed]: it has a row in Stiahnuté. [failureSeen]: it failed and the user has seen it. */
 data class ActiveDownload(
-    val episodeUrl: String,
-    val title: String,
-    val showName: String,
-    val progress: Float,        // 0f..1f
+    val episode: Episode,
+    val source: String?,
+    val directUrl: String?,
+    val video: Boolean,
+    val progress: Float,
     val status: DownloadStatus,
-    val errorMessage: String? = null
-)
+    val errorMessage: String? = null,
+    val listed: Boolean = true,
+    val failureSeen: Boolean = false,
+    val startedAt: Long = System.currentTimeMillis()
+) {
+    val running get() = status == DownloadStatus.RESOLVING || status == DownloadStatus.DOWNLOADING
+
+    /** The download it is going to be, so that its row looks and sorts like one; there is no file yet. */
+    fun asFile() = DownloadedFile(
+        episodeUrl = episode.url, title = episode.title, date = episode.date, showName = episode.showName, localPath = "",
+        fileSizeBytes = 0, downloadedAt = startedAt, source = source, thumbnailUrl = episode.thumbnailUrl,
+        time = episode.time.takeIf { it.isNotBlank() }
+    )
+}
 
 // ─── JOJ Archive Models ────────────────────────────────────────────────────────
 

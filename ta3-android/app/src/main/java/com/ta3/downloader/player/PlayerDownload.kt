@@ -73,8 +73,8 @@ private object PrehrajLookup {
 
     fun start(app: Context, item: MediaItem, episode: Episode) {
         val url = episode.url
-        if (DownloadStateTracker.activeDownloads.value.containsKey(url)) return
-        DownloadStateTracker.addDownload(url, episode.title, episode.showName)
+        if (DownloadStateTracker.isRunning(url)) return
+        DownloadStateTracker.addDownload(episode, "manual")
         jobs[url] = scope.launch {
             try {
                 val stream = withContext(Dispatchers.IO) { PlayResolver.resolve(Playback.episodeOf(item)) }

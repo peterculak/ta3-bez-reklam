@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -52,12 +53,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * A row that slides left with the finger and uncovers a red "Vymazať", which stays until used or closed. Only a tap
+ * A row that slides left with the finger and uncovers a red "Vymazať" ([label]), which stays until used or closed. Only a tap
  * on it deletes, however far or fast the swipe. [open] is kept by the list, so that only one row is open at a time;
  * [onOpen] is also told false the moment a swipe begins on a closed row, which closes the others.
  */
 @Composable
-internal fun SwipeToDelete(open: Boolean, onOpen: (Boolean) -> Unit, onDelete: () -> Unit, content: @Composable () -> Unit) {
+internal fun SwipeToDelete(open: Boolean, onOpen: (Boolean) -> Unit, onDelete: () -> Unit, label: String = "Vymazať", icon: ImageVector = Icons.Outlined.Delete, content: @Composable () -> Unit) {
     var offset by remember { mutableFloatStateOf(0f) }
     var width by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf(false) }
@@ -77,7 +78,7 @@ internal fun SwipeToDelete(open: Boolean, onOpen: (Boolean) -> Unit, onDelete: (
 
     Box(
         Modifier.fillMaxWidth()
-            .semantics { customActions = listOf(CustomAccessibilityAction("Vymazať") { onDelete(); true }) }
+            .semantics { customActions = listOf(CustomAccessibilityAction(label) { onDelete(); true }) }
             .draggable(
                 rememberDraggableState { offset = (offset + it).coerceIn(-width.toFloat(), 0f) },
                 Orientation.Horizontal,
@@ -102,9 +103,9 @@ internal fun SwipeToDelete(open: Boolean, onOpen: (Boolean) -> Unit, onDelete: (
                     .padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(Icons.Outlined.Delete, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.height(4.dp))
-                Text("Vymazať", color = Color.White, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(label, color = Color.White, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
         Box(Modifier.graphicsLayer { translationX = offset }) { content() }

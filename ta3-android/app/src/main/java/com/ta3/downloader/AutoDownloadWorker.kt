@@ -3,10 +3,10 @@ package com.ta3.downloader
 import android.content.Context
 import android.util.Log
 import androidx.work.*
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -83,6 +83,7 @@ class AutoDownloadWorker(
         }
 
         StaleTempCleaner.run(applicationContext)
+        DownloadStateTracker.autoRunStarted()
 
         val downloaded = mutableListOf<String>() // show display names of successful downloads
 
@@ -90,7 +91,19 @@ class AutoDownloadWorker(
         var runDates: Set<String> = emptySet()
 
         kotlinx.coroutines.coroutineScope {
-            val jobs = mutableListOf<kotlinx.coroutines.Deferred<Unit>>()
+            val jobs = mutableListOf<Job>()
+            fun fetch(episode: Episode, name: String, directUrl: String? = null, source: String? = "auto", video: Boolean = false) {
+                if (DownloadStateTracker.isRunning(episode.url)) return
+                // known before it starts, so that it can be cancelled from its first moment
+                val job = launch(start = CoroutineStart.LAZY) {
+                    if (download(episode, directUrl, source, video)) {
+                        synchronized(downloaded) { if (name !in downloaded) downloaded.add(name) }
+                    }
+                }
+                DownloadStateTracker.setJob(episode.url, job)
+                jobs.add(job)
+                job.start()
+            }
 
             // --- Retry pending downloads ---
             val today = todayString()
@@ -102,65 +115,17 @@ class AutoDownloadWorker(
             val pendingUrls = pending.map { it.episodeUrl }.toSet()
             for (p in pending) {
                 if (!DownloadManager.shouldRetryPending(p, dates)) {
+                    // asked for by the user and out of attempts: its row stays, to be tried again or removed by hand
+                    if (p.source == "manual") continue
                     AppLogger.w(TAG, "Dropping pending download (${p.source ?: "unknown origin"}, ${p.date}, attempt ${p.attemptCount}): ${p.title}")
                     downloadManager.clearPending(p.episodeUrl)
+                    DownloadStateTracker.removeDownload(p.episodeUrl)
                     continue
                 }
                 
-                val job = async {
-                    val episode = Episode(title=p.title, date=p.date, time=p.time, url=p.episodeUrl, showName=p.showName, thumbnailUrl=p.thumbnailUrl)
-                    try {
-                        AppLogger.d(TAG, "Retrying pending download: ${episode.title} (Attempt ${p.attemptCount + 1})")
-                        downloadManager.markPending(episode, p.directUrl, source = p.source, video = p.video)
-                        DownloadStateTracker.addDownload(episode.url, episode.title, episode.showName)
-                        
-                        if (p.directUrl != null) {
-                            downloadManager.downloadDirectMp4(episode, p.directUrl, source = p.source) { progress ->
-                                DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                            }
-                        } else if (episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || CustomChannelManager.getAllYouTubeChannels().any { it.name == episode.showName }) {
-                            if (p.video) {
-                                downloadManager.downloadYouTubeVideo(episode, source = p.source) { progress ->
-                                    DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                                }
-                            } else {
-                                downloadManager.downloadYouTubeAudio(episode, source = p.source) { progress ->
-                                    DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                                }
-                            }
-                        } else {
-                            downloadManager.download(episode, source = p.source) { progress ->
-                                DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                            }
-                        }
-                        
-                        downloadManager.markComplete(episode.url)
-                        DownloadStateTracker.updateProgress(episode.url, 1f, DownloadStatus.DONE)
-                        synchronized(downloaded) {
-                            if (!downloaded.contains(episode.showName)) {
-                                downloaded.add(episode.showName)
-                            }
-                        }
-                        AppLogger.d(TAG, "Done retrying: ${episode.title}")
-                        
-                        kotlinx.coroutines.delay(1500)
-                        DownloadStateTracker.removeDownload(episode.url)
-                    } catch (e: NoVideoException) {
-                        AppLogger.i(TAG, "No video on page yet, dropping retry: ${episode.title} (${e.pageUrl})")
-                        downloadManager.clearPending(episode.url)
-                        DownloadStateTracker.removeDownload(episode.url)
-                    } catch (e: Exception) {
-                        AppLogger.e(TAG, "Failed to retry download ${episode.title}: ${e.message}")
-                        // Members-only videos can never succeed; stop the 5-minute retry loop.
-                        if (e.message?.contains("only available for members") == true) {
-                            downloadManager.clearPending(episode.url); downloadManager.tombstone(episode.url)
-                        } else downloadManager.markFailed(episode.url)
-                        DownloadStateTracker.updateError(episode.url, e.message)
-                        kotlinx.coroutines.delay(4000)
-                        DownloadStateTracker.removeDownload(episode.url)
-                    }
-                }
-                jobs.add(job)
+                // started in the app and still on its way
+                if (DownloadStateTracker.isRunning(p.episodeUrl)) continue
+                fetch(p.episode(), p.showName, p.directUrl, p.source, p.video)
             }
 
             val isRetryOnly = inputData.getBoolean("is_retry_only", false)
@@ -186,40 +151,7 @@ class AutoDownloadWorker(
                                 continue
                             }
 
-                            val job = async {
-                                try {
-                                    AppLogger.d(TAG, "Downloading: ${episode.title}")
-                                    downloadManager.markPending(episode, source = "auto")
-                                    DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
-                                    
-                                    downloadManager.download(episode, source = "auto") { progress ->
-                                        DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                                    }
-                                    
-                                    downloadManager.markComplete(episode.url)
-                                    DownloadStateTracker.updateProgress(episode.url, 1f, DownloadStatus.DONE)
-                                    synchronized(downloaded) {
-                                        if (!downloaded.contains(show.displayName)) {
-                                            downloaded.add(show.displayName)
-                                        }
-                                    }
-                                    AppLogger.d(TAG, "Done: ${episode.title}")
-                                    
-                                    kotlinx.coroutines.delay(1500)
-                                    DownloadStateTracker.removeDownload(episode.url)
-                                } catch (e: NoVideoException) {
-                                    AppLogger.i(TAG, "No video on page yet, skipping (will recheck next run): ${episode.title} (${e.pageUrl})")
-                                    downloadManager.clearPending(episode.url)
-                                    DownloadStateTracker.removeDownload(episode.url)
-                                } catch (e: Exception) {
-                                    AppLogger.e(TAG, "Failed to download ${episode.title}: ${e.message}")
-                                    downloadManager.markFailed(episode.url)
-                                    DownloadStateTracker.updateError(episode.url, e.message)
-                                    kotlinx.coroutines.delay(4000)
-                                    DownloadStateTracker.removeDownload(episode.url)
-                                }
-                            }
-                            jobs.add(job)
+                            fetch(episode, show.displayName)
                         }
 
                     } catch (e: Exception) {
@@ -270,36 +202,7 @@ class AutoDownloadWorker(
                             continue
                         }
 
-                        val job = async {
-                            try {
-                                AppLogger.d(TAG, "Downloading STVR: ${episode.title}")
-                                downloadManager.markPending(episode, source = "auto")
-                                DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
-
-                                downloadManager.download(episode, source = "auto") { progress ->
-                                    DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                                }
-
-                                downloadManager.markComplete(episode.url)
-                                DownloadStateTracker.updateProgress(episode.url, 1f, DownloadStatus.DONE)
-                                synchronized(downloaded) {
-                                    if (!downloaded.contains(show.displayName)) {
-                                        downloaded.add(show.displayName)
-                                    }
-                                }
-                                AppLogger.d(TAG, "Done STVR: ${episode.title}")
-
-                                kotlinx.coroutines.delay(1500)
-                                DownloadStateTracker.removeDownload(episode.url)
-                            } catch (e: Exception) {
-                                AppLogger.e(TAG, "Failed to download STVR ${episode.title}: ${e.message}")
-                                downloadManager.markFailed(episode.url)
-                                DownloadStateTracker.updateError(episode.url, e.message)
-                                kotlinx.coroutines.delay(4000)
-                                DownloadStateTracker.removeDownload(episode.url)
-                            }
-                        }
-                        jobs.add(job)
+                        fetch(episode, show.displayName)
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch STVR ${show.displayName}: ${e.message}")
@@ -327,36 +230,7 @@ class AutoDownloadWorker(
                             continue
                         }
 
-                        val job = async {
-                            try {
-                                AppLogger.d(TAG, "Downloading .týždeň: ${episode.title}")
-                                downloadManager.markPending(episode, source = "auto")
-                                DownloadStateTracker.addDownload(episode.url, episode.title, show.displayName)
-
-                                downloadManager.download(episode, source = "auto") { progress ->
-                                    DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                                }
-
-                                downloadManager.markComplete(episode.url)
-                                DownloadStateTracker.updateProgress(episode.url, 1f, DownloadStatus.DONE)
-                                synchronized(downloaded) {
-                                    if (!downloaded.contains(show.displayName)) {
-                                        downloaded.add(show.displayName)
-                                    }
-                                }
-                                AppLogger.d(TAG, "Done .týždeň: ${episode.title}")
-
-                                kotlinx.coroutines.delay(1500)
-                                DownloadStateTracker.removeDownload(episode.url)
-                            } catch (e: Exception) {
-                                AppLogger.e(TAG, "Failed to download .týždeň ${episode.title}: ${e.message}")
-                                downloadManager.markFailed(episode.url)
-                                DownloadStateTracker.updateError(episode.url, e.message)
-                                kotlinx.coroutines.delay(4000)
-                                DownloadStateTracker.removeDownload(episode.url)
-                            }
-                        }
-                        jobs.add(job)
+                        fetch(episode, show.displayName)
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch .týždeň ${show.displayName}: ${e.message}")
@@ -394,45 +268,8 @@ class AutoDownloadWorker(
                             continue
                         }
 
-                        val job = async {
-                            try {
-                                AppLogger.d(TAG, "Downloading YouTube: ${episode.title}")
-                                downloadManager.markPending(episode, episode.directUrl, source = "auto")
-                                DownloadStateTracker.addDownload(episode.url, episode.title, channel.displayName)
-
-                                if (episode.directUrl != null) {
-                                    // website channels (joj24): the episode is a plain MP4
-                                    downloadManager.downloadDirectMp4(episode, episode.directUrl, source = "auto") { progress ->
-                                        DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                                    }
-                                } else {
-                                    downloadManager.downloadYouTubeAudio(episode, source = "auto") { progress ->
-                                        DownloadStateTracker.updateProgress(episode.url, progress, DownloadStatus.DOWNLOADING)
-                                    }
-                                }
-
-                                downloadManager.markComplete(episode.url)
-                                DownloadStateTracker.updateProgress(episode.url, 1f, DownloadStatus.DONE)
-                                synchronized(downloaded) {
-                                    if (!downloaded.contains(channel.displayName)) {
-                                        downloaded.add(channel.displayName)
-                                    }
-                                }
-                                AppLogger.d(TAG, "Done YouTube: ${episode.title}")
-
-                                kotlinx.coroutines.delay(1500)
-                                DownloadStateTracker.removeDownload(episode.url)
-                            } catch (e: Exception) {
-                                AppLogger.e(TAG, "Failed to download YouTube ${episode.title}: ${e.message}")
-                                if (e.message?.contains("only available for members") == true) {
-                                    downloadManager.clearPending(episode.url); downloadManager.tombstone(episode.url)
-                                } else downloadManager.markFailed(episode.url)
-                                DownloadStateTracker.updateError(episode.url, e.message)
-                                kotlinx.coroutines.delay(4000)
-                                DownloadStateTracker.removeDownload(episode.url)
-                            }
-                        }
-                        jobs.add(job)
+                        // website channels (joj24) carry a plain MP4
+                        fetch(episode, channel.displayName, episode.directUrl)
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch YouTube ${channel.displayName}: ${e.message}")
@@ -441,13 +278,13 @@ class AutoDownloadWorker(
             }
 
             // Wait for all concurrent downloads to finish
-            jobs.forEach { it.await() }
+            jobs.joinAll()
         }
 
         // If any of today's episodes are still pending (failed this run), schedule a
         // WiFi-triggered retry. WorkManager will fire it automatically when WiFi reconnects,
         // even if the app is not running.
-        val stillPending = downloadManager.loadPendingDownloads().any { it.date in runDates }
+        val stillPending = downloadManager.loadPendingDownloads().any { it.date in runDates && DownloadManager.shouldRetryPending(it, runDates) }
 
         // Remember the day only when every source could be read: otherwise the next run looks back again.
         if (!inputData.getBoolean("is_retry_only", false) && !fetchFailed.get()) {
@@ -469,6 +306,47 @@ class AutoDownloadWorker(
 
         AppLogger.i(TAG, "AutoDownloadWorker done — downloaded ${downloaded.size} episodes")
         return Result.success()
+    }
+
+    /** Downloads one episode, of any source, showing how it goes; true when it is there. */
+    private suspend fun download(episode: Episode, directUrl: String?, source: String?, video: Boolean): Boolean {
+        val onProgress = { p: Float -> DownloadStateTracker.updateProgress(episode.url, p) }
+        try {
+            AppLogger.d(TAG, "Downloading: ${episode.title} (${episode.showName}, ${source ?: "unknown origin"})")
+            DownloadStateTracker.addDownload(episode, source, directUrl, video)
+            downloadManager.markPending(episode, directUrl, source = source, video = video)
+            when {
+                directUrl != null -> downloadManager.downloadDirectMp4(episode, directUrl, source = source, onProgress = onProgress)
+                PlayResolver.isYoutube(episode) && video -> downloadManager.downloadYouTubeVideo(episode, source = source, onProgress = onProgress)
+                PlayResolver.isYoutube(episode) -> downloadManager.downloadYouTubeAudio(episode, source = source, onProgress = onProgress)
+                else -> downloadManager.download(episode, source = source, onProgress = onProgress)
+            }
+            downloadManager.markComplete(episode.url)
+            DownloadStateTracker.updateProgress(episode.url, 1f, DownloadStatus.DONE)
+            AppLogger.d(TAG, "Done: ${episode.title}")
+            kotlinx.coroutines.delay(1500)
+            DownloadStateTracker.removeFinished(episode.url)
+            return true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // cancelled in the app: its row is gone already; stopped by the system: it waits for the next run
+            DownloadStateTracker.updateErrorIfRunning(episode.url)
+            throw e
+        } catch (e: NoVideoException) {
+            AppLogger.i(TAG, "No video on page yet, skipping (will recheck next run): ${episode.title} (${e.pageUrl})")
+            downloadManager.clearPending(episode.url)
+            if (source == "manual") DownloadStateTracker.updateError(episode.url, NO_VIDEO_YET) else DownloadStateTracker.removeDownload(episode.url)
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Failed to download ${episode.title}: ${e.message}")
+            if (e.message?.contains("only available for members") == true) {
+                // can never succeed: no more retries
+                downloadManager.clearPending(episode.url); downloadManager.tombstone(episode.url)
+                DownloadStateTracker.removeDownload(episode.url)
+            } else {
+                downloadManager.markFailed(episode.url)
+                DownloadStateTracker.updateError(episode.url, null)
+            }
+        }
+        return false
     }
 
     /** Gives older downloads the picture of their episode when a fresh list shows it. Never fails the run. */

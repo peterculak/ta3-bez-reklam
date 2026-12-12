@@ -156,7 +156,8 @@ class DownloadManager(private val context: Context) {
 
     /** A video found in Hľadať comes without its date; looking its streams up has told it. */
     private fun dated(e: Episode): Episode =
-        if (e.date.isNotBlank()) e else e.copy(date = YouTubeScraper.publishedOn(e.url) ?: java.time.LocalDate.now().toString())
+        if (e.date.isNotBlank()) e
+        else e.copy(date = YouTubeScraper.publishedOn(e.url) ?: java.time.LocalDate.now().toString()).also { DownloadStateTracker.dateFound(e.url, it.date) }
 
     private val registryMutex = kotlinx.coroutines.sync.Mutex()
 

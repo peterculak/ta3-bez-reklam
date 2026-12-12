@@ -522,15 +522,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun observeActiveDownloads() {
         viewModelScope.launch {
+            var done = emptySet<String>()
             DownloadStateTracker.activeDownloads.collect { activeMap ->
-                _state.update { state ->
-                    val anyJustFinished = activeMap.values.any { it.status == DownloadStatus.DONE }
-                    if (anyJustFinished) {
-                        loadRegistry()
-                    }
-                    state.copy(activeDownloads = activeMap)
-                }
+                _state.update { it.copy(activeDownloads = activeMap) }
+                val nowDone = activeMap.values.filter { it.status == DownloadStatus.DONE }.map { it.episode.url }.toSet()
+                if ((nowDone - done).isNotEmpty()) loadRegistry()
+                done = nowDone
             }
+        }
+        viewModelScope.launch {
+            val have = downloadManager.loadRegistry().map { it.episodeUrl }.toSet()
+            DownloadStateTracker.restoreFailed(downloadManager.loadPendingDownloads().filter { it.episodeUrl !in have })
         }
     }
 
@@ -540,6 +542,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteDownload(episodeUrl: String) {
         viewModelScope.launch {
             downloadManager.deleteDownload(episodeUrl)
+            DownloadStateTracker.removeFinished(episodeUrl)
             _state.update { it.copy(downloadedFiles = it.downloadedFiles.filter { f -> f.episodeUrl != episodeUrl }) }
         }
     }
@@ -550,6 +553,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(downloadedFiles = emptyList()) }
         }
     }
+
+    fun retryDownload(failed: ActiveDownload) = DownloadEpisodeWorker.retry(getApplication(), failed)
 
     fun cancelDownload(episodeUrl: String) = DownloadEpisodeWorker.stop(getApplication(), episodeUrl)
 
