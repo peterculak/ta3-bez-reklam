@@ -292,6 +292,40 @@ object Playback {
     }
 
     /**
+     * The online episode a TV plays for [item], or null when there is none: a file on the phone that names no source.
+     * A downloaded episode plays its online original.
+     */
+    fun tvEpisodeOf(item: MediaItem?): Episode? {
+        item ?: return null
+        val uri = item.localConfiguration?.uri ?: return null
+        val ex = item.mediaMetadata.extras
+        val title = item.mediaMetadata.title?.toString().orEmpty()
+        return if (uri.scheme == "file") {
+            val url = ex?.getString(EXTRA_EPISODE)?.takeIf { it.startsWith("http") || isSeriesKey(it) } ?: return null
+            Episode(
+                title = title, date = "", url = url, showName = ex.getString(EXTRA_SHOW).orEmpty(),
+                // a series episode is found by name: "Simpsonovi S05E03 · Name"
+                directUrl = if (isSeriesKey(url)) title.substringBefore(" · ") else null
+            )
+        } else episodeOf(item)
+    }
+
+    /** The file [item] plays on the phone, if it is a download that is still there. */
+    fun fileOf(item: MediaItem): File? =
+        item.localConfiguration?.uri?.takeIf { it.scheme == "file" }?.path?.let(::File)?.takeIf { it.exists() }
+
+    /**
+     * The address of the YouTube video the phone has to fetch before a TV can play [item] ([TvVideos]); null for
+     * anything else, and for a video downloaded with its picture.
+     */
+    fun tvFetchOf(item: MediaItem?): String? = item?.takeIf { fileOf(it)?.extension != "mp4" }
+        ?.let(::tvEpisodeOf)?.takeIf { com.ta3.downloader.PlayResolver.isYoutube(it) }?.url
+
+    /** The stream [item] already has, if it is an online one that has been looked up. */
+    fun streamOf(item: MediaItem): String? =
+        item.localConfiguration?.uri?.takeIf { it.scheme == "http" || it.scheme == "https" }?.toString()
+
+    /**
      * What the player's download button downloads for [item], or null when it has none: a file on the phone, or a
      * stream that names no source (a loose Prehraj.to search result). Saved under the item's id, so the button and
      * the show pages find it again. A Prehraj.to item's [Episode.directUrl] is its file's stream (null until looked up).

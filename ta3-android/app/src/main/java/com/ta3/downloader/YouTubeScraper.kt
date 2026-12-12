@@ -434,9 +434,10 @@ object YouTubeScraper {
     }
 
     /**
-     * Resolve the highest quality video-only stream and audio stream for a YouTube video.
+     * Resolve the highest quality video-only stream and audio stream for a YouTube video. [forTv]: the best one any
+     * TV plays (H.264, up to 1080p).
      */
-    suspend fun resolveHighestQualityVideoAndAudio(videoUrl: String): Triple<String, String, Long> = withContext(Dispatchers.IO) {
+    suspend fun resolveHighestQualityVideoAndAudio(videoUrl: String, forTv: Boolean = false): Triple<String, String, Long> = withContext(Dispatchers.IO) {
         ensureInitialized()
         AppLogger.d(TAG, "Resolving highest quality video and audio URLs for: $videoUrl")
 
@@ -466,7 +467,10 @@ object YouTubeScraper {
                    .replace(Regex("\\?range=[0-9]+-[0-9]+$"), "")
 
         // Find best video stream
-        var bestVideo = streamInfo.videoOnlyStreams?.maxByOrNull { 
+        val videos = streamInfo.videoOnlyStreams?.filter {
+            !forTv || (it.codec?.startsWith("avc1") == true && (it.resolution?.substringBefore('p')?.toIntOrNull() ?: 0) in 1..1080)
+        }
+        var bestVideo = videos?.maxByOrNull { 
             it.resolution?.replace(Regex("[^0-9]"), "")?.toIntOrNull() ?: 0 
         }
         if (bestVideo == null) {

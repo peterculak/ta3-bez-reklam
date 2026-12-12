@@ -79,6 +79,11 @@ object Joj24Scraper {
         } catch (e: Exception) { contentUrl }
     }
 
+    /** The video file of the article at [url]. */
+    suspend fun videoOf(url: String, showName: String): String = withContext(Dispatchers.IO) {
+        parseArticle(url, get(url), showName)?.directUrl ?: throw Exception("No video in $url")
+    }
+
     private fun get(url: String): String {
         val req = Request.Builder().url(url).header("User-Agent", UA).header("Accept-Language", "sk,en;q=0.8").build()
         return client.newCall(req).execute().use { resp ->

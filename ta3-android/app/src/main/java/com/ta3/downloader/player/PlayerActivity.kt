@@ -292,6 +292,7 @@ private fun VideoArea(
             )
         }
         OnlinePictureView(picture)
+        TvLabel(Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
         // Tap shows/hides the controls; double tap on the right/left half skips 10 s forward/back; swipe up opens
         // the episodes (full screen)
         val swipeUp by androidx.compose.runtime.rememberUpdatedState(onPanel)
@@ -386,6 +387,7 @@ private fun VideoArea(
                         }
                         // download · full screen
                         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                            TvButton(c.currentMediaItem, touch)
                             PlayerDownloadButton(c, c.currentMediaItem, touch)
                             IconButton(onClick = { touch(); onFullscreen(!landscape) }) {
                                 Icon(if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White)

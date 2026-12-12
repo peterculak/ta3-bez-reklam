@@ -244,6 +244,7 @@ internal fun rememberPlayerSnapshot(c: MediaController): PlayerSnapshot {
     // a downloaded episode's online picture (Video / Audio button), shared by both layouts so turning the phone
     // doesn't load it again
     val picture = rememberOnlinePicture(c, tick)
+    TvDiscovery()
     return PlayerSnapshot(tick, position, queue, c.currentMediaItemIndex, picture)
 }
 
@@ -471,6 +472,7 @@ internal fun PortraitPlayer(
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
             OnlinePictureView(picture)
+            TvLabel(Modifier.align(Alignment.BottomStart))
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val half = constraints.maxWidth / 2f
                 Box(
@@ -568,6 +570,7 @@ internal fun PortraitPlayer(
                     .then(pictureDrag),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                TvButton(c.currentMediaItem, touch)
                 PlayerDownloadButton(c, c.currentMediaItem, touch)
                 IconButton(onClick = { touch(); onFullscreen(true) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp))

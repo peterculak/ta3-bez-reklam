@@ -69,13 +69,19 @@ fun MiniPlayer(onOpen: () -> Unit) {
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
             )
             androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
-            Text(
-                current.title,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            val tv = com.ta3.downloader.player.Tv.device
+            Column(Modifier.weight(1f)) {
+                Text(
+                    current.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (tv != null) 1 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (tv != null) Text(
+                    if (com.ta3.downloader.player.Tv.fetched != null) com.ta3.downloader.player.Tv.status(tv) else "Na TV: $tv", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             IconButton(onClick = {
                 Playback.controllerOrNull()?.let { if (it.isPlaying) it.pause() else it.play() }
             }, modifier = Modifier.size(44.dp)) {

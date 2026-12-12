@@ -13,6 +13,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.android.gms.cast.framework.CastSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +28,9 @@ import kotlinx.coroutines.launch
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    /** The phone's own player, and the TV's while casting. */
+    private var phone: ExoPlayer? = null
+    private var tv: TvPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var currentId: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -54,24 +58,7 @@ class PlaybackService : MediaSessionService() {
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
-        player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) save(player) }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                // The previous episode played to its end: next time it starts from the beginning
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) currentId?.let { PlaybackPositions.markFinished(this@PlaybackService, it) }
-                currentId = mediaItem?.mediaId
-                resolveAround(player)
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && mediaItem != null) {
-                    val at = PlaybackPositions.resumeAt(this@PlaybackService, mediaItem.mediaId)
-                    if (at > 0) player.seekTo(at)
-                }
-            }
-            // A placeholder that got prepared before its stream was found fails; the lookup prepares it again
-            override fun onPlayerError(error: PlaybackException) { resolveAround(player) }
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) player.currentMediaItem?.let { PlaybackPositions.markFinished(this@PlaybackService, it.mediaId) }
-            }
-        })
+        player.addListener(listenerFor(player))
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, com.ta3.downloader.MainActivity::class.java).setAction(com.ta3.downloader.MainActivity.ACTION_OPEN_PLAYER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -79,17 +66,79 @@ class PlaybackService : MediaSessionService() {
         )
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()
         handler.post(saver)
+        phone = player
+        Tv.connect(this, tvSessions)
+    }
+
+    /** Keeps positions and looks up streams; the phone's player and the TV ([TvPlayer]) both report here. */
+    private fun listenerFor(player: Player) = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) save(player) }
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // The previous episode played to its end: next time it starts from the beginning
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) currentId?.let { PlaybackPositions.markFinished(this@PlaybackService, it) }
+            currentId = mediaItem?.mediaId
+            resolveAround(player)
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && mediaItem != null) {
+                val at = PlaybackPositions.resumeAt(this@PlaybackService, mediaItem.mediaId)
+                if (at > 0) player.seekTo(at)
+            }
+        }
+        // A placeholder that got prepared before its stream was found fails; the lookup prepares it again
+        override fun onPlayerError(error: PlaybackException) { resolveAround(player) }
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_ENDED) player.currentMediaItem?.let { PlaybackPositions.markFinished(this@PlaybackService, it.mediaId) }
+        }
+    }
+
+    /** Casting began or ended: the session, and with it every screen and the notification, moves to the other player. */
+    private val tvSessions = object : Tv.Sessions {
+        override fun onTv(cast: CastSession) {
+            tv?.let { it.attach(cast); return } // the same TV, back after a dropped connection
+            val from = phone ?: return
+            val to = TvPlayer(this@PlaybackService, cast)
+            to.addListener(listenerFor(to))
+            tv = to
+            hand(from, to, play = from.mediaItemCount > 0) // picking a TV means play, paused here or not
+            from.stop()
+            from.clearMediaItems()
+        }
+
+        override fun onPhone(play: Boolean) {
+            val from = tv ?: return
+            val to = phone ?: return
+            tv = null
+            hand(from, to, play)
+            from.release()
+        }
+    }
+
+    /** Moves the queue, the place in it and the speed from one player to the other, and the session with them. */
+    private fun hand(from: Player, to: Player, play: Boolean) {
+        save(from)
+        val items = (0 until from.mediaItemCount).map { from.getMediaItemAt(it) }
+        val index = from.currentMediaItemIndex
+        val position = from.currentPosition
+        val speed = from.playbackParameters
+        from.pause()
+        to.playWhenReady = play
+        to.playbackParameters = speed
+        if (items.isNotEmpty()) {
+            to.setMediaItems(items, index, position)
+            to.prepare()
+        }
+        session?.player = to
     }
 
     /** Looks up the streams of the playing episode and the next one, if they are online placeholders. */
-    private fun resolveAround(player: ExoPlayer) {
+    private fun resolveAround(player: Player) {
+        if (player is TvPlayer) return // looks up its own
         val i = player.currentMediaItemIndex
         if (i < 0 || i >= player.mediaItemCount) return
         resolve(player, i)
         if (i + 1 < player.mediaItemCount) resolve(player, i + 1)
     }
 
-    private fun resolve(player: ExoPlayer, index: Int) {
+    private fun resolve(player: Player, index: Int) {
         val item = player.getMediaItemAt(index)
         if (!Playback.isPending(item) || !resolving.add(item.mediaId)) return
         scope.launch {
@@ -135,11 +184,15 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         handler.removeCallbacks(saver)
         scope.cancel()
+        Tv.disconnect(this)
         session?.run {
             save(player)
-            player.release()
             release()
         }
+        tv?.release()
+        phone?.release()
+        tv = null
+        phone = null
         session = null
         super.onDestroy()
     }

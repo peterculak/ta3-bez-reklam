@@ -57,7 +57,9 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val item = c.currentMediaItem
-    val episode = remember(item?.mediaId) { Playback.onlineEpisodeOf(item) }
+    val episode = remember(item?.mediaId, Tv.device) {
+        if (Tv.device != null) null else Playback.onlineEpisodeOf(item) // a TV shows the video itself
+    }
     val want = VideoSwap.wanted && episode != null
 
     var url by remember(item?.mediaId) { mutableStateOf<String?>(null) }

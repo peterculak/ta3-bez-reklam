@@ -691,7 +691,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val url = PlayResolver.resolve(episode)
                 AppLogger.i("Play", "Play ${episode.title}: ${url.take(80)}")
-                com.ta3.downloader.ui.playUrl(context, url, episode.title, referer = null, artworkUrl = episode.thumbnailUrl)
+                com.ta3.downloader.ui.playUrl(context, url, episode.title, referer = null, artworkUrl = episode.thumbnailUrl, id = episode.url)
             } catch (e: Exception) {
                 AppLogger.e("Play", "Play failed for ${episode.title}: ${e.message}")
                 android.widget.Toast.makeText(context, "Nepodarilo sa prehrať: ${e.message}", android.widget.Toast.LENGTH_LONG).show()

@@ -59,6 +59,11 @@
             </intent-filter>
         </service>
 
+        <!-- Playing on a TV (Google Cast): which receiver to use, see player/Tv.kt -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.ta3.downloader.player.TvOptions" />
+
         <activity
             android:name=".player.PlayerActivity"
             android:launchMode="singleTop"

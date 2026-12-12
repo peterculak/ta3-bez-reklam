@@ -57,6 +57,7 @@ internal fun PagePlayer(
         val currentId = c.currentMediaItem?.mediaId
         when {
             queue == listed && c.playbackState != Player.STATE_IDLE -> {}
+            Tv.device != null && c.mediaItemCount > 0 -> {}   // a look at the list doesn't stop the TV
             currentId in listed && c.isPlaying -> {}   // playing one of them: carry on
             else -> Playback.loadFiles(context, files, at = currentId)
         }

@@ -42,3 +42,6 @@
 -dontwarn jdk.dynalink.linker.support.CompositeTypeBasedGuardingDynamicLinker
 -dontwarn jdk.dynalink.linker.support.Guards
 -dontwarn jdk.dynalink.support.ChainedCallSite
+
+# Named in the manifest, created by the Cast library
+-keep class com.ta3.downloader.player.TvOptions { *; }

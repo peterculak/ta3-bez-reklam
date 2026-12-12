@@ -965,6 +965,62 @@ class DownloadManager(private val context: Context) {
         record
     }
 
+    /** A YouTube video as one file the TV can play from anywhere in it; not one of the listener's downloads. */
+    suspend fun fetchYouTubeForTv(url: String, outFile: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        val (videoUrl, audioUrl, durationMs) = YouTubeScraper.resolveHighestQualityVideoAndAudio(url, forTv = true)
+        // faststart: the index at the front, so the TV starts without reading the end first
+        muxYouTube(videoUrl, audioUrl, durationMs, outFile, outFile.nameWithoutExtension, "-movflags +faststart ", onProgress)
+    }
+
+    /** Downloads the picture and the sound and joins them into [outFile]; [options] go to ffmpeg. */
+    private suspend fun muxYouTube(
+        videoUrl: String, audioUrl: String, durationMs: Long, outFile: File, tempName: String, options: String, onProgress: (Float) -> Unit
+    ) {
+        val tempVideo = File(outFile.parentFile, "${tempName}_v.tmp")
+        val tempAudio = File(outFile.parentFile, "${tempName}_a.tmp")
+        if (tempVideo.exists()) tempVideo.delete()
+        if (tempAudio.exists()) tempAudio.delete()
+
+        val expectedMinAudioBytes = if (durationMs > 0) (durationMs / 1000.0 * 8000).toLong() else 0L
+        val expectedMinVideoBytes = if (durationMs > 0) (durationMs / 1000.0 * 50000).toLong() else 0L
+
+        // Download video (allocates 0.05 to 0.75 of progress)
+        val vSuccess = downloadChunked(videoUrl, tempVideo, expectedMinVideoBytes) { p -> onProgress(0.05f + p * 0.70f) }
+        if (!vSuccess) {
+            if (tempVideo.exists()) tempVideo.delete()
+            downloadYouTubeStreamWithFfmpeg(videoUrl, tempVideo)
+        }
+
+        // Download audio (allocates 0.75 to 0.90 of progress)
+        val aSuccess = downloadChunked(audioUrl, tempAudio, expectedMinAudioBytes) { p -> onProgress(0.75f + p * 0.15f) }
+        if (!aSuccess) {
+            if (tempAudio.exists()) tempAudio.delete()
+            downloadYouTubeStreamWithFfmpeg(audioUrl, tempAudio)
+        }
+
+        if (tempVideo.length() <= YOUTUBE_INIT_SEGMENT_BYTES || tempAudio.length() <= YOUTUBE_INIT_SEGMENT_BYTES) {
+            tempVideo.delete()
+            tempAudio.delete()
+            throw Exception("YouTube download produced truncated streams.")
+        }
+
+        onProgress(0.92f)
+
+        // Mux and add metadata
+        val session = com.arthenica.ffmpegkit.FFmpegKit.execute(
+            "-y -i \"${tempVideo.absolutePath}\" -i \"${tempAudio.absolutePath}\" -c copy -map_metadata -1 " +
+                options + "${muxerFor(outFile)} \"${partFile(outFile).absolutePath}\""
+        )
+        tempVideo.delete()
+        tempAudio.delete()
+
+        if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
+            partFile(outFile).delete()
+            throw Exception("FFmpeg muxing failed: ${session.returnCode} - ${session.failStackTrace}")
+        }
+        finish(partFile(outFile), outFile)
+    }
+
     /**
      * Download a YouTube video with high-quality video and audio muxed.
      */
@@ -995,53 +1051,14 @@ class DownloadManager(private val context: Context) {
         val safeMetaTitle = displayTitle.replace("\"", "'")
         val safeMetaArtist = showDisplayName.replace("\"", "'")
 
-        val tempVideo = File(youtubeDownloadDir(episode.showName), "${safeTitle}_v.tmp")
-        val tempAudio = File(youtubeDownloadDir(episode.showName), "${safeTitle}_a.tmp")
-        if (tempVideo.exists()) tempVideo.delete()
-        if (tempAudio.exists()) tempAudio.delete()
-
-        val expectedMinAudioBytes = if (durationMs > 0) (durationMs / 1000.0 * 8000).toLong() else 0L
-        val expectedMinVideoBytes = if (durationMs > 0) (durationMs / 1000.0 * 50000).toLong() else 0L
-
-        // Download video (allocates 0.05 to 0.75 of progress)
-        val vSuccess = downloadChunked(videoUrl, tempVideo, expectedMinVideoBytes) { p -> onProgress(0.05f + p * 0.70f) }
-        if (!vSuccess) {
-            if (tempVideo.exists()) tempVideo.delete()
-            downloadYouTubeStreamWithFfmpeg(videoUrl, tempVideo)
-        }
-        
-        // Download audio (allocates 0.75 to 0.90 of progress)
-        val aSuccess = downloadChunked(audioUrl, tempAudio, expectedMinAudioBytes) { p -> onProgress(0.75f + p * 0.15f) }
-        if (!aSuccess) {
-            if (tempAudio.exists()) tempAudio.delete()
-            downloadYouTubeStreamWithFfmpeg(audioUrl, tempAudio)
-        }
-
-        if (tempVideo.length() <= YOUTUBE_INIT_SEGMENT_BYTES || tempAudio.length() <= YOUTUBE_INIT_SEGMENT_BYTES) {
-            tempVideo.delete()
-            tempAudio.delete()
-            throw Exception("YouTube download produced truncated streams.")
-        }
-
-        onProgress(0.92f)
-
-        // Mux and add metadata
-        val session = com.arthenica.ffmpegkit.FFmpegKit.execute(
-            "-y -i \"${tempVideo.absolutePath}\" -i \"${tempAudio.absolutePath}\" -c copy -map_metadata -1 " +
-                "-metadata artist=\"$safeMetaArtist\" " +
+        muxYouTube(
+            videoUrl, audioUrl, durationMs, outFile, safeTitle,
+            "-metadata artist=\"$safeMetaArtist\" " +
                 "-metadata album=\"$safeMetaArtist\" " +
                 "-metadata title=\"$safeMetaTitle\" " +
-                "-metadata date=\"$isoDateTime\" " +
-                "${muxerFor(outFile)} \"${partFile(outFile).absolutePath}\""
+                "-metadata date=\"$isoDateTime\" ",
+            onProgress
         )
-        tempVideo.delete()
-        tempAudio.delete()
-
-        if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
-            partFile(outFile).delete()
-            throw Exception("FFmpeg muxing failed: ${session.returnCode} - ${session.failStackTrace}")
-        }
-        finish(partFile(outFile), outFile)
 
         onProgress(1.0f)
 
