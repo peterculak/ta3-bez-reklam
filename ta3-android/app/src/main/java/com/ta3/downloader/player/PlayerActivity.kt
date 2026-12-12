@@ -131,14 +131,22 @@ class PlayerActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = AndroidColor.BLACK
         Playback.withController(this) { controller = it }
+        if (fromPage && savedInstanceState == null) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         setContent {
             TA3Theme {
+                if (fromPage) {
+                    // full screen of a page's player: upright again is the page itself
+                    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    var wasLandscape by remember { mutableStateOf(false) }
+                    LaunchedEffect(landscape) { if (landscape) wasLandscape = true else if (wasLandscape) finish() }
+                }
                 controller?.let { c ->
                     PlayerScreen(
                         c,
                         onClose = { finish() },
                         onFullscreen = { on ->
-                            requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            if (!on && fromPage) finish()
+                            else requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                         }
                     )
@@ -150,8 +158,14 @@ class PlayerActivity : ComponentActivity() {
     /** Leaving a video pauses it (nobody watches a video unseen); audio carries on in the background. */
     override fun onStop() {
         super.onStop()
-        controller?.let { if (it.videoSize.width > 0 && !isChangingConfigurations) it.pause() }
+        // going back to the page it came from is not leaving
+        controller?.let { if (it.videoSize.width > 0 && !isChangingConfigurations && !(fromPage && isFinishing)) it.pause() }
     }
+
+    /** Opened by a page's player (Stiahnuté) for full screen: it closes again when that ends. */
+    private val fromPage get() = intent.getBooleanExtra(EXTRA_FROM_PAGE, false)
+
+    companion object { const val EXTRA_FROM_PAGE = "fromPage" }
 }
 
 internal val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
@@ -167,14 +181,9 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     // Snapshot of the player, refreshed on every player event and a few times a second for the position
-    var tick by remember { mutableIntStateOf(0) }
-    DisposableEffect(c) {
-        val l = object : Player.Listener { override fun onEvents(player: Player, events: Player.Events) { tick++ } }
-        c.addListener(l)
-        onDispose { c.removeListener(l) }
-    }
-    var position by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(c) { while (true) { position = c.currentPosition; delay(250) } }
+    val snapshot = rememberPlayerSnapshot(c)
+    val tick = snapshot.tick
+    val position = snapshot.position
 
     // No status or navigation bar in the player, upright too (as in Prime); a swipe from the edge shows them
     val activity = context as ComponentActivity
@@ -189,16 +198,13 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
     LaunchedEffect(landscape) { if (!landscape) panelOpen = false }
     BackHandler(enabled = landscape) { if (panelOpen) panelOpen = false else onFullscreen(false) }
 
-    @Suppress("UNUSED_EXPRESSION") tick // read so the values below refresh on player events
-    val queue: List<MediaItem> = remember(tick) { (0 until c.mediaItemCount).map { c.getMediaItemAt(it) } }
+    val queue = snapshot.queue
     // The same picture on every episode (a show logo) tells them apart no better than the title: then leave it out.
     // Compared by the images themselves, since each episode often has its own link to an identical picture.
     val artworks = remember(queue) { queue.mapNotNull { it.mediaMetadata.artworkUri }.distinct().take(6) }
     val showPictures by androidx.compose.runtime.produceState(false, artworks) { value = Pictures.differ(context, artworks) }
-    val current = c.currentMediaItemIndex
-    // a downloaded episode's online picture (Video / Audio button), shared by both layouts so turning the phone
-    // doesn't load it again
-    val picture = rememberOnlinePicture(c, tick)
+    val current = snapshot.current
+    val picture = snapshot.picture
 
     if (landscape) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -212,7 +218,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
         return
     }
 
-    PortraitPlayer(c, tick, position, queue, current, showPictures, picture, onClose, onFullscreen)
+    PortraitPlayer(c, snapshot, onClose, onFullscreen) { EpisodesSheet(this, c, snapshot, showPictures) }
 }
 
 /** Where the cinema-mode swipe goes: each move in px, and the speed (px/s, down positive) on letting go. */

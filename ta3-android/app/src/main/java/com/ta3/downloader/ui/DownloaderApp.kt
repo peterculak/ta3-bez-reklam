@@ -77,17 +77,26 @@ fun DownloaderApp(viewModel: MainViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            Column {
-                MiniPlayer()
+            // Stiahnuté's player: the bar fades with its sheet into cinema mode, and is out of the way once gone
+            val pagePlayer = state.dest == Dest.DOWNLOADED && com.ta3.downloader.player.PagePlayerChrome.shown
+            val barAlpha = if (pagePlayer) com.ta3.downloader.player.PagePlayerChrome.sheetAlpha else 1f
+            Column(
+                Modifier.graphicsLayer { alpha = barAlpha }
+                    .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (barAlpha > 0f) p.place(0, 0) } }
+            ) {
+                if (!pagePlayer) MiniPlayer()   // the page shows the player itself
                 BottomNav(state.dest, viewModel::goTo)
             }
         }
     ) { innerPadding ->
         val pad = Modifier.padding(innerPadding)
-        Screens(state, viewModel, pad)
+        CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
+            Screens(state, viewModel, pad)
+        }
 
         // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
-        val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null))
+        val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null)) ||
+            state.dest == Dest.DOWNLOADED && com.ta3.downloader.player.PagePlayerChrome.shown
         if (!pageWithPicture) {
             Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)))
         }
@@ -255,6 +264,9 @@ private class Frame(val state: UiState, val vm: MainViewModel)
 /** Whether the screen around the caller is the one on show (tabs stay alive, hidden, after you leave them). */
 val LocalScreenShown = compositionLocalOf { true }
 
+/** The height of the app's bottom bar (and mini player), for a page that draws under it (Stiahnuté's player). */
+val LocalBottomBar = compositionLocalOf { 0.dp }
+
 /**
  * The screens, built so a tap shows on the very next frame:
  * - Each bottom-bar tab's screen stays alive once visited, so switching tabs only crossfades two finished screens.
@@ -367,8 +379,8 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 }
             }
         }
-        Dest.DOWNLOADED -> Column(pad) {
-            LibraryTitle("Stiahnuté")
+        // full height: its player's cinema mode covers the bottom bar (the page leaves room for it otherwise)
+        Dest.DOWNLOADED -> Column {
             DownloadsTab(
                 state = state,
                 onDelete = { viewModel.deleteDownload(it.episodeUrl) },
@@ -715,8 +727,10 @@ fun DownloadsTab(
     if (channel != null && channel !in channels) channel = null
     val sortedDownloads = remember(allSorted, channel) { if (channel == null) allSorted else allSorted.filter { channelOf(it) == channel } }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val bottomBar = LocalBottomBar.current
     if (state.downloadedFiles.isEmpty() && state.activeDownloads.isEmpty()) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        LibraryTitle("Stiahnuté")
+        Box(modifier.fillMaxSize().padding(bottom = bottomBar), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.FolderOpen, null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(64.dp))
@@ -730,10 +744,49 @@ fun DownloadsTab(
         return
     }
 
+    val listState = LocalScroll.current.list("downloads")
+    val chips: @Composable () -> Unit = {
+        if (state.downloadedFiles.isNotEmpty() && channels.size > 1) LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+        ) {
+            item { Pill("Všetko", channel == null, { channel = null }) }
+            items(channels) { c -> Pill(c, channel == c, { channel = c }) }
+        }
+    }
+    // Like a series page: the show player's own player on top, playing the list right here; the channel pills
+    // stay put under it and the list scrolls in its sheet
+    val playable = remember(allSorted) { allSorted.any { java.io.File(it.localPath).exists() } }
+    if (playable) {
+        com.ta3.downloader.player.PagePlayer(sortedDownloads, LocalScreenShown.current, bottomBar) { focused, bottomPadding ->
+            Column {
+                chips()
+                DownloadsList(state, sortedDownloads, channel, listState, PaddingValues(bottom = bottomPadding), !focused,
+                    onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f, open = false) },
+                    onDelete = onDelete, onClearAll = { showClearConfirm = true })
+            }
+        }
+        return
+    }
+    Column(modifier.padding(bottom = bottomBar)) {
+        LibraryTitle("Stiahnuté")
+        chips()
+        DownloadsList(state, sortedDownloads, channel, listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
+            onOpen = onOpen, onDelete = onDelete, onClearAll = { showClearConfirm = true })
+    }
+}
+
+/** Stiahnuté's list: downloads under way, the count (and Vymazať všetko), then the downloads. */
+@Composable
+private fun DownloadsList(
+    state: UiState, sortedDownloads: List<DownloadedFile>, channel: String?, listState: androidx.compose.foundation.lazy.LazyListState,
+    padding: PaddingValues, scrollable: Boolean, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit, onClearAll: () -> Unit
+) {
     LazyColumn(
-        state = LocalScroll.current.list("downloads"),
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = padding,
+        userScrollEnabled = scrollable
     ) {
         if (state.activeDownloads.isNotEmpty()) {
             item {
@@ -748,20 +801,6 @@ fun DownloadsTab(
         }
 
         if (state.downloadedFiles.isNotEmpty()) {
-            if (channels.size > 1) item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                ) {
-                    item { Pill("Všetko", channel == null, { channel = null }) }
-                    items(channels) { c -> Pill(c, channel == c, { channel = c }) }
-                }
-            }
-            item {
-                PlayAllButton(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) {
-                    com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads)
-                }
-            }
             item {
                 Row(
                     // the button's height kept when it is hidden, so the list doesn't jump between pills
@@ -773,7 +812,7 @@ fun DownloadsTab(
                         fontSize = 13.sp)
                     // clears every channel's downloads, so only offered when the list shows them all
                     if (channel == null) TextButton(
-                        onClick = { showClearConfirm = true },
+                        onClick = onClearAll,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
                         Icon(

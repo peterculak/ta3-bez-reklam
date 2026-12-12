@@ -97,14 +97,28 @@ object Playback {
         start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == file.localPath })
     }
 
-    /** Plays [files] one after another in the order given (Stiahnuté's "Prehrať všetko"). */
-    fun playFiles(context: Context, files: List<DownloadedFile>) {
+    /**
+     * Plays [files] one after another in the order given, from [from] (else the first). Stiahnuté plays them in its
+     * own player on the page ([open] false) instead of opening the player screen.
+     */
+    fun playFiles(context: Context, files: List<DownloadedFile>, from: DownloadedFile? = null, open: Boolean = true) {
         val queue = files.filter { File(it.localPath).exists() }
         if (queue.isEmpty()) {
             android.widget.Toast.makeText(context, "Súbory sa nenašli", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        start(context, queue.map(::itemFor), 0)
+        start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == from?.localPath }.coerceAtLeast(0), open)
+    }
+
+    /**
+     * Loads [files] into the player, paused, on [at] (a file's path) or else the first, where it was left: Stiahnuté's
+     * player opening on its list. Nothing changes when that list is loaded already.
+     */
+    fun loadFiles(context: Context, files: List<DownloadedFile>, at: String? = null) {
+        val queue = files.filter { File(it.localPath).exists() }
+        if (queue.isEmpty()) return
+        val items = queue.map(::itemFor)
+        start(context, items, items.indexOfFirst { it.mediaId == at }.coerceAtLeast(0), open = false, play = false)
     }
 
     /**
@@ -346,36 +360,44 @@ object Playback {
     private const val EXTRA_SHOW = "show"
     private const val EXTRA_DIRECT = "direct"
 
-    private fun start(context: Context, items: List<MediaItem>, index: Int) {
+    private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true) {
         val i = index.coerceIn(0, items.lastIndex)
         withController(context) { c ->
             val sameQueue = c.mediaItemCount == items.size &&
                 items.indices.all { c.getMediaItemAt(it).mediaId == items[it].mediaId }
             if (sameQueue && c.currentMediaItemIndex == i) {
                 // already loaded: just carry on
+                if (c.playbackState == Player.STATE_IDLE) c.prepare()
             } else if (sameQueue) {
-                jumpTo(context, c, i)
+                if (play) jumpTo(context, c, i) else seekWithin(context, c, i)
             } else {
                 c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
+                if (!play) c.pause()
                 c.setMediaItems(items, i, PlaybackPositions.resumeAt(context, items[i].mediaId))
                 c.prepare()
             }
-            c.play()
+            if (play) c.play()
         }
-        openPlayer(context)
+        if (open) openPlayer(context)
     }
 
-    fun openPlayer(context: Context) {
-        context.startActivity(Intent(context, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /** [fromPage]: full screen for a page's player (Stiahnuté), which closes again when full screen ends. */
+    fun openPlayer(context: Context, fromPage: Boolean = false) {
+        context.startActivity(Intent(context, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(PlayerActivity.EXTRA_FROM_PAGE, fromPage))
     }
 
     /** Jumps to another item of the queue (episode list in the player), remembering where the current one was left. */
     fun jumpTo(context: Context, c: MediaController, index: Int) {
+        seekWithin(context, c, index)
+        c.play()
+    }
+
+    private fun seekWithin(context: Context, c: MediaController, index: Int) {
         if (index != c.currentMediaItemIndex) {
             c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
             c.seekTo(index, PlaybackPositions.resumeAt(context, c.getMediaItemAt(index).mediaId))
         }
-        c.play()
     }
 
     /** Stops and clears the player (the bar's close button). */
