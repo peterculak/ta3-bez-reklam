@@ -30,7 +30,10 @@
 
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTop"
             android:exported="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/Theme.TA3Downloader">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -68,6 +71,7 @@
             android:name=".player.PlayerActivity"
             android:launchMode="singleTop"
             android:exported="false"
+            android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/Theme.TA3Downloader" />
 

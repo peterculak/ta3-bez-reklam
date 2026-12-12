@@ -5,8 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -15,10 +14,12 @@ import android.content.Context
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import com.ta3.downloader.player.PipActivity
+import com.ta3.downloader.player.PipFrame
 import com.ta3.downloader.ui.DownloaderApp
 import com.ta3.downloader.ui.theme.TA3Theme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : PipActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
@@ -96,11 +97,15 @@ class MainActivity : ComponentActivity() {
 
         if (savedInstanceState == null || intent?.action != ACTION_OPEN_PLAYER) handleIntent(intent)
 
-        setContent {
-            TA3Theme {
-                DownloaderApp(viewModel = viewModel)
-            }
-        }
+        setContentView(PipFrame(this, this).apply {
+            addView(ComposeView(context).apply {
+                setContent {
+                    TA3Theme {
+                        DownloaderApp(viewModel = viewModel)
+                    }
+                }
+            })
+        })
     }
 
     override fun onNewIntent(intent: Intent) {

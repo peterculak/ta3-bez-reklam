@@ -93,7 +93,8 @@ import kotlinx.coroutines.delay
  * shows only the picture. The player itself lives in [PlaybackService], so audio carries on when this is closed.
  */
 /** Full screen for the player of a page ([PagePlayer]), which is what shows again when it closes. */
-class PlayerActivity : ComponentActivity() {
+class PlayerActivity : PipActivity() {
+    override val overPage get() = true
     private var controller by mutableStateOf<MediaController?>(null)
 
     /**
@@ -134,7 +135,12 @@ class PlayerActivity : ComponentActivity() {
                 // upright again is the page it came from
                 val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                 var wasLandscape by remember { mutableStateOf(false) }
-                LaunchedEffect(landscape) { if (landscape) wasLandscape = true else if (wasLandscape) finish() }
+                LaunchedEffect(landscape, floating) {
+                    // enlarged again, it is full screen again, however the phone is held by then
+                    if (floating) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    else if (landscape) wasLandscape = true
+                    else if (wasLandscape && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) finish()
+                }
                 controller?.let { c ->
                     PlayerScreen(
                         c,
@@ -148,12 +154,19 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Leaving a video pauses it (nobody watches a video unseen); audio carries on, and a video's sound when the phone is locked. */
+    /**
+     * A video left while it plays floats ([PipActivity]). Stopped all the same, it pauses (nobody watches a video unseen);
+     * audio carries on, and a video's sound when the phone is locked.
+     */
     override fun onStop() {
         super.onStop()
         // going back to the page it came from is not leaving
-        controller?.let { if (it.videoSize.width > 0 && !isChangingConfigurations && !isFinishing && !screenLocked(this)) it.pause() }
+        if (isChangingConfigurations || isFinishing || screenLocked(this)) return
+        if (floating) onWindowClosed() else controller?.let { if (it.videoSize.width > 0) it.pause() }
     }
+
+    /** The app's page is what is left, with the video where it was. */
+    override fun onWindowClosed() { super.onWindowClosed(); finish() }
 }
 
 /** The screen went off or the phone was locked, as opposed to another app coming up. */
@@ -191,7 +204,9 @@ internal fun rememberShowPictures(queue: List<MediaItem>): Boolean {
 @Composable
 private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: (Boolean) -> Unit) {
     val context = LocalContext.current
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val pip = context as PipActivity
+    // (the floating window is as wide as its video, which may be an upright one)
+    val landscape = pip.floating || LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     // Snapshot of the player, refreshed on every player event and a few times a second for the position
     val snapshot = rememberPlayerSnapshot(c)
@@ -209,7 +224,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
     }
     // Full screen: swipe up (or "Epizódy") brings up the episodes over the picture, as in Prime
     var panelOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(landscape) { if (!landscape) panelOpen = false }
+    LaunchedEffect(landscape, pip.floating) { if (!landscape || pip.floating) panelOpen = false }
     BackHandler(enabled = landscape) { if (panelOpen) panelOpen = false else onFullscreen(false) }
 
     val queue = snapshot.queue
@@ -276,6 +291,13 @@ private fun VideoArea(
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val width = constraints.maxWidth
+        val pip = LocalContext.current as PipActivity
+        val floats = canFloat(c, picture)
+        val ratio = pictureRatio(c, picture)
+        LaunchedEffect(floats, ratio, constraints, pip.floating) {
+            pip.float(floats, if (pip.floating) null else fitted(0f, 0f, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), ratio), ratio)
+            if (pip.floating) controlsVisible = false
+        }
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -335,7 +357,7 @@ private fun VideoArea(
                 SeekBar(fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f, active = false, onDrag = {}, onDragEnd = {})
             }
         }
-        AnimatedVisibility(controlsVisible, enter = fadeIn(androidx.compose.animation.core.tween(90)), exit = fadeOut(androidx.compose.animation.core.tween(150)), modifier = Modifier.fillMaxSize()) {
+        if (!pip.floating) AnimatedVisibility(controlsVisible, enter = fadeIn(androidx.compose.animation.core.tween(90)), exit = fadeOut(androidx.compose.animation.core.tween(150)), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
                 val touch = { lastTouch = System.currentTimeMillis() }
                 // Top: close · speed

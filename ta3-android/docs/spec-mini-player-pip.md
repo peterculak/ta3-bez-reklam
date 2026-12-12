@@ -45,7 +45,7 @@ and what every gesture does. Say which parts Android itself does (the PiP window
 - Must still work: the Stiahnuté rule that opening it doesn't replace what is playing, opening the player from the
   bar and the notification, the full-screen round trip, cinema mode, scrolling speed with a video playing.
 
-## Step 3: PiP over other apps
+## Step 3: PiP over other apps (built 2026-12-12, see "Step 3 as built"), the plan was:
 - Swiping home while a video plays makes it float, from the upright page, full screen and the mini player (match what
   YouTube does). Paused, sound-only or on a TV: no PiP.
 - Android does the moving, resizing, edge hiding and the animation. Ours to do:
@@ -106,6 +106,39 @@ Pinch: the user's two pinches from the YouTube recording, replayed on ours (`doc
 
 Not tested: the bar while on a TV, an episode changing while small.
 Not measured on YouTube: how hard a throw must be to hide at the side (ours: 2000 px/s), how far a throw carries (ours 0.2 s).
+
+## Step 3 as built (2026-12-12)
+- `player/PipActivity.kt`: the base of `MainActivity` and `PlayerActivity`. The screen says whether there is something to float
+  and where its picture is (`float`); entering, the window's buttons and its moves are Android's. Previous, pause and next
+  come from the media session by themselves.
+- **The page isn't laid out again for the window.** `PipFrame` keeps everything at full screen size and only zooms in on the
+  picture. Nothing is built again on the way back, and the list is where it was.
+- Floats: a playing video, from the page, cinema mode, the small picture and full screen, and a sound-only download while its online
+  picture shows. Doesn't: paused, sound only, on a TV, or a video whose picture hasn't come yet (that one pauses, as before).
+- X pauses; opening the app shows the same page at the same place. X on a window from full screen closes full screen too.
+- The app opened from its icon or the notification while full screen floats: the video moves back into the page.
+- Traps:
+  - Android ignores a picture rectangle smaller than the window, or a px off its proportions, and shows the app's icon in a box
+    for 0.8 s instead (`logcat | grep SwipePipToHomeAnimator` says why). Our small picture is 552 px, the window 593: so it is
+    told a little more than the picture, and the window closes in on it in 200 ms. YouTube's small player shows the box.
+  - The page under full screen wakes for 0.1 s when full screen leaves it for the window. It paused the video and took its
+    picture; now it keeps its hands off until it has the focus (`aside`).
+  - Starting the app from adb without `MAIN`/`LAUNCHER` made the icon open a second copy; `MainActivity` is `singleTop` now.
+
+Measured on ours (release build) against YouTube: Android's own log has the flight at 425-440 ms (YouTube 435-454) and enlarging
+at 319-341 ms (YouTube 363-487). No black frame, jump or icon box in any frame from the page or the small picture,
+nor in the frames looked at from full screen (one in 45 ms).
+
+Tested on the phone: pause, play, next and previous in the window, enlarge, X and the icon after it, home while paused, the small
+picture, full screen (home, enlarge, X, icon, notification), cinema mode, a link shared to the app while it floats, an upright
+video from the page and from full screen.
+
+Locked while it floats (from full screen), it plays on: 34 s to 49 s of the video over 16 s in the dark, and after unlocking the window is
+still there, playing (the user checked). YouTube stops.
+
+Hiding the window at the side works too, by Android itself (the user checked; not compared with YouTube).
+
+Not tested: Android 8-11 (entered from `onUserLeaveHint` there), the window while casting starts.
 
 ## Measurements
 YouTube 21.49 on the Pixel 6 (1080x2400, 2.875 px per dp, 90 Hz), recorded 2026-12-12. The recordings are on the phone:
@@ -210,9 +243,23 @@ first 596 x 336 px, smallest 556 x 312, largest 992 x 558.
   YouTube icon sits there for about 0.8 s, then the video fades in over about 0.35 s. This is what Android shows when the app
   gives no picture rectangle (`setSourceRectHint`). Ours should give it and move the picture straight into the window.
 
-**Still to record, at the start of step 3:** swiping home from the upright player and from full screen, enlarging back
-into the app, closing with the window's X, pause in the window, swiping home while paused, and locking the phone while it
-floats (does the sound go on?).
+**Recorded at the start of step 3** (2026-12-12, `/sdcard/yt-c.mp4` on the phone, 171 s; YouTube's playback state was logged too)
+| Case | What YouTube does |
+|---|---|
+| Home from the upright page | The page shrinks under the finger. After letting go everything but the picture is cropped away while it travels to the top right corner: in place about 0.35 s after the finger lifts. No icon box, no black frame, the video keeps moving. The subtitles go |
+| Pause and play in the window | Work; the window stays, with the same three buttons |
+| Enlarge | The buttons fade for about 0.3 s, then the window grows into the same upright page in about 0.25 s, still playing |
+| X on the window | Fades out where it is, within about 0.5 s; playback stops |
+| Opening from the icon after X | The same page at the same place (16:40), paused, with the controls showing |
+| Home while paused (page or mini player) | Nothing floats: the ordinary way home, into the app's icon. Reopening shows it as it was, paused |
+| Home from full screen | The first swipe only brings up the bars. The picture turns upright while it shrinks and is in place about 0.3 s after the finger lifts |
+| Enlarge a window that came from full screen | Full screen again, turning on the way, about 0.35 s (once it came back upright first and then turned) |
+| Home from the mini player | The box with the icon again, for about 0.8 s |
+| Locking while it floats | Playback stops within about 0.6 s. After unlocking the window is still there, paused. Ours keeps the sound going (the user's decision in step 2) |
+
+The full screen rows are from a second recording, `/sdcard/yt-d.mp4` (52 s).
+
+**Still to record:** hiding the window at the side (the user: later; Android does that part).
 
 ## Prompts, one per new session
 `pip-1-measure.md`, `pip-2-mini-player.md`, `pip-3-floating.md` in this folder.

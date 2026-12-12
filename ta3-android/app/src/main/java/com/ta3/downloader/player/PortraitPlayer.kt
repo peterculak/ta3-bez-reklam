@@ -84,6 +84,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -332,6 +333,10 @@ internal fun PortraitPlayer(
     var seeking by remember { mutableStateOf<Float?>(null) }
     val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
     val duration = c.duration.takeIf { it > 0 } ?: 0L
+    // floating over other apps: the page stays as it is, but nothing lies on the picture
+    val pip = androidx.compose.ui.platform.LocalContext.current as? PipActivity
+    val floating = mini != null && pip?.floating == true
+    LaunchedEffect(floating) { if (floating) { controlsVisible = false; mini?.showWhole() } }
     LaunchedEffect(controlsVisible, lastTouch, playing) { if (controlsVisible && playing) { delay(3500); controlsVisible = false } }
     val touch = { lastTouch = System.currentTimeMillis() }
     // 0 = normal, 1 = cinema; a little past either end while the finger pulls further
@@ -466,6 +471,19 @@ internal fun PortraitPlayer(
         val corner = { mini!!.corner(density, screen, statusTop) + mini.off.value }
         if (mini != null) miniTravel = (mini.corner(density, screen, statusTop).y - centreTop).coerceAtLeast(1f)
         val pictureTop = { if (small() > 0f) videoTop() + (corner().y - videoTop()) * small() else videoTop() }
+        if (mini != null && pip != null) {
+            // what Android needs to float it: whether to, and the picture's place, once it rests
+            val floats = mini.allowed && canFloat(c, picture)
+            val ratio = pictureRatio(c, picture)
+            LaunchedEffect(mini, pip, floats, ratio, constraints, statusTop) {
+                pip.float(floats, null)
+                androidx.compose.runtime.snapshotFlow {
+                    val m = small()
+                    val w = videoW + (mini.size(density, screen).width - videoW) * m
+                    fitted(if (m > 0f) corner().x * m else 0f, pictureTop(), w, w * 9f / 16f, ratio)
+                }.collectLatest { delay(50); pip.float(floats, it, ratio) }
+            }
+        }
         val pageAlpha = { if (mini == null) 1f else mini.alpha() * mini.pageAlpha() }
         val landed by remember(mini) { derivedStateOf { mini != null && mini.m.value == 1f } }
         val ramp = { from: Float, width: Float -> ((p.value - from) / width).coerceIn(0f, 1f) }
@@ -526,8 +544,8 @@ internal fun PortraitPlayer(
                         scaleX = k; scaleY = k
                         translationX = corner().x * m
                         translationY = pictureTop()
-                        val top = mini.round(density) / k
-                        val below = mini.roundBelow(density) / k
+                        val top = if (floating) 0f else mini.round(density) / k
+                        val below = if (floating) 0f else mini.roundBelow(density) / k
                         shape = RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = below, bottomStart = below)
                         clip = true
                         shadowElevation = if (mini.panelOpen.value > 0f) 0f else 8.dp.toPx() * m / k
@@ -545,6 +563,7 @@ internal fun PortraitPlayer(
                 onDispose { lifecycle.removeObserver(o) }
             }
             var moving by remember { mutableStateOf<android.view.TextureView?>(null) }
+            val here = bound && pip?.aside != true
             if (mini != null) moving?.let { KeepDrawing(it, mini, playing && c.videoSize.width > 0) }
             AndroidView(
                 factory = { ctx ->
@@ -556,11 +575,11 @@ internal fun PortraitPlayer(
                     }
                 },
                 update = { view ->
-                    val key = if (bound) started else -1
+                    val key = if (here) started else -1
                     if (view.tag != key) {
                         view.tag = key
                         view.player = null
-                        if (bound) view.player = c
+                        if (here) view.player = c
                     }
                 },
                 onRelease = { it.player = null },
@@ -590,7 +609,7 @@ internal fun PortraitPlayer(
                 )
             }
             // dimmed while the controls show
-            if (loaded) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else controls }.background(Color.Black.copy(alpha = 0.45f)))
+            if (loaded && !floating) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else controls }.background(Color.Black.copy(alpha = 0.45f)))
             // centred on the picture's middle line, at 22.3% / 76.7% of its width (Prime, upright)
             SkipPillAt(skip, left = 0.223f, right = 0.767f)
         }
@@ -600,7 +619,7 @@ internal fun PortraitPlayer(
 
         // they go the moment the picture leaves for the corner
         val overlay = { if (small() > 0f) 0f else controls * (mini?.alpha?.invoke() ?: 1f) }
-        if (controls > 0f && onPage) {
+        if (controls > 0f && onPage && !floating) {
             // top row: fixed at the top of the screen in both modes
             Row(
                 Modifier.fillMaxWidth().offset { IntOffset(0, statusTop) }.then(pictureDrag).padding(horizontal = 4.dp, vertical = 4.dp)
@@ -637,7 +656,7 @@ internal fun PortraitPlayer(
 
         }
         val barShown = maxOf(controls, skip.bar.value)
-        if (barShown > 0f && loaded && onPage) {
+        if (barShown > 0f && loaded && onPage && !floating) {
             // seek bar: Prime's measured path and fade (see SEEK_*); a double tap shows it on its own
             val barHalf = with(density) { 14.dp.toPx() }
             val barY = { videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - barHalf }
@@ -659,7 +678,7 @@ internal fun PortraitPlayer(
                     modifier = Modifier.offset { IntOffset(0, (barY() - barHalf * 1.6f).toInt()) }.padding(start = 12.dp))
             }
         }
-        if (controls > 0f && loaded && onPage) {
+        if (controls > 0f && loaded && onPage && !floating) {
             // download · full screen: just above the right end of the seek bar, moving and fading with it (in cinema
             // mode between the picture and the bar)
             val buttonsUp = with(density) { (48.dp + 6.dp).toPx() }
@@ -717,7 +736,7 @@ internal fun PortraitPlayer(
                 }
             }
         }
-        if (mini != null && !onPage && landed) MiniPictureControls(
+        if (mini != null && !onPage && landed && !floating) MiniPictureControls(
             mini, c, playing, position, duration, density, screen, statusTop, onFullscreen = { onFullscreen(true) }
         )
     }

@@ -166,6 +166,9 @@ internal class MiniPicture(val m: Animatable<Float, *>) {
     /** As it starts out: small, at the bottom right. */
     suspend fun reset() { big.snapTo(0f); panelOpen.snapTo(0f); blank = false; off.snapTo(Offset.Zero); hidden = false; atRight = true; atBottom = true }
 
+    /** Hidden at the side, it comes out for the window over other apps. */
+    suspend fun showWhole() { if (hidden) { hidden = false; off.snapTo(Offset.Zero) } }
+
     /** Double tap, or letting go of a pinch: to the card or back. */
     suspend fun grow(on: Boolean, start: Float = 0f) = kotlinx.coroutines.coroutineScope {
         if (on) blank = false

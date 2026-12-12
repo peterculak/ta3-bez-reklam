@@ -153,14 +153,16 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
     val open = page != null
     LaunchedEffect(page) { if (page != null) androidx.compose.runtime.snapshotFlow { page.tabs }.collect { PlayerStage.tabs = it } }
 
-    // A video pauses when the app is left (not for its own full screen); with the phone locked its sound carries on
+    // Left while it plays, a video floats over the other apps ([PipActivity]). Once that window is closed, or where Android
+    // gives it none, it pauses (not for its own full screen); with the phone locked its sound carries on
+    val pip = context as? PipActivity
     var toFullscreen by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val o = LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> toFullscreen = false
-                Lifecycle.Event.ON_STOP -> if (!toFullscreen && c.videoSize.width > 0 && !screenLocked(context)) c.pause()
+                Lifecycle.Event.ON_STOP -> if (!toFullscreen && pip?.replaced != true && pip?.aside != true && (c.videoSize.width > 0 || pip?.floating == true) && !screenLocked(context)) c.pause()
                 else -> {}
             }
         }
@@ -170,7 +172,7 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
 
     // A page stays upright; turning the phone while something plays goes to full screen (with auto-rotate on). Leaving
     // full screen with the phone still on its side stays on the page: it has to be held upright once before it turns again.
-    val fullScreen = { toFullscreen = true; Playback.openFullScreen(context) }
+    val fullScreen = { toFullscreen = true; pip?.staysInApp(); Playback.openFullScreen(context) }
     val activity = context as? ComponentActivity
     // So does the app with the small picture over it: else it would come back on its side from full screen.
     DisposableEffect(activity) {
