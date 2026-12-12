@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ta3.downloader.player.pullsPlayer
 import com.ta3.downloader.*
 
 @Composable
@@ -774,7 +775,7 @@ private fun DownloadsList(
 ) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().pullsPlayer(listState),
         contentPadding = padding,
         userScrollEnabled = scrollable
     ) {

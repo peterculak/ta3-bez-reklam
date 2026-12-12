@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.ta3.downloader.*
+import com.ta3.downloader.player.pullsPlayer
 import com.ta3.downloader.player.PagePlayer
 import com.ta3.downloader.player.Playback
 import com.ta3.downloader.player.PlaybackPositions
@@ -105,7 +106,7 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
                 } else state.prehrajSearchResults.indexOfFirst { it.pageUrl == nowPlaying?.id }
                 LaunchedEffect(loadedRow) { if (loadedRow >= 3) listState.animateScrollToItem(loadedRow) }
                 LazyColumn(
-                    state = listState, modifier = Modifier.fillMaxSize(),
+                    state = listState, modifier = Modifier.fillMaxSize().pullsPlayer(listState),
                     contentPadding = PaddingValues(bottom = bottomPadding), userScrollEnabled = !focused
                 ) {
                     if (item.isTv) episodes(item, state, nowPlaying?.id, onRetry = { viewModel.openBrowseItem(item) }) { ep ->

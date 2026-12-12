@@ -255,7 +255,7 @@ internal fun EpisodesSheet(scope: PortraitSheetScope, c: MediaController, s: Pla
     val context = LocalContext.current
     val listState = rememberLazyListState()
     LaunchedEffect(s.current) { if (s.current >= 3) listState.animateScrollToItem(s.current + 1) }
-    LazyColumn(state = listState, userScrollEnabled = !scope.focused, contentPadding = PaddingValues(bottom = scope.bottomPadding)) {
+    LazyColumn(Modifier.pullsPlayer(listState), state = listState, userScrollEnabled = !scope.focused, contentPadding = PaddingValues(bottom = scope.bottomPadding)) {
         if (s.queue.size > 1) item {
             Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(Color.White)
@@ -375,6 +375,8 @@ internal fun PortraitPlayer(
     // the swipe for the rows of controls lying over the picture (top row, play row): a swipe starting on them, even
     // between their buttons, moves the picture as one starting on the picture does (buttons only take taps)
     val pictureDrag = if (!focused) Modifier.pointerInput(Unit) { trackVerticalDrag { dragNow } } else Modifier
+    // the sheet: a swipe down on it pulls the player too (its list only from the top, see [pullsPlayer])
+    val sheetPull: () -> FocusDrag = remember { { dragNow } }
     // cinema mode: a swipe anywhere moves the picture, even one starting on a button (buttons only take taps)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(PLAYER_BG)
@@ -402,6 +404,9 @@ internal fun PortraitPlayer(
                     .offset { IntOffset(0, (videoTop() + videoH + dragGap()).toInt()) }
                     .graphicsLayer { alpha = sheetAlpha }
                     .background(SHEET_BG)
+                    .then(if (!focused) Modifier.pointerInput(Unit) {
+                        trackPullDown(androidx.compose.ui.input.pointer.PointerEventPass.Main, { true }, sheetPull)
+                    } else Modifier)
                     // the contents drop only 7 px when the sheet's edge drops 24
                     .graphicsLayer { translationY = if (dragLook) (SHEET_CONTENT_DROP - SHEET_DRAG_DROP) * scale else 0f }
             ) {
@@ -416,7 +421,9 @@ internal fun PortraitPlayer(
                     } else Box(Modifier.width(35.dp).height(3.5.dp).clip(RoundedCornerShape(2.dp)).background(HANDLE))
                 }
                 // the contents: the host's (the player screen's episodes, Stiahnuté's channels and downloads)
-                PortraitSheetScope(focused, dp(navBottom.toFloat()) + bottomInset + 8.dp) { glide(true) }.sheet()
+                androidx.compose.runtime.CompositionLocalProvider(LocalSheetPull provides sheetPull) {
+                    PortraitSheetScope(focused, dp(navBottom.toFloat()) + bottomInset + 8.dp) { glide(true) }.sheet()
+                }
             }
         }
 
