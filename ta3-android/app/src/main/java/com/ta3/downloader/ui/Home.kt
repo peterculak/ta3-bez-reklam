@@ -111,7 +111,7 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         (files.map { f ->
             val path = java.io.File(f.localPath).absolutePath
             val id = path.takeIf { started(it) } ?: f.episodeUrl
-            InProgress("file:$path", listOf(path, f.episodeUrl), downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id), at(id)) { ctx -> vm.playDownloaded(ctx, f) }
+            InProgress("file:$path", listOf(path, f.episodeUrl), downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id), at(id)) { ctx -> vm.openDownloaded(ctx, f) }
         } + online.map { (e, list, i) ->
             InProgress("ep:${e.url}", listOf(e.url), e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
         } + prehraj).sortedByDescending { it.at }
@@ -177,7 +177,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(newest, key = { it.episodeUrl }) { f ->
                         MediaCard(downloadedThumbnail(f), downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), null, 240.dp) {
-                            vm.playDownloaded(context, f)
+                            vm.openDownloaded(context, f)
                         }
                     }
                 }
@@ -371,7 +371,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 if (files.isNotEmpty()) item { RowHeading("Stiahnuté") }
                 items(files, key = { "f:${it.episodeUrl}" }) { f ->
                     ListRow(downloadedThumbnail(f), null, downloadTitle(f), listOf(channelLabel(f.showName).replace(" • ", " · "), formatWhen(f.date, f.time ?: "")).filter { it.isNotBlank() }.joinToString(" · ")) {
-                        vm.playDownloaded(context, f)
+                        vm.openDownloaded(context, f)
                     }
                 }
                 if (episodes.isNotEmpty()) item { RowHeading("Epizódy") }

@@ -375,8 +375,10 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             DownloadsTab(
                 state = state,
                 onDelete = { viewModel.deleteDownload(it.episodeUrl) },
-                onOpen = { viewModel.playDownloaded(context, it) },
-                onClearAll = { viewModel.clearAllDownloads() }
+                onOpen = { viewModel.openDownloaded(context, it) },
+                onClearAll = { viewModel.clearAllDownloads() },
+                onChannel = viewModel::setDownloadsChannel,
+                onRevealed = viewModel::downloadRevealed
             )
         }
         Dest.SEARCH -> SearchScreen(state, viewModel, pad)
@@ -692,6 +694,8 @@ fun DownloadsTab(
     onDelete: (DownloadedFile) -> Unit,
     onOpen: (DownloadedFile) -> Unit,
     onClearAll: () -> Unit,
+    onChannel: (String?) -> Unit,
+    onRevealed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -714,8 +718,7 @@ fun DownloadsTab(
     // channel filter: one pill per channel that has downloads, most downloads first
     val channelOf = { f: DownloadedFile -> channelLabel(f.showName).substringBefore(" • ") }
     val channels = remember(allSorted) { allSorted.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } }
-    var channel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    if (channel != null && channel !in channels) channel = null
+    val channel = state.downloadsChannel?.takeIf { it in channels }
     val sortedDownloads = remember(allSorted, channel) { if (channel == null) allSorted else allSorted.filter { channelOf(it) == channel } }
     val context = androidx.compose.ui.platform.LocalContext.current
     val bottomBar = LocalBottomBar.current
@@ -736,13 +739,21 @@ fun DownloadsTab(
     }
 
     val listState = LocalScroll.current.list("downloads")
+    LaunchedEffect(state.revealDownload) {
+        val row = sortedDownloads.indexOfFirst { it.localPath == state.revealDownload }
+        if (state.revealDownload == null) return@LaunchedEffect
+        // above the rows: the count, and while something downloads its heading, cards and gap
+        val above = 1 + if (state.activeDownloads.isEmpty()) 0 else state.activeDownloads.size + 2
+        if (row == 0) listState.scrollToItem(0) else if (row > 0) listState.scrollToItem(above + row)
+        onRevealed()
+    }
     val chips: @Composable () -> Unit = {
         if (state.downloadedFiles.isNotEmpty() && channels.size > 1) LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
         ) {
-            item { Pill("Všetko", channel == null, { channel = null }) }
-            items(channels) { c -> Pill(c, channel == c, { channel = c }) }
+            item { Pill("Všetko", channel == null, { onChannel(null) }) }
+            items(channels) { c -> Pill(c, channel == c, { onChannel(c) }) }
         }
     }
     // Like a series page: the show player's own player on top, playing the list right here; the channel pills
@@ -773,6 +784,7 @@ private fun DownloadsList(
     state: UiState, sortedDownloads: List<DownloadedFile>, channel: String?, listState: androidx.compose.foundation.lazy.LazyListState,
     padding: PaddingValues, scrollable: Boolean, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit, onClearAll: () -> Unit
 ) {
+    val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().pullsPlayer(listState),
@@ -824,7 +836,7 @@ private fun DownloadsList(
             }
             itemsIndexed(sortedDownloads, key = { _, f -> f.episodeUrl }) { i, file ->
                 if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-                DownloadedFileCard(file = file, onOpen = onOpen, onDelete = onDelete)
+                DownloadedFileCard(file, current = nowPlaying?.id == java.io.File(file.localPath).absolutePath, onOpen = onOpen, onDelete = onDelete)
             }
         }
     }
@@ -877,6 +889,8 @@ fun ActiveDownloadCard(download: ActiveDownload) {
 @Composable
 fun DownloadedFileCard(
     file: DownloadedFile,
+    /** Loaded in the player on top: marked as in the player's own episode list. */
+    current: Boolean,
     onOpen: (DownloadedFile) -> Unit,
     onDelete: (DownloadedFile) -> Unit
 ) {
@@ -906,7 +920,8 @@ fun DownloadedFileCard(
         value = MediaDuration.of(file.localPath, file.fileSizeBytes)
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().clickable { onOpen(file) }.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(Modifier.fillMaxWidth().clickable { onOpen(file) }.background(if (current) accent.copy(alpha = 0.10f) else Color.Transparent).padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
         Row {
             PictureTile(thumbnail, com.ta3.downloader.ChannelLogos.fixedLogo(file.showName), Modifier.width(132.dp), badge = false)
             Spacer(Modifier.width(12.dp))
@@ -918,13 +933,14 @@ fun DownloadedFileCard(
                 Text(listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
                     fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 2)
                 if (isYouTube && file.source == "manual") Text("Stiahnuté ručne", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
+                if (current) Text("Prehráva sa", fontSize = 12.sp, lineHeight = 16.sp, color = accent, maxLines = 1)
             }
             IconButton(onClick = { showConfirm = true }) {
                 Icon(Icons.Outlined.Delete, "Vymazať", tint = muted, modifier = Modifier.size(22.dp))
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(remember(file.title) { downloadTitle(file) }, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 20.sp,
+        Text(remember(file.title) { downloadTitle(file) }, color = if (current) accent else MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 20.sp,
             maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 12.dp))
     }
 }

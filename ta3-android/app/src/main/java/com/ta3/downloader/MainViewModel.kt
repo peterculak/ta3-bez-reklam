@@ -136,7 +136,11 @@ data class UiState(
     /** Latest picture of each show (by show name), kept from the last time its episodes loaded. */
     val showPictures: Map<String, String> = emptyMap(),
     /** Channel whose "Play all" queue is being put together. */
-    val playAllLoading: Tab? = null
+    val playAllLoading: Tab? = null,
+    /** Stiahnuté's channel pill (null = all). */
+    val downloadsChannel: String? = null,
+    /** A download just opened from elsewhere (its path): Stiahnuté scrolls to it, once. */
+    val revealDownload: String? = null
 )
 
 /** The bottom bar's places. */
@@ -367,24 +371,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Plays a download the way its show page would: at once with the show's other downloads, then the show's online
-     * episodes join the queue as soon as its list is at hand (loaded already, or fetched now).
-     */
-    fun playDownloaded(context: android.content.Context, file: DownloadedFile) {
-        val st = _state.value
-        com.ta3.downloader.player.Playback.play(context, file, st.downloadedFiles)
-        val loaded = (listOf(st.episodes, st.stvrEpisodes, st.tyzdenEpisodes, st.ytEpisodes, st.jojEpisodes).flatten() +
-            channelLists[file.showName].orEmpty()).filter { it.showName == file.showName }.distinctBy { it.url }
-        val app = context.applicationContext
-        if (loaded.isNotEmpty()) com.ta3.downloader.player.Playback.addOnline(app, file.showName, loaded, st.downloadedFiles)
-        else allShows(st).find { it.name == file.showName }?.let { ref ->
-            viewModelScope.launch {
-                val list = runCatching { fetchShow(ref) }.getOrDefault(emptyList())
-                com.ta3.downloader.player.Playback.addOnline(app, file.showName, list, _state.value.downloadedFiles)
-            }
+    /** Opens Stiahnuté with [file] playing in its player: a download tapped anywhere else (Home, search). */
+    fun openDownloaded(context: android.content.Context, file: DownloadedFile) {
+        if (!java.io.File(file.localPath).exists()) {
+            android.widget.Toast.makeText(context, "Súbor sa nenašiel", android.widget.Toast.LENGTH_SHORT).show()
+            return
         }
+        // the whole list, as the page itself queues it, so the page finds its own queue and leaves it playing
+        val all = com.ta3.downloader.ui.sortByBroadcast(_state.value.downloadedFiles)
+        com.ta3.downloader.player.Playback.playFiles(context, all, from = file, open = false)
+        _state.update { it.copy(dest = Dest.DOWNLOADED, downloadsChannel = null, revealDownload = file.localPath) }
     }
+
+    fun setDownloadsChannel(channel: String?) = _state.update { it.copy(downloadsChannel = channel) }
+    fun downloadRevealed() = _state.update { it.copy(revealDownload = null) }
 
     // ─── Shows ─────────────────────────────────────────────────────────────────
 

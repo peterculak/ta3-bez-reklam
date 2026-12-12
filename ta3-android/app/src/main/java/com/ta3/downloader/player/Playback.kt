@@ -16,7 +16,6 @@ import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.ui.channelLabel
 import com.ta3.downloader.ui.downloadedThumbnail
-import com.ta3.downloader.ui.sortByBroadcast
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -85,19 +84,6 @@ object Playback {
     }
 
     /**
-     * Plays a downloaded file from where it was left, queued with the other downloaded episodes of its show
-     * (newest broadcast first), so playback carries on with the next older episode.
-     */
-    fun play(context: Context, file: DownloadedFile, all: List<DownloadedFile>) {
-        if (!File(file.localPath).exists()) {
-            android.widget.Toast.makeText(context, "Súbor sa nenašiel", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val queue = filesQueue(file, all)
-        start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == file.localPath })
-    }
-
-    /**
      * Plays [files] one after another in the order given, from [from] (else the first). Stiahnuté plays them in its
      * own player on the page ([open] false) instead of opening the player screen.
      */
@@ -119,51 +105,6 @@ object Playback {
         if (queue.isEmpty()) return
         val items = queue.map(::itemFor)
         start(context, items, items.indexOfFirst { it.mediaId == at }.coerceAtLeast(0), open = false, play = false)
-    }
-
-    /**
-     * The downloads [file] plays with: the rest of its show, newest first. Prehraj.to downloads are films and series
-     * from many sources under one name: a series episode plays with the same series' episodes in order, a film alone.
-     */
-    private fun filesQueue(file: DownloadedFile, all: List<DownloadedFile>): List<DownloadedFile> {
-        val queue = if (file.showName == PREHRAJ) {
-            val series = seriesOf(file.title) ?: return listOf(file)
-            all.filter { it.showName == PREHRAJ && seriesOf(it.title)?.first == series.first && File(it.localPath).exists() }
-                .sortedBy { seriesOf(it.title)?.second }
-        } else sortByBroadcast(all.filter { it.showName == file.showName && File(it.localPath).exists() })
-        return queue.takeIf { q -> q.any { it.localPath == file.localPath } } ?: listOf(file)
-    }
-
-    /** "Simpsonovi S05E03 CZ" → ("simpsonovi", "S05E03"); null for a film. */
-    private fun seriesOf(title: String): Pair<String, String>? {
-        val m = SERIES_CODE.find(title) ?: return null
-        val name = title.substring(0, m.range.first).lowercase().filter { it.isLetterOrDigit() }
-        return name to "S%02dE%03d".format(m.groupValues[1].toInt(), m.groupValues[2].toInt())
-    }
-    private val SERIES_CODE = Regex("""(?i)\bS(\d{1,2})\s*E(\d{1,3})""")
-
-    /**
-     * Grows the queue of a show's downloads (see [play]) with its online episodes, each slotted in by broadcast date
-     * before the first older one, so it plays like the show page. Does nothing once another show is playing.
-     */
-    fun addOnline(context: Context, showName: String, episodes: List<Episode>, downloads: List<DownloadedFile>) {
-        val downloadedUrls = downloads.filter { File(it.localPath).exists() }.map { it.episodeUrl }.toSet()
-        val missing = episodes.filter { it.url !in downloadedUrls }
-        if (missing.isEmpty()) return
-        withController(context) { c ->
-            val queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }
-            if (queue.isEmpty() || queue.any { it.mediaMetadata.extras?.getString(EXTRA_SHOW) != showName }) return@withController
-            val have = queue.map { it.mediaId }.toMutableSet()
-            val whens = queue.map { whenOf(it) }.toMutableList()
-            for (e in missing.sortedWith(compareByDescending<Episode> { it.date }.thenByDescending { it.time })) {
-                if (!have.add(e.url)) continue
-                val item = pendingItemFor(e)
-                val w = whenOf(item)
-                val at = whens.indexOfFirst { it < w }.takeIf { it >= 0 } ?: whens.size
-                c.addMediaItem(at, item)
-                whens.add(at, w)
-            }
-        }
     }
 
     private fun whenOf(item: MediaItem) = item.mediaMetadata.extras?.getString(EXTRA_WHEN).orEmpty()
@@ -361,7 +302,7 @@ object Playback {
         if (show == PREHRAJ) {
             val stream = item.localConfiguration?.uri?.toString()?.takeUnless { isPending(item) }
             val title = if (isSeriesKey(item.mediaId)) {
-                // "Simpsonovi S05E03 · Name": Stiahnuté groups a series by its name and SxxEyy
+                // "Simpsonovi S05E03 · Name"
                 val name = md.title?.toString()?.substringAfter(" · ", "").orEmpty()
                 listOf("${md.subtitle ?: ""} ${codeOf(item.mediaId)}".trim(), name).filter { it.isNotBlank() }.joinToString(" · ")
             } else md.title?.toString().orEmpty()
@@ -443,6 +384,13 @@ object Playback {
     /** A film: its picture stands in for the video until it is played ([showsPoster]). */
     private const val EXTRA_POSTER = "poster"
 
+    /** Where [item] was left; a download never played yet carries on from where its online episode was. */
+    private fun resumeAt(context: Context, item: MediaItem): Long {
+        val own = PlaybackPositions.resumeAt(context, item.mediaId)
+        if (own > 0 || PlaybackPositions.isFinished(context, item.mediaId)) return own
+        return item.mediaMetadata.extras?.getString(EXTRA_EPISODE)?.let { PlaybackPositions.resumeAt(context, it) } ?: 0L
+    }
+
     private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true) {
         val i = index.coerceIn(0, items.lastIndex)
         withController(context) { c ->
@@ -456,7 +404,7 @@ object Playback {
             } else {
                 c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
                 if (!play) c.pause()
-                c.setMediaItems(items, i, PlaybackPositions.resumeAt(context, items[i].mediaId))
+                c.setMediaItems(items, i, resumeAt(context, items[i]))
                 c.prepare()
             }
             if (play) c.play()
@@ -479,7 +427,7 @@ object Playback {
     private fun seekWithin(context: Context, c: MediaController, index: Int) {
         if (index != c.currentMediaItemIndex) {
             c.currentMediaItem?.let { PlaybackPositions.save(context, it.mediaId, c.currentPosition, c.duration) }
-            c.seekTo(index, PlaybackPositions.resumeAt(context, c.getMediaItemAt(index).mediaId))
+            c.seekTo(index, resumeAt(context, c.getMediaItemAt(index)))
         }
     }
 
