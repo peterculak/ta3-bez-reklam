@@ -241,8 +241,8 @@ fun MovieDetailScreen(
 }
 
 /**
- * A series episode, like the show page's rows: Prime's card (its picture full width, title, "length · date",
- * watched / time left, a few lines of plot) or, when the season has no pictures, the same without one.
+ * A series episode: its picture on the left with title, "length · date" and watched / time left beside it, two
+ * lines of plot underneath; when the season has no pictures, the same without one.
  * Tapping it lists the episode's files on Prehraj.to.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -272,37 +272,41 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
             .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)
     ) {
-        if (showPicture) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
-                if (ep.stillUrl != null) AsyncImage(model = ep.stillUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                else Icon(Icons.Outlined.Movie, null, tint = muted.copy(alpha = 0.5f),
-                    modifier = Modifier.align(Alignment.Center).size(40.dp))
-                if (playing) Icon(
-                    Icons.Filled.PlayArrow, null, tint = Color.White,
-                    modifier = Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(accent).padding(6.dp)
-                )
-                if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
-            }
-            Spacer(Modifier.height(10.dp))
-        }
-        Text(
-            "${ep.number}. " + ep.name.ifBlank { "Epizóda ${ep.number}" },
-            fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            color = if (playing) accent else MaterialTheme.colorScheme.onBackground
-        )
-        Spacer(Modifier.height(4.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (facts.isNotEmpty()) Text(facts, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
-            when {
-                playing -> Text("Prehráva sa", fontSize = 12.sp, lineHeight = 16.sp, color = accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                finished -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("Pozreté", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+        // picture on the left, title and facts beside it (the plot runs full width underneath)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showPicture) {
+                Box(Modifier.fillMaxWidth(0.42f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
+                    if (ep.stillUrl != null) AsyncImage(model = ep.stillUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else Icon(Icons.Outlined.Movie, null, tint = muted.copy(alpha = 0.5f), modifier = Modifier.align(Alignment.Center).size(28.dp))
+                    if (playing) Icon(
+                        Icons.Filled.PlayArrow, null, tint = Color.White,
+                        modifier = Modifier.align(Alignment.Center).size(32.dp).clip(CircleShape).background(accent).padding(4.dp)
+                    )
+                    if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
                 }
-                progress != null -> Text("zostáva ${formatDuration(((totalMs - resumeMs) / 1000).toInt().coerceAtLeast(0))}",
-                    fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "${ep.number}. " + ep.name.ifBlank { "Epizóda ${ep.number}" },
+                    fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    color = if (playing) accent else MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (facts.isNotEmpty()) Text(facts, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+                    when {
+                        playing -> Text("Prehráva sa", fontSize = 12.sp, lineHeight = 16.sp, color = accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        finished -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("Pozreté", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                        }
+                        progress != null -> Text("zostáva ${formatDuration(((totalMs - resumeMs) / 1000).toInt().coerceAtLeast(0))}",
+                            fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+                    }
+                }
             }
         }
         if (!showPicture && progress != null) {
@@ -311,7 +315,7 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
         }
         if (ep.overview.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
-            Text(ep.overview, fontSize = 13.sp, lineHeight = 18.sp, color = muted, maxLines = 3,
+            Text(ep.overview, fontSize = 13.sp, lineHeight = 18.sp, color = muted, maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
