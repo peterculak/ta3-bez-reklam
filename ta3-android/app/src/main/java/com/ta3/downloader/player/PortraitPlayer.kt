@@ -485,16 +485,6 @@ internal fun PortraitPlayer(
             if (loaded) Box(Modifier.fillMaxSize().graphicsLayer { alpha = controls }.background(Color.Black.copy(alpha = 0.45f)))
             // centred on the picture's middle line, at 22.3% / 76.7% of its width (Prime, upright)
             SkipPillAt(skip, left = 0.223f, right = 0.767f)
-            // bottom right: download · full screen
-            if (controls > 0f && loaded) Row(
-                Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp).graphicsLayer { alpha = controls },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PlayerDownloadButton(c, c.currentMediaItem, touch)
-                IconButton(onClick = { touch(); onFullscreen(true) }) {
-                    Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp))
-                }
-            }
         }
 
         // the dark band behind the status bar stays on top: the picture slides under it when pulled up too far
@@ -560,6 +550,22 @@ internal fun PortraitPlayer(
             }
         }
         if (controls > 0f && loaded) {
+            // download · full screen: just above the right end of the seek bar, moving and fading with it (in cinema
+            // mode between the picture and the bar)
+            val buttonsUp = with(density) { (48.dp + 6.dp).toPx() }
+            Row(
+                Modifier.align(Alignment.TopEnd)
+                    .offset { IntOffset(0, (videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - buttonsUp).toInt()) }
+                    .padding(end = 6.dp)
+                    .graphicsLayer { alpha = controls * curve(p.value, SEEK_AT, SEEK_ALPHA) }
+                    .then(pictureDrag),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlayerDownloadButton(c, c.currentMediaItem, touch)
+                IconButton(onClick = { touch(); onFullscreen(true) }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp))
+                }
+            }
 
             // play row: one row travelling in step with the move, from the middle of the picture to 272 px (Prime's
             // 1080 px screen) under it; Prime's measured fade hides it completely while it crosses the bottom edge
