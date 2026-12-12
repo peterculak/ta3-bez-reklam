@@ -32,12 +32,12 @@ import kotlinx.coroutines.withContext
  * The player's download button, beside the full screen button in both layouts: the show pages' [DownloadState]
  * (download → progress, tap to cancel → tick) for what is playing, through the same download path
  * ([DownloadEpisodeWorker.start]). Nothing for a file already on the phone or a stream that names no source
- * ([Playback.downloadOf]).
+ * ([Playback.downloadOf]). [item] is what is playing, passed in so that the button follows it: [c] stays the same object
+ * from one item to the next, and Compose would skip the button.
  */
 @Composable
-internal fun PlayerDownloadButton(c: MediaController, touch: () -> Unit) {
+internal fun PlayerDownloadButton(c: MediaController, item: MediaItem?, touch: () -> Unit) {
     val context = LocalContext.current
-    val item = c.currentMediaItem
     val target = remember(item?.mediaId, item?.localConfiguration?.uri?.scheme) { Playback.downloadOf(item) } ?: return
     val active = DownloadStateTracker.activeDownloads.collectAsState().value[target.url]
     val finished = active?.status == DownloadStatus.DONE

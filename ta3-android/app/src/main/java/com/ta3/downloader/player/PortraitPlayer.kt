@@ -280,7 +280,7 @@ internal fun EpisodesSheet(scope: PortraitSheetScope, c: MediaController, s: Pla
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 internal fun PortraitPlayer(
-    c: MediaController, s: PlayerSnapshot, onClose: () -> Unit, onFullscreen: (Boolean) -> Unit,
+    c: MediaController, s: PlayerSnapshot, onClose: (() -> Unit)?, onFullscreen: (Boolean) -> Unit,
     embedded: Boolean = false, bound: Boolean = true, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     onFocusedChange: (Boolean) -> Unit = {}, onSheetAlpha: (Float) -> Unit = {}, emptyPicture: String? = null,
     sheet: @Composable PortraitSheetScope.() -> Unit
@@ -490,7 +490,7 @@ internal fun PortraitPlayer(
                 Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp).graphicsLayer { alpha = controls },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PlayerDownloadButton(c, touch)
+                PlayerDownloadButton(c, c.currentMediaItem, touch)
                 IconButton(onClick = { touch(); onFullscreen(true) }) {
                     Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
@@ -507,7 +507,8 @@ internal fun PortraitPlayer(
                     .graphicsLayer { alpha = controls },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { onClose(); if (embedded && focused) glide(false) }) { Icon(Icons.Filled.Close, "Zavrieť", tint = Color.White) }
+                // none where there is nothing to close: Stiahnuté is a tab, not a screen over the app
+                if (onClose != null) IconButton(onClick = { onClose(); if (embedded && focused) glide(false) }) { Icon(Icons.Filled.Close, "Zavrieť", tint = Color.White) }
                 Spacer(Modifier.weight(1f))
                 VideoAudioButton(picture, touch)
                 val speed = c.playbackParameters.speed

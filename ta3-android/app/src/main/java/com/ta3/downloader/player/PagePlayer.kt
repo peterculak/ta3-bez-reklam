@@ -65,7 +65,7 @@ fun PagePlayer(
  * [loadKey] changes, [load] gets the page's queue into the player (paused, as the page decides); a null key loads
  * nothing yet. [appChrome]: the page sits in the app's frame, whose bottom bar fades with the sheet and whose mini
  * player steps aside ([PagePlayerChrome]); a page drawn over everything leaves it alone. [onLeave]: the close button
- * outside cinema mode leaves the page (playing on); without it, it pauses.
+ * outside cinema mode leaves the page (playing on); without it there is no close button there.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -112,7 +112,7 @@ fun PagePlayer(
 
     PortraitPlayer(
         c, s,
-        onClose = { if (onLeave != null && !focused) onLeave() else c.pause() },
+        onClose = if (focused) ({ c.pause() }) else onLeave,
         onFullscreen = { toFullscreen = true; Playback.openPlayer(context, fromPage = true) },
         // the sheet already leaves room for the navigation bar: only the rest of the app's bottom bar
         embedded = true, bound = shown,

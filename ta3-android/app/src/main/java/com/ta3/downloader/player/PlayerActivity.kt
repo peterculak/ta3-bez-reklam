@@ -381,7 +381,7 @@ private fun VideoArea(
                         }
                         // download · full screen
                         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                            PlayerDownloadButton(c, touch)
+                            PlayerDownloadButton(c, c.currentMediaItem, touch)
                             IconButton(onClick = { touch(); onFullscreen(!landscape) }) {
                                 Icon(if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White)
                             }
