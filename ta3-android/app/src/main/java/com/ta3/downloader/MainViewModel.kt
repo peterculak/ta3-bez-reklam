@@ -280,6 +280,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** The player of what is playing (the bar above the tabs, the notification): Stiahnuté's, or over the current tab. */
     fun openPlayer() {
         if (_state.value.movieDetail != null) return   // a film's page is its player
+        val playing = com.ta3.downloader.player.Playback.nowPlaying.value?.id
+        leftMovie?.takeIf { playing != null && it.isOf(playing) }?.let { was ->
+            _state.update {
+                it.copy(
+                    movieDetail = was.movieDetail, movieDetails = was.movieDetails, movieTitles = was.movieTitles, moviePlay = false,
+                    browseSeasons = was.browseSeasons, browseEpisodes = was.browseEpisodes, browseSelectedSeason = was.browseEpisodesSeason,
+                    browseEpisodesSeason = was.browseEpisodesSeason, prehrajSearchResults = was.prehrajSearchResults, browseError = null
+                )
+            }
+            return
+        }
         if (com.ta3.downloader.player.Playback.queueIsDownloads) {
             com.ta3.downloader.player.PlayerPage.open = false
             _state.update { it.copy(dest = Dest.DOWNLOADED, revealDownload = com.ta3.downloader.player.Playback.nowPlaying.value?.id) }
@@ -882,7 +893,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return if (finished) episodes.getOrElse(episodes.indexOf(e) + 1) { e } else e
     }
 
+    /** The film or series page left last: its video plays on in the corner, and a tap there shows the page again. */
+    private var leftMovie: UiState? = null
+
+    /** Whether the player's item [id] is this page's film (one of its files) or series. */
+    private fun UiState.isOf(id: String): Boolean {
+        val item = movieDetail ?: return false
+        return if (item.isTv) id.startsWith(com.ta3.downloader.player.Playback.seriesKey(item.id, 0, 0).substringBeforeLast(':') + ":")
+        else prehrajSearchResults.any { it.pageUrl == id }
+    }
+
     fun closeMovieDetail() = _state.update {
+        leftMovie = it
         it.copy(
             movieDetail = null, movieDetails = null, browseSeasons = emptyList(), browseEpisodes = emptyList(),
             prehrajSearchResults = emptyList(), prehrajSearchError = null, prehrajSearching = false, movieTitles = emptyList()

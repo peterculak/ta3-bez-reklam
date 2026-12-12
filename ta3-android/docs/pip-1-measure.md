@@ -1,0 +1,1 @@
+Read ta3-android/docs/spec-mini-player-pip.md and do step 1: measure YouTube's mini player and PiP. Check the phone is connected, give me a short list of what to do on screen, and start recording only when I say start. Then measure it frame by frame, write the results into the spec, and ask me the open question about the swipe down. Don't change the app yet.

@@ -148,13 +148,18 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Leaving a video pauses it (nobody watches a video unseen); audio carries on in the background. */
+    /** Leaving a video pauses it (nobody watches a video unseen); audio carries on, and a video's sound when the phone is locked. */
     override fun onStop() {
         super.onStop()
         // going back to the page it came from is not leaving
-        controller?.let { if (it.videoSize.width > 0 && !isChangingConfigurations && !isFinishing) it.pause() }
+        controller?.let { if (it.videoSize.width > 0 && !isChangingConfigurations && !isFinishing && !screenLocked(this)) it.pause() }
     }
 }
+
+/** The screen went off or the phone was locked, as opposed to another app coming up. */
+internal fun screenLocked(context: android.content.Context) =
+    !context.getSystemService(android.os.PowerManager::class.java).isInteractive ||
+        context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
 
 /** The phone's auto-rotate setting. */
 internal fun autoRotates(context: android.content.Context) =
@@ -190,6 +195,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
 
     // Snapshot of the player, refreshed on every player event and a few times a second for the position
     val snapshot = rememberPlayerSnapshot(c)
+    TvDiscovery()
     val tick = snapshot.tick
     val position = snapshot.position
 

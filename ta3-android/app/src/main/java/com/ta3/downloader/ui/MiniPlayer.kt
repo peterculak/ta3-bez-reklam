@@ -35,7 +35,7 @@ import com.ta3.downloader.player.Playback
 import kotlinx.coroutines.delay
 
 
-/** Bar at the bottom of the app while something plays in the app's own player. Tap it to open the player. */
+/** Bar at the bottom of the app while something plays on a TV. Tap it to open the player. */
 @Composable
 fun MiniPlayer(onOpen: () -> Unit) {
     val context = LocalContext.current

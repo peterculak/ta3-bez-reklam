@@ -173,7 +173,7 @@ private enum class Mode { SEEK, WAIT, RUN, PAUSED }
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun OnlinePictureView(picture: OnlinePicture) {
+internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null, playing: Boolean = false) {
     val player = picture.player ?: return
     var ratio by remember(player) { mutableStateOf(16f / 9f) }
     DisposableEffect(player) {
@@ -185,6 +185,8 @@ internal fun OnlinePictureView(picture: OnlinePicture) {
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
+    var view by remember(player) { mutableStateOf<android.view.TextureView?>(null) }
+    if (mini != null) view?.let { KeepDrawing(it, mini, playing && picture.showing) }
     val alpha by androidx.compose.animation.core.animateFloatAsState(if (picture.showing) 1f else 0f, label = "picture")
     androidx.compose.foundation.layout.Box(
         androidx.compose.ui.Modifier.fillMaxSize()
@@ -193,7 +195,7 @@ internal fun OnlinePictureView(picture: OnlinePicture) {
         contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
         androidx.compose.ui.viewinterop.AndroidView(
-            factory = { ctx -> android.view.TextureView(ctx).also { player.setVideoTextureView(it) } },
+            factory = { ctx -> android.view.TextureView(ctx).also { player.setVideoTextureView(it); view = it } },
             onRelease = { player.clearVideoTextureView(it) },
             modifier = androidx.compose.ui.Modifier.aspectRatio(ratio)
         )

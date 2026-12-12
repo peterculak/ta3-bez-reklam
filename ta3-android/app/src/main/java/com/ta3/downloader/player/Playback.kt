@@ -32,6 +32,10 @@ object Playback {
     var queueIsDownloads = false
         private set
 
+    /** What is loaded has been played, not just laid ready by a page: only then does its picture float ([PlayerStage]). */
+    var started by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
     data class NowPlaying(val id: String, val title: String, val artworkUri: Uri?)
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -69,7 +73,9 @@ object Playback {
                     f.get().addListener(object : Player.Listener {
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { publish(f.get()) }
                         override fun onPlaybackStateChanged(state: Int) { publish(f.get()) }
+                        override fun onPlayWhenReadyChanged(play: Boolean, reason: Int) { if (play) started = true }
                     })
+                    if (f.get().playWhenReady) started = true
                     publish(f.get())
                 } catch (_: Exception) { controllerFuture = null }
             }, ContextCompat.getMainExecutor(app))
@@ -496,7 +502,7 @@ object Playback {
                 if (play) jumpTo(context, c, i) else seekWithin(context, c, i)
             } else {
                 savePlace(context, c)
-                if (!play) c.pause()
+                if (!play) { c.pause(); started = false }
                 c.setMediaItems(items, i, resumeAt(context, items[i]))
                 c.prepare()
             }
@@ -529,5 +535,6 @@ object Playback {
         c.pause()
         c.clearMediaItems()
         c.stop()
+        started = false
     }
 }

@@ -45,7 +45,6 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
     val item = state.movieDetail ?: return
     val context = LocalContext.current
     val close = { viewModel.closeMovieDetail() }
-    BackHandler(onBack = close)
     // the search that led here may have left the keyboard up: the page covers its field
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -64,14 +63,14 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
         else id != null && Playback.isFilmKey(id) && c.mediaMetadata.title?.toString() == item.title
     }
     // something else playing stops at once, not once this one's files are found
-    LaunchedEffect(item.id) { Playback.withController(context) { c -> if (!ours(c)) c.pause() } }
+    LaunchedEffect(item.id) { Playback.withController(context) { c -> if (!ours(c)) { if (Playback.started) Playback.stop(context) else c.pause() } } }
     // a film with no file to play: the player lets go of what it had, so the page shows nothing that isn't this film
     val nothing = !item.isTv && !state.prehrajSearching && state.prehrajSearchResults.isEmpty()
     LaunchedEffect(item.id, nothing) {
         if (nothing) Playback.withController(context) { c -> if (!ours(c) && c.mediaItemCount > 0) Playback.stop(context) }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    run {
         PagePlayer(
             shown = true, bottomInset = 0.dp, loadKey = item.id.takeIf { ready },
             load = { c ->
@@ -87,7 +86,7 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
                     viewModel.loadFilmFile(context, last, play)
                 }
             },
-            appChrome = false, onLeave = close, emptyPicture = item.heroUrl
+            tabs = false, onLeave = close, emptyPicture = item.heroUrl, isCurrent = ours
         ) { _, _ ->
             Column {
                 Heading(item, state)

@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.player.pullsPlayer
 import com.ta3.downloader.*
@@ -74,19 +75,20 @@ fun DownloaderApp(viewModel: MainViewModel) {
     androidx.activity.compose.BackHandler(enabled = viewModel.backOf(state) != null) { viewModel.back() }
 
     CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse) {
-    // a page with the player on top is up: Stiahnuté, or the player over a tab
-    val pagePlayer = com.ta3.downloader.player.PlayerPage.open || state.dest == Dest.DOWNLOADED && com.ta3.downloader.player.PagePlayerChrome.shown
+    val stage = com.ta3.downloader.player.PlayerStage
+    val density = LocalDensity.current
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            // a page's player: the bar fades with its sheet into cinema mode, and is out of the way once gone
-            val barAlpha = if (pagePlayer) com.ta3.downloader.player.PagePlayerChrome.sheetAlpha else 1f
+            // a page's player: the bar fades with its sheet into cinema mode, and is out of the way once gone; when the
+            // video goes small from there, the bar rises from below with it
             Column(
-                Modifier.graphicsLayer { alpha = barAlpha }
-                    .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (barAlpha > 0f) p.place(0, 0) } }
+                Modifier.layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (stage.tabsAlpha() > 0f) p.place(0, 0) } }
+                    .graphicsLayer { alpha = stage.tabsAlpha(); translationY = size.height * stage.tabsDown() }
             ) {
-                if (!pagePlayer) MiniPlayer(viewModel::openPlayer)   // the page shows the player itself
+                // on the phone what plays floats in the corner instead (PlayerStage)
+                if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) MiniPlayer(viewModel::openPlayer)
                 BottomNav(state.dest, viewModel::goTo)
             }
         }
@@ -94,14 +96,18 @@ fun DownloaderApp(viewModel: MainViewModel) {
         val pad = Modifier.padding(innerPadding)
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
             Screens(state, viewModel, pad)
-            com.ta3.downloader.player.PlayerPageHost(LocalBottomBar.current)
         }
 
         // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
-        val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null)) ||
-            pagePlayer
+        val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null))
         if (!pageWithPicture) {
             Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)))
+        }
+
+        CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
+            com.ta3.downloader.player.PlayerPageHost(LocalBottomBar.current)
+            MovieDetailScreen(state, viewModel)
+            com.ta3.downloader.player.PlayerStageHost(LocalBottomBar.current, viewModel::openPlayer)
         }
 
         // Shared YouTube Video Prompt
@@ -210,19 +216,19 @@ fun DownloaderApp(viewModel: MainViewModel) {
 
         // Active downloads floating banner
         // (not over the player opened on a tab: it would cover its list, and cinema mode)
-        if (state.activeDownloads.isNotEmpty() && !com.ta3.downloader.player.PlayerPage.open) {
+        if (state.activeDownloads.isNotEmpty() && !com.ta3.downloader.player.PlayerPage.open && state.movieDetail == null) {
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 ActiveDownloadsBanner(
                     downloads = state.activeDownloads.values.toList(),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    // what floats rests above it
+                    onHeight = { h -> stage.banner = if (h > 0) h + with(density) { 12.dp.toPx() } else 0f }
                 )
             }
         }
     }
-    // Full-screen movie page covers everything (header included) while open
-    MovieDetailScreen(state, viewModel)
     }
 }
 
@@ -762,8 +768,31 @@ fun DownloadsTab(
     // Like a series page: the show player's own player on top, playing the list right here; the channel pills
     // stay put under it and the list scrolls in its sheet
     val playable = remember(allSorted) { allSorted.any { java.io.File(it.localPath).exists() } }
+    // The video can leave the page for the corner (swiped small, or one from elsewhere that was there already, which a
+    // look at this page must not stop): the page is then the plain list
+    val shown = LocalScreenShown.current
+    val paths = remember(allSorted) { allSorted.map { java.io.File(it.localPath).absolutePath }.toSet() }
+    var small by remember(shown) {
+        val now = com.ta3.downloader.player.Playback.controllerOrNull()
+        mutableStateOf(shown && now?.currentMediaItem != null && now.currentMediaItem?.mediaId !in paths &&
+            (com.ta3.downloader.player.PlayerStage.floats || now.isPlaying))
+    }
+    LaunchedEffect(state.revealDownload) { if (state.revealDownload != null) small = false }
+    // the list for behind the picture is built once the page has settled, not in the middle of the swipe
+    var behind by remember { mutableStateOf(false) }
+    LaunchedEffect(shown) { if (shown) { kotlinx.coroutines.delay(600); behind = true } }
+    if (!playable || small || behind) {
+        val plainState = rememberLazyListState()
+        LaunchedEffect(small) { if (small) plainState.scrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
+        Column(modifier.padding(bottom = bottomBar)) {
+            LibraryTitle("Stiahnuté")
+            chips()
+            DownloadsList(state, sortedDownloads, channel, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
+                onOpen = onOpen, onDelete = onDelete, onClearAll = { showClearConfirm = true })
+        }
+    }
     if (playable) {
-        com.ta3.downloader.player.PagePlayer(sortedDownloads, LocalScreenShown.current && !com.ta3.downloader.player.PlayerPage.open, bottomBar) { focused, bottomPadding ->
+        com.ta3.downloader.player.PagePlayer(sortedDownloads, shown && !small && !com.ta3.downloader.player.PlayerPage.open, bottomBar, onSmall = { small = true }) { focused, bottomPadding ->
             Column {
                 chips()
                 DownloadsList(state, sortedDownloads, channel, listState, PaddingValues(bottom = bottomPadding), !focused,
@@ -771,13 +800,6 @@ fun DownloadsTab(
                     onDelete = onDelete, onClearAll = { showClearConfirm = true })
             }
         }
-        return
-    }
-    Column(modifier.padding(bottom = bottomBar)) {
-        LibraryTitle("Stiahnuté")
-        chips()
-        DownloadsList(state, sortedDownloads, channel, listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
-            onOpen = onOpen, onDelete = onDelete, onClearAll = { showClearConfirm = true })
     }
 }
 
@@ -953,7 +975,7 @@ fun DownloadedFileCard(
 // ─── Active Downloads Banner ───────────────────────────────────────────────────
 
 @Composable
-fun ActiveDownloadsBanner(downloads: List<ActiveDownload>, modifier: Modifier = Modifier) {
+fun ActiveDownloadsBanner(downloads: List<ActiveDownload>, modifier: Modifier = Modifier, onHeight: (Int) -> Unit = {}) {
     // Only real transfers count; "resolving" is just the page check and usually ends in a skip.
     val inProgress = downloads.filter { it.status == DownloadStatus.DOWNLOADING }
     // Debounce so a transfer that ends within a moment doesn't flash the banner.
@@ -962,9 +984,10 @@ fun ActiveDownloadsBanner(downloads: List<ActiveDownload>, modifier: Modifier = 
         if (inProgress.isNotEmpty()) { kotlinx.coroutines.delay(800); visible = true } else visible = false
     }
     if (inProgress.isEmpty() || !visible) return
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onHeight(0) } }
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.onSizeChanged { onHeight(it.height) }.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
         elevation = CardDefaults.cardElevation(8.dp)
