@@ -12,8 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-const EMAIL    = 'fr0z3nk0@gmail.com';
-const PASSWORD = 'hawkon-fybcab-1konQy';
+const EMAIL    = process.env.PREHRAJ_EMAIL || '';
+const PASSWORD = process.env.PREHRAJ_PASSWORD || '';
 const BASE     = 'https://prehraj.to';
 const DOWNLOAD_DIR = path.join(__dirname, 'downloads', 'prehraj.to');
 

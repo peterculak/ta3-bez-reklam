@@ -144,11 +144,11 @@ class AppSettings(context: Context) {
     // ─── Prehraj.to credentials ────────────────────────────────────────────────
 
     var prehrajEmail: String
-        get() = prefs.getString("prehraj_email", "fr0z3nk0@gmail.com") ?: "fr0z3nk0@gmail.com"
+        get() = prefs.getString("prehraj_email", "") ?: ""
         set(value) = prefs.edit().putString("prehraj_email", value).apply()
 
     var prehrajPassword: String
-        get() = prefs.getString("prehraj_password", "hawkon-fybcab-1konQy") ?: "hawkon-fybcab-1konQy"
+        get() = prefs.getString("prehraj_password", "") ?: ""
         set(value) = prefs.edit().putString("prehraj_password", value).apply()
         
     var loggingEnabled: Boolean

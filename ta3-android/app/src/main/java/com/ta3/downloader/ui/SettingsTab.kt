@@ -633,6 +633,19 @@ fun RenderStaticSection(
                     Button(onClick = onPrehrajLogin, modifier = Modifier.fillMaxWidth()) {
                         Text("Prihlásiť sa")
                     }
+                    // The only place the login shows: without it Prehraj.to still plays in Slovakia and Czechia
+                    val failed = state.prehrajLoginStatus == PrehrajLoginStatus.FAILED
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        when (state.prehrajLoginStatus) {
+                            PrehrajLoginStatus.LOGGED_IN -> "Prihlásený"
+                            PrehrajLoginStatus.LOGGING_IN -> "Prihlasujem…"
+                            PrehrajLoginStatus.FAILED -> "Prihlásenie zlyhalo. Skontrolujte e-mail, heslo a pripojenie."
+                            PrehrajLoginStatus.LOGGED_OUT -> "Na Slovensku a v Česku funguje aj bez prihlásenia."
+                        },
+                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
                 }
             }
         }

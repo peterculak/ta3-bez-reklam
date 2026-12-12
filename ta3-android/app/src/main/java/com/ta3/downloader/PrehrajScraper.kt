@@ -208,17 +208,21 @@ object PrehrajScraper {
 
     /**
      * Fetch the movie detail page and extract the direct video URL.
-     * Requires an active session (login first).
+     * Uses the session when there is one. Without it the site still gives the video to Slovak and Czech addresses;
+     * from elsewhere the page is a 404.
      *
      * The video URL appears as:
      *  - A <video src="..."> or <source src="..."> tag, OR
      *  - A JSON payload: "file":"<url>" or "src":"<url>"
      */
     suspend fun resolveVideoUrl(pageUrl: String): String = withContext(Dispatchers.IO) {
-        if (!isLoggedIn) throw Exception("Not logged in to prehraj.to")
-
-        Log.d(TAG, "Resolving video URL from: $pageUrl")
-        val rawHtml = get(pageUrl, withSession = true)
+        val loggedIn = isLoggedIn
+        AppLogger.i(TAG, "Resolving $pageUrl loggedIn=$loggedIn")
+        val rawHtml = try { get(pageUrl, withSession = true) } catch (e: Exception) {
+            if (!loggedIn && e.message?.startsWith("HTTP 404") == true)
+                throw Exception("Prehraj.to bez prihlásenia funguje len zo Slovenska a Česka (alebo súbor už neexistuje)")
+            throw e
+        }
         // Decode HTML entities so &amp; in CDN URLs doesn't strip the token params
         val html = rawHtml.replace("&amp;", "&")
 

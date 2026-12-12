@@ -1004,46 +1004,6 @@ fun PrehrajTab(
     val context = LocalContext.current
     Column(modifier = modifier.fillMaxSize()) {
 
-        // Login status banner
-        if (state.prehrajLoginStatus != PrehrajLoginStatus.LOGGED_IN) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (state.prehrajLoginStatus == PrehrajLoginStatus.FAILED)
-                            MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.surfaceVariant
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    if (state.prehrajLoginStatus == PrehrajLoginStatus.LOGGING_IN)
-                        Icons.Outlined.HourglassEmpty
-                    else Icons.Outlined.Warning,
-                    null,
-                    tint = if (state.prehrajLoginStatus == PrehrajLoginStatus.FAILED)
-                        MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    when (state.prehrajLoginStatus) {
-                        PrehrajLoginStatus.LOGGING_IN -> "Prihlasujem na prehraj.to…"
-                        PrehrajLoginStatus.FAILED -> state.prehrajLoginError ?: "Prihlásenie zlyhalo — prejdite do Nastavení"
-                        else -> "Neprihlásený — pridajte údaje v Nastaveniach"
-                    },
-                    fontSize = 12.sp,
-                    color = if (state.prehrajLoginStatus == PrehrajLoginStatus.FAILED)
-                        MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
         // Search bar — compact, single line, font scale capped so large system fonts don't wrap/grow it
         val density = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = minOf(density.fontScale, 1.0f))) {
