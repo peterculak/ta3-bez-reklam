@@ -1,6 +1,25 @@
 package com.ta3.downloader.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +62,10 @@ import com.ta3.downloader.player.PrehrajHistory
 
 /** Something started and not finished: a downloaded file, or an online episode with the list it belongs to. */
 private class InProgress(
+    /** Stable key for the row (lets the others slide over when one is removed). */
+    val key: String,
+    /** Everything it is remembered under, all hidden together when it is removed from the row. */
+    val ids: List<String>,
     val title: String, val subtitle: String, val picture: String?, val fraction: Float?,
     /** When it was last watched (epoch ms, 0 = unknown), for the row's order. */
     val at: Long,
@@ -63,7 +86,8 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
             val total = knownSeconds.takeIf { it > 0 }?.let { it * 1000L } ?: PlaybackPositions.lengthOf(context, id)
             return if (total > 0) (PlaybackPositions.resumeAt(context, id).toFloat() / total).coerceIn(0f, 1f) else null
         }
-        fun started(id: String) = PlaybackPositions.resumeAt(context, id) > 0 && !PlaybackPositions.isFinished(context, id)
+        fun started(id: String) = PlaybackPositions.resumeAt(context, id) > 0 && !PlaybackPositions.isFinished(context, id) &&
+            !PlaybackPositions.isHidden(context, id)
         val files = sortByBroadcast(state.downloadedFiles).filter { f -> started(java.io.File(f.localPath).absolutePath) || started(f.episodeUrl) }
         val fileUrls = files.map { it.episodeUrl }.toSet()
         val online = loadedLists(state).flatMap { list ->
@@ -74,20 +98,22 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         val prehraj = PrehrajHistory.all(context).mapNotNull { entry ->
             val id = entry.ids.filter { it !in fileUrls && started(it) }.maxByOrNull { at(it) } ?: return@mapNotNull null
             if (entry.seriesId == null) {
-                InProgress(entry.title, "Prehraj.to", entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, null) }
+                InProgress(entry.key, entry.ids, entry.title, "Prehraj.to", entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, null) }
             } else {
                 val code = Playback.codeOf(id)
                 val ep = entry.episodes.firstOrNull { Playback.seriesKey(entry.seriesId, it) == id }
                 val label = ep?.let { "S${it.season} E${it.episode}" + (it.name.takeIf { n -> n.isNotBlank() }?.let { n -> " · $n" } ?: "") } ?: code
-                InProgress(entry.title, label, entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, code) }
+                // removing a series takes all its episodes out of the row
+                InProgress(entry.key, entry.ids, entry.title, label, entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, code) }
             }
         }
         // Most recently watched first; items from before times were saved keep their order at the end
         (files.map { f ->
-            val id = java.io.File(f.localPath).absolutePath.takeIf { started(it) } ?: f.episodeUrl
-            InProgress(downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id), at(id)) { ctx -> vm.playDownloaded(ctx, f) }
+            val path = java.io.File(f.localPath).absolutePath
+            val id = path.takeIf { started(it) } ?: f.episodeUrl
+            InProgress("file:$path", listOf(path, f.episodeUrl), downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id), at(id)) { ctx -> vm.playDownloaded(ctx, f) }
         } + online.map { (e, list, i) ->
-            InProgress(e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
+            InProgress("ep:${e.url}", listOf(e.url), e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
         } + prehraj).sortedByDescending { it.at }
     }
 }
@@ -99,15 +125,49 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val inProgress = rememberInProgress(state, vm)
     val newest = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles).take(15) }
     val channels = channelsOf(state)
+    // "Pokračovať" edit mode (hold a card): cards shake and show ✕; back, a tap elsewhere or an empty row ends it
+    var editing by remember { mutableStateOf(false) }
+    var rowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var listOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    if (inProgress.isEmpty()) editing = false
+    androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
     LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
 
-    LazyColumn(modifier.fillMaxSize(), state = LocalScroll.current.list("home"), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(
+        modifier.fillMaxSize()
+            .onGloballyPositioned { listOrigin = it.positionInRoot() }
+            .pointerInput(editing) {
+                if (!editing) return@pointerInput
+                // a tap outside the row only ends edit mode (it doesn't open what's under it)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (!rowBounds.contains(down.position + listOrigin)) {
+                        down.consume()
+                        editing = false
+                    }
+                }
+            },
+        state = LocalScroll.current.list("home"), contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
         item { LibraryTitle("Domov") }
         if (inProgress.isNotEmpty()) {
             item { RowHeading("Pokračovať") }
             item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(inProgress) { p -> MediaCard(p.picture, p.title, p.subtitle, p.fraction, 240.dp) { p.play(context) } }
+                LazyRow(
+                    Modifier.onGloballyPositioned { rowBounds = it.boundsInRoot() },
+                    contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    itemsIndexed(inProgress, key = { _, p -> p.key }) { i, p ->
+                        MediaCard(
+                            // narrow, about 2.5 on screen, so the row doesn't take half the page
+                            p.picture, p.title, p.subtitle, p.fraction, 160.dp,
+                            modifier = Modifier.animateItem(),
+                            onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); editing = true },
+                            jiggle = if (editing) i else null,
+                            onRemove = if (editing) ({ PlaybackPositions.hide(context, p.ids) }) else null,
+                        ) { if (editing) editing = false else p.play(context) }
+                    }
                 }
             }
         }
@@ -173,13 +233,41 @@ fun RowHeading(title: String, onMore: (() -> Unit)? = null) {
 
 /** Landscape card: picture (with how far it was watched), title, one grey line. */
 @Composable
-fun MediaCard(picture: String?, title: String, subtitle: String?, fraction: Float?, width: Dp, onClick: () -> Unit) {
-    Column(Modifier.width(width).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun MediaCard(
+    picture: String?, title: String, subtitle: String?, fraction: Float?, width: Dp,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    /** Shakes like a home-screen icon being edited; the value staggers neighbouring cards. */
+    jiggle: Int? = null,
+    /** Shows a ✕ on the picture that calls this. */
+    onRemove: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val angle = if (jiggle != null) {
+        val t = rememberInfiniteTransition(label = "jiggle")
+        t.animateFloat(
+            -1.2f, 1.2f,
+            infiniteRepeatable(tween(130, easing = LinearEasing), RepeatMode.Reverse, StartOffset((jiggle % 3) * 45)),
+            label = "angle"
+        ).value
+    } else 0f
+    Column(
+        modifier.width(width).graphicsLayer { rotationZ = angle }.clip(RoundedCornerShape(8.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
             coil.compose.AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (fraction != null) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.55f)))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))
+            }
+            if (onRemove != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).clip(CircleShape)
+                        .background(Color(0xE6202327)).clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Default.Close, "Odstrániť z Pokračovať", tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
         }
         Spacer(Modifier.height(6.dp))

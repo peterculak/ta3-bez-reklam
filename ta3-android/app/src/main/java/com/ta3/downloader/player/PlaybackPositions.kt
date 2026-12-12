@@ -41,5 +41,20 @@ object PlaybackPositions {
     /** When [path]'s position was last saved (epoch ms), 0 if never or before this was recorded. */
     fun savedAt(context: Context, path: String): Long = prefs(context).getLong("at:$path", 0L)
 
+    /**
+     * Takes [ids] out of Home's "Pokračovať" without forgetting where they were left; one played again afterwards
+     * (a newer saved position) comes back.
+     */
+    fun hide(context: Context, ids: Collection<String>) {
+        val now = System.currentTimeMillis()
+        prefs(context).edit().apply { ids.forEach { putLong("hidden:$it", now) } }.apply()
+        _changes.value++
+    }
+
+    fun isHidden(context: Context, path: String): Boolean {
+        val hiddenAt = prefs(context).getLong("hidden:$path", 0L)
+        return hiddenAt > 0 && hiddenAt >= savedAt(context, path)
+    }
+
     fun isFinished(context: Context, path: String): Boolean = prefs(context).getBoolean("done:$path", false)
 }
