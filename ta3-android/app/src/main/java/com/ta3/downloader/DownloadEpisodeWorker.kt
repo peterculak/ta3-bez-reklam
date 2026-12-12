@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.*
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 /**
  * One-time WorkManager worker for a single episode download triggered from the UI.
@@ -151,8 +152,25 @@ class DownloadEpisodeWorker(
             return request.id
         }
 
+        /**
+         * Downloads an episode of any source unless it is downloading already: the show pages' and the player's
+         * download buttons. Only JOJ24 episodes carry a direct link; a Prehraj.to file passes its stream as [directUrl].
+         */
+        fun start(context: Context, episode: Episode, directUrl: String? = episode.directUrl) {
+            if (DownloadStateTracker.activeDownloads.value.containsKey(episode.url)) return
+            enqueue(context, episode, directUrl)
+        }
+
         fun cancel(context: Context, episodeUrl: String) {
             WorkManager.getInstance(context).cancelAllWorkByTag(episodeUrl)
+        }
+
+        /** Stops a download the user started and forgets it (the progress ring's ✕ on the show pages and in the player). */
+        fun stop(context: Context, episodeUrl: String) {
+            cancel(context, episodeUrl)
+            DownloadStateTracker.removeDownload(episodeUrl)
+            val app = context.applicationContext
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { DownloadManager(app).clearPending(episodeUrl) }
         }
     }
 }

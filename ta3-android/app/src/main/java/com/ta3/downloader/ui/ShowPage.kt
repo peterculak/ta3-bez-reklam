@@ -464,27 +464,34 @@ internal fun ProgressLine(fraction: Float, modifier: Modifier, onPicture: Boolea
     }
 }
 
-/** Right edge of a row: download, its progress (tap to cancel), or a quiet mark that it is downloaded. */
+/**
+ * Right edge of a row: download, its progress (tap to cancel), or a quiet mark that it is downloaded. The player
+ * uses it too, drawn in white over the picture ([onPicture]).
+ */
 @Composable
-private fun DownloadState(downloaded: Boolean, active: ActiveDownload?, onDownload: (() -> Unit)?, onCancel: () -> Unit) {
+internal fun DownloadState(
+    downloaded: Boolean, active: ActiveDownload?, onDownload: (() -> Unit)?, onCancel: () -> Unit,
+    onPicture: Boolean = false
+) {
     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
         when {
             active != null && active.status != DownloadStatus.DONE && active.status != DownloadStatus.FAILED ->
                 IconButton(onClick = onCancel) {
                     if (active.status == DownloadStatus.DOWNLOADING) {
                         CircularProgressIndicator(progress = { active.progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                            trackColor = if (onPicture) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceVariant)
                     } else {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
                     }
-                    Icon(Icons.Default.Close, "Zrušiť sťahovanie", modifier = Modifier.size(12.dp))
+                    Icon(Icons.Default.Close, "Zrušiť sťahovanie", modifier = Modifier.size(12.dp),
+                        tint = if (onPicture) Color.White else LocalContentColor.current)
                 }
             downloaded || active?.status == DownloadStatus.DONE ->
                 Icon(Icons.Filled.DownloadDone, "Stiahnuté", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))  // a tick over a line: done, not a button
             onDownload != null ->
                 IconButton(onClick = onDownload) {
                     Icon(Icons.Outlined.Download, "Stiahnuť", modifier = Modifier.size(22.dp),
-                        tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else if (onPicture) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
         }
     }

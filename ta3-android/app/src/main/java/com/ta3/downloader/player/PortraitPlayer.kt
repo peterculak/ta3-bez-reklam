@@ -485,10 +485,16 @@ internal fun PortraitPlayer(
             if (loaded) Box(Modifier.fillMaxSize().graphicsLayer { alpha = controls }.background(Color.Black.copy(alpha = 0.45f)))
             // centred on the picture's middle line, at 22.3% / 76.7% of its width (Prime, upright)
             SkipPillAt(skip, left = 0.223f, right = 0.767f)
-            if (controls > 0f && loaded) IconButton(
-                onClick = { touch(); onFullscreen(true) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp).graphicsLayer { alpha = controls }
-            ) { Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp)) }
+            // bottom right: download · full screen
+            if (controls > 0f && loaded) Row(
+                Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp).graphicsLayer { alpha = controls },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlayerDownloadButton(c, touch)
+                IconButton(onClick = { touch(); onFullscreen(true) }) {
+                    Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp))
+                }
+            }
         }
 
         // the dark band behind the status bar stays on top: the picture slides under it when pulled up too far

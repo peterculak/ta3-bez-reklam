@@ -12,6 +12,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -789,32 +791,38 @@ class DownloadManager(private val context: Context) {
             .header("Referer", "https://prehraj.to/")
             .build()
 
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw Exception("HTTP ${response.code} downloading video")
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw Exception("HTTP ${response.code} downloading video")
 
-            val contentLength = response.body?.contentLength() ?: -1L
-            var downloaded = 0L
+                val contentLength = response.body?.contentLength() ?: -1L
+                var downloaded = 0L
 
-            var lastReportedProgress = 0f
-            val buffer = ByteArray(256 * 1024)  // 256 KB chunks — reduces syscall overhead vs 8 KB
-            java.io.BufferedOutputStream(FileOutputStream(partFile(outFile)), 256 * 1024).use { out ->
-                val input = response.body!!.byteStream()
-                var bytes = input.read(buffer)
-                while (bytes >= 0) {
-                    out.write(buffer, 0, bytes)
-                    downloaded += bytes
-                    if (contentLength > 0) {
-                        val currentProgress = (downloaded.toFloat() / contentLength).coerceIn(0f, 0.99f)
-                        if (currentProgress - lastReportedProgress >= 0.01f) {
-                            onProgress(currentProgress)
-                            lastReportedProgress = currentProgress
+                var lastReportedProgress = 0f
+                val buffer = ByteArray(256 * 1024)  // 256 KB chunks — reduces syscall overhead vs 8 KB
+                java.io.BufferedOutputStream(FileOutputStream(partFile(outFile)), 256 * 1024).use { out ->
+                    val input = response.body!!.byteStream()
+                    var bytes = input.read(buffer)
+                    while (bytes >= 0) {
+                        ensureActive()   // reading blocks, so a cancelled download has to be noticed here
+                        out.write(buffer, 0, bytes)
+                        downloaded += bytes
+                        if (contentLength > 0) {
+                            val currentProgress = (downloaded.toFloat() / contentLength).coerceIn(0f, 0.99f)
+                            if (currentProgress - lastReportedProgress >= 0.01f) {
+                                onProgress(currentProgress)
+                                lastReportedProgress = currentProgress
+                            }
+                        } else {
+                            onProgress(0.5f)
                         }
-                    } else {
-                        onProgress(0.5f)
+                        bytes = input.read(buffer)
                     }
-                    bytes = input.read(buffer)
                 }
             }
+        } catch (e: Throwable) {
+            partFile(outFile).delete()
+            throw e
         }
 
         finish(partFile(outFile), outFile)
@@ -1118,6 +1126,8 @@ class DownloadManager(private val context: Context) {
             }
         } catch (e: Exception) {
             raf.close()
+            if (!isActive) tempFile.delete()
+            ensureActive()   // cancelled: stop here, don't let the caller try again with FFmpeg
             return@withContext false
         }
         raf.close()

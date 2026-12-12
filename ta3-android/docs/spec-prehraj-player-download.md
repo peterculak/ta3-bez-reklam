@@ -38,8 +38,8 @@ Log the scores (AppLogger) so a bad pick can be debugged from shared logs.
 
 ## 2. Download from the player
 - The user's brother downloads a lot: he must be able to download what is playing **from the player**.
-- A download button in the player's controls (top row, next to Video / speed), in both upright and sideways
-  layouts. It shows the state: not downloaded → downloading (progress) → downloaded (tick, as elsewhere).
+- A download button in the player's controls, just left of full screen (the user moved it there from the top row),
+  in both upright and sideways layouts. It shows the state: not downloaded → downloading (progress) → downloaded (tick, as elsewhere).
 - Works for every online source the player plays (TA3, STVR, .týždeň, JOJ, YouTube, Prehraj.to series episode
   or film), through the existing download path (`DownloadEpisodeWorker`, the same as the show pages'
   download buttons). Downloaded episodes then show in Stiahnuté.

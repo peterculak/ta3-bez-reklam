@@ -484,7 +484,7 @@ fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modif
         episodes = viewModel.filteredStvrEpisodes, state = state,
         loading = state.stvrLoadingEpisodes, error = state.stvrEpisodeLoadError, onRetry = { viewModel.fetchStvrEpisodes() },
         query = state.stvrSearchQuery, onQuery = viewModel::setStvrSearchQuery,
-        onDownload = { viewModel.startStvrDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
+        onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
         onBack = onBack
     )
@@ -498,7 +498,7 @@ fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mod
         episodes = viewModel.filteredTyzdenEpisodes, state = state,
         loading = state.tyzdenLoadingEpisodes, error = state.tyzdenEpisodeLoadError, onRetry = { viewModel.fetchTyzdenEpisodes() },
         query = state.tyzdenSearchQuery, onQuery = viewModel::setTyzdenSearchQuery,
-        onDownload = { viewModel.startTyzdenDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
+        onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
         onBack = onBack
     )
@@ -516,7 +516,7 @@ fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mo
         episodes = viewModel.filteredYtEpisodes, state = state,
         loading = state.ytLoadingEpisodes, error = state.ytEpisodeLoadError, onRetry = { viewModel.fetchYtEpisodes() },
         query = state.ytSearchQuery, onQuery = viewModel::setYtSearchQuery,
-        onDownload = { viewModel.startYtDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
+        onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
         onBack = onBack
     )

@@ -379,8 +379,12 @@ private fun VideoArea(
                                 Text("Epizódy", color = Color.White, style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        IconButton(onClick = { touch(); onFullscreen(!landscape) }, modifier = Modifier.align(Alignment.CenterEnd)) {
-                            Icon(if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White)
+                        // download · full screen
+                        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                            PlayerDownloadButton(c, touch)
+                            IconButton(onClick = { touch(); onFullscreen(!landscape) }) {
+                                Icon(if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White)
+                            }
                         }
                     }
                     SeekBar(

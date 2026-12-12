@@ -346,6 +346,37 @@ object Playback {
         return Episode(title = item.mediaMetadata.title?.toString() ?: "", date = "", url = url, showName = show)
     }
 
+    /**
+     * What the player's download button downloads for [item], or null when it has none: a file on the phone, or a
+     * stream that names no source (a loose Prehraj.to search result). Saved under the item's id, so the button and
+     * the show pages find it again. A Prehraj.to item's [Episode.directUrl] is its file's stream (null until looked up).
+     */
+    fun downloadOf(item: MediaItem?): Episode? {
+        item ?: return null
+        if (item.localConfiguration?.uri?.scheme == "file") return null
+        val ex = item.mediaMetadata.extras ?: return null
+        val show = ex.getString(EXTRA_SHOW)?.takeIf { it.isNotBlank() } ?: return null
+        val md = item.mediaMetadata
+        val thumb = md.artworkUri?.toString()
+        if (show == PREHRAJ) {
+            val stream = item.localConfiguration?.uri?.toString()?.takeUnless { isPending(item) }
+            val title = if (isSeriesKey(item.mediaId)) {
+                // "Simpsonovi S05E03 · Name": Stiahnuté groups a series by its name and SxxEyy
+                val name = md.title?.toString()?.substringAfter(" · ", "").orEmpty()
+                listOf("${md.subtitle ?: ""} ${codeOf(item.mediaId)}".trim(), name).filter { it.isNotBlank() }.joinToString(" · ")
+            } else md.title?.toString().orEmpty()
+            return Episode(title = title, date = "", url = item.mediaId, showName = PREHRAJ, thumbnailUrl = thumb, directUrl = stream)
+        }
+        val (date, time) = whenOf(item).split(" ").let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+        return Episode(
+            title = md.title?.toString().orEmpty(), date = date, time = time, url = item.mediaId, showName = show,
+            thumbnailUrl = thumb, directUrl = ex.getString(EXTRA_DIRECT), durationSeconds = ex.getInt(EXTRA_SECONDS)
+        )
+    }
+
+    /** Whether [episode] (from [downloadOf]) is a Prehraj.to one whose file has to be found before it can be downloaded. */
+    fun needsLookup(episode: Episode) = episode.showName == PREHRAJ && episode.directUrl == null
+
     /** Whether [item] is an online episode whose stream has not been looked up yet. */
     fun isPending(item: MediaItem): Boolean = item.localConfiguration?.uri?.scheme == PENDING_SCHEME
 

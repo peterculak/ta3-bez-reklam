@@ -492,13 +492,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Enqueue TA3 episode download via WorkManager.
-     */
-    fun startDownload(episode: Episode) {
-        if (_state.value.activeDownloads.containsKey(episode.url)) return
-        DownloadEpisodeWorker.enqueue(getApplication(), episode)
-    }
+    /** Downloads an episode of any show page (TA3, STVR, .týždeň, JOJ, YouTube), the same way the player does. */
+    fun startDownload(episode: Episode) = DownloadEpisodeWorker.start(getApplication(), episode)
 
     fun deleteDownload(episodeUrl: String) {
         viewModelScope.launch {
@@ -514,13 +509,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun cancelDownload(episodeUrl: String) {
-        DownloadEpisodeWorker.cancel(getApplication(), episodeUrl)
-        DownloadStateTracker.removeDownload(episodeUrl)
-        viewModelScope.launch {
-            downloadManager.clearPending(episodeUrl)
-        }
-    }
+    fun cancelDownload(episodeUrl: String) = DownloadEpisodeWorker.stop(getApplication(), episodeUrl)
 
     fun promptSharedYouTubeVideo(url: String) {
         _state.update { it.copy(pendingShareUrl = url) }
@@ -1128,11 +1117,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startStvrDownload(episode: Episode) {
-        if (_state.value.activeDownloads.containsKey(episode.url)) return
-        DownloadEpisodeWorker.enqueue(getApplication(), episode)
-    }
-
     fun setStvrSearchQuery(q: String) = _state.update { it.copy(stvrSearchQuery = q) }
 
     fun setStvrShowEnabled(showName: String, enabled: Boolean) {
@@ -1291,11 +1275,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startTyzdenDownload(episode: Episode) {
-        if (_state.value.activeDownloads.containsKey(episode.url)) return
-        DownloadEpisodeWorker.enqueue(getApplication(), episode)
-    }
-
     fun setTyzdenSearchQuery(q: String) = _state.update { it.copy(tyzdenSearchQuery = q) }
 
     fun setTyzdenShowEnabled(showName: String, enabled: Boolean) {
@@ -1339,11 +1318,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-    }
-
-    fun startYtDownload(episode: Episode) {
-        if (_state.value.activeDownloads.containsKey(episode.url)) return
-        DownloadEpisodeWorker.enqueue(getApplication(), episode, directUrl = episode.directUrl)
     }
 
     fun setYtSearchQuery(q: String) = _state.update { it.copy(ytSearchQuery = q) }
