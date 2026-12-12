@@ -858,8 +858,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 com.ta3.downloader.player.Playback.SeriesEpisode(picked.season, e.number, e.name, titles.map { "$it $code" })
             }
             val index = season.indexOfFirst { it.episode == picked.episode }.coerceAtLeast(0)
+            com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
+                item.title, item.heroUrl, movie.pageUrl, item.id, season, com.ta3.downloader.player.Playback.codeOf(
+                    com.ta3.downloader.player.Playback.seriesKey(item.id, season[index]))
+            ))
             com.ta3.downloader.player.Playback.playSeries(context, item.id, item.title, item.heroUrl, season, index, url)
-        } else com.ta3.downloader.ui.playUrl(context, url, movie.title, id = movie.pageUrl, artworkUrl = item?.heroUrl ?: movie.thumbnailUrl.ifBlank { null })
+        } else {
+            val artwork = item?.heroUrl ?: movie.thumbnailUrl.ifBlank { null }
+            com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(movie.title, artwork, movie.pageUrl))
+            com.ta3.downloader.ui.playUrl(context, url, movie.title, id = movie.pageUrl, artworkUrl = artwork)
+        }
+    }
+
+    /**
+     * Home's "Pokračovať" for a Prehraj.to film or series: looks the stream up again (its links expire) and resumes.
+     * A series resumes at [code], from the file picked for it if it is the one first played, else the first file found.
+     */
+    fun resumePrehraj(context: android.content.Context, entry: com.ta3.downloader.player.PrehrajHistory.Entry, code: String?) {
+        viewModelScope.launch {
+            android.widget.Toast.makeText(context, "Pripravujem prehrávanie…", android.widget.Toast.LENGTH_SHORT).show()
+            try {
+                val sid = entry.seriesId
+                if (sid == null) {
+                    val url = PrehrajScraper.resolveVideoUrl(entry.pageUrl)
+                    com.ta3.downloader.ui.playUrl(context, url, entry.title, id = entry.pageUrl, artworkUrl = entry.artworkUrl)
+                } else {
+                    val index = entry.episodes.indexOfFirst { com.ta3.downloader.player.Playback.codeOf(com.ta3.downloader.player.Playback.seriesKey(sid, it)) == code }
+                        .coerceAtLeast(0)
+                    val ep = entry.episodes[index]
+                    val epCode = com.ta3.downloader.player.Playback.codeOf(com.ta3.downloader.player.Playback.seriesKey(sid, ep))
+                    val url = if (epCode == entry.pickedCode) PrehrajScraper.resolveVideoUrl(entry.pageUrl)
+                    else PrehrajScraper.resolveEpisode(ep.queries, epCode)
+                    com.ta3.downloader.player.Playback.playSeries(context, sid, entry.title, entry.artworkUrl, entry.episodes, index, url)
+                }
+            } catch (e: Exception) {
+                AppLogger.e("Play", "Prehraj resume failed for ${entry.title}: ${e.message}")
+                android.widget.Toast.makeText(context, "Nepodarilo sa prehrať: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     /**

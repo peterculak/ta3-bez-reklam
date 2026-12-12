@@ -39,9 +39,15 @@ import com.ta3.downloader.Tab
 import com.ta3.downloader.UiState
 import com.ta3.downloader.player.Playback
 import com.ta3.downloader.player.PlaybackPositions
+import com.ta3.downloader.player.PrehrajHistory
 
 /** Something started and not finished: a downloaded file, or an online episode with the list it belongs to. */
-private class InProgress(val title: String, val subtitle: String, val picture: String?, val fraction: Float?, val play: (android.content.Context) -> Unit)
+private class InProgress(
+    val title: String, val subtitle: String, val picture: String?, val fraction: Float?,
+    /** When it was last watched (epoch ms, 0 = unknown), for the row's order. */
+    val at: Long,
+    val play: (android.content.Context) -> Unit,
+)
 
 /** Every episode list the app has loaded right now, each in play order (newest first). */
 private fun loadedLists(state: UiState): List<List<Episode>> =
@@ -63,12 +69,26 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         val online = loadedLists(state).flatMap { list ->
             list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && started(e.url)) Triple(e, list, i) else null }
         }
-        files.map { f ->
-            val id = java.io.File(f.localPath).absolutePath.takeIf { started(it) } ?: f.episodeUrl
-            InProgress(downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id)) { ctx -> vm.playDownloaded(ctx, f) }
-        } + online.map { (e, list, i) ->
-            InProgress(e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
+        fun at(id: String) = PlaybackPositions.savedAt(context, id)
+        // Prehraj.to films and series played online (a downloaded one is among the files above)
+        val prehraj = PrehrajHistory.all(context).mapNotNull { entry ->
+            val id = entry.ids.filter { it !in fileUrls && started(it) }.maxByOrNull { at(it) } ?: return@mapNotNull null
+            if (entry.seriesId == null) {
+                InProgress(entry.title, "Prehraj.to", entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, null) }
+            } else {
+                val code = Playback.codeOf(id)
+                val ep = entry.episodes.firstOrNull { Playback.seriesKey(entry.seriesId, it) == id }
+                val label = ep?.let { "S${it.season} E${it.episode}" + (it.name.takeIf { n -> n.isNotBlank() }?.let { n -> " · $n" } ?: "") } ?: code
+                InProgress(entry.title, label, entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, code) }
+            }
         }
+        // Most recently watched first; items from before times were saved keep their order at the end
+        (files.map { f ->
+            val id = java.io.File(f.localPath).absolutePath.takeIf { started(it) } ?: f.episodeUrl
+            InProgress(downloadTitle(f), channelLabel(f.showName).replace(" • ", " · "), downloadedThumbnail(f), fraction(id), at(id)) { ctx -> vm.playDownloaded(ctx, f) }
+        } + online.map { (e, list, i) ->
+            InProgress(e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
+        } + prehraj).sortedByDescending { it.at }
     }
 }
 

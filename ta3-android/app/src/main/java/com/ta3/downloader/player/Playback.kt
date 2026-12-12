@@ -155,7 +155,7 @@ object Playback {
         if (episodes.isEmpty()) return
         rememberPrehrajHost(url)
         val items = episodes.mapIndexed { i, e ->
-            val key = "$SERIES_PREFIX$seriesId:" + "S%02dE%02d".format(e.season, e.episode)
+            val key = seriesKey(seriesId, e)
             val title = "S${e.season} E${e.episode}" + (e.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
             MediaItem.Builder()
                 .setMediaId(key)
@@ -184,6 +184,8 @@ object Playback {
     private const val PREHRAJ = "prehraj"
     private const val SERIES_PREFIX = "prehraj-series:"
     fun isSeriesKey(id: String) = id.startsWith(SERIES_PREFIX)
+    /** The player id of a series episode, which its position is saved under. */
+    fun seriesKey(seriesId: Int, e: SeriesEpisode) = "$SERIES_PREFIX$seriesId:" + "S%02dE%02d".format(e.season, e.episode)
     /** "S01E03" of a series key. */
     fun codeOf(id: String) = id.substringAfterLast(':')
 

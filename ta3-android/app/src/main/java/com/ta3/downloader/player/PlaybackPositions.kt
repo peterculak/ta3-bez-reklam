@@ -22,7 +22,7 @@ object PlaybackPositions {
     fun save(context: Context, path: String, positionMs: Long, durationMs: Long) {
         if (path.isEmpty() || positionMs < 0) return
         if (durationMs > 0 && positionMs >= durationMs - END_MARGIN_MS) { markFinished(context, path); return }
-        prefs(context).edit().putLong(path, positionMs).remove("done:$path")
+        prefs(context).edit().putLong(path, positionMs).remove("done:$path").putLong("at:$path", System.currentTimeMillis())
             .apply { if (durationMs > 0) putLong("dur:$path", durationMs) }.apply()
         _changes.value++
     }
@@ -37,6 +37,9 @@ object PlaybackPositions {
 
     /** Length of [path] as the player last saw it (ms), 0 if never played; for sources that give no length. */
     fun lengthOf(context: Context, path: String): Long = prefs(context).getLong("dur:$path", 0L)
+
+    /** When [path]'s position was last saved (epoch ms), 0 if never or before this was recorded. */
+    fun savedAt(context: Context, path: String): Long = prefs(context).getLong("at:$path", 0L)
 
     fun isFinished(context: Context, path: String): Boolean = prefs(context).getBoolean("done:$path", false)
 }
