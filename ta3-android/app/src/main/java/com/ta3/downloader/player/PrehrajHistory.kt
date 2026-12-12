@@ -21,6 +21,8 @@ object PrehrajHistory {
         val seriesId: Int? = null,
         val episodes: List<Playback.SeriesEpisode> = emptyList(),
         val pickedCode: String? = null,
+        /** Tall poster, for Home's "Pokračovať" cards (older entries have none: [artworkUrl] stands in). */
+        val posterUrl: String? = null,
     ) {
         val key get() = seriesId?.let { "series:$it" } ?: pageUrl
         /** Player ids of this entry: the film's, or each episode's in the season. */
@@ -51,6 +53,7 @@ object PrehrajHistory {
         put("page", e.pageUrl)
         e.seriesId?.let { put("series", it) }
         e.pickedCode?.let { put("picked", it) }
+        e.posterUrl?.let { put("poster", it) }
         put("eps", JSONArray(e.episodes.map { ep ->
             JSONObject().put("s", ep.season).put("e", ep.episode).put("n", ep.name).put("q", JSONArray(ep.queries))
         }))
@@ -64,6 +67,7 @@ object PrehrajHistory {
             pageUrl = o.getString("page"),
             seriesId = if (o.has("series")) o.getInt("series") else null,
             pickedCode = o.optString("picked").ifBlank { null },
+            posterUrl = o.optString("poster").ifBlank { null },
             episodes = (0 until eps.length()).map { i ->
                 val ep = eps.getJSONObject(i)
                 val q = ep.getJSONArray("q")

@@ -874,12 +874,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val index = season.indexOfFirst { it.episode == picked.episode }.coerceAtLeast(0)
             com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
                 item.title, item.heroUrl, movie.pageUrl, item.id, season, com.ta3.downloader.player.Playback.codeOf(
-                    com.ta3.downloader.player.Playback.seriesKey(item.id, season[index]))
+                    com.ta3.downloader.player.Playback.seriesKey(item.id, season[index])),
+                posterUrl = item.posterUrl
             ))
             com.ta3.downloader.player.Playback.playSeries(context, item.id, item.title, item.heroUrl, season, index, url)
         } else {
             val artwork = item?.heroUrl ?: movie.thumbnailUrl.ifBlank { null }
-            com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(movie.title, artwork, movie.pageUrl))
+            com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
+                movie.title, artwork, movie.pageUrl, posterUrl = item?.posterUrl ?: movie.thumbnailUrl.ifBlank { null }))
             com.ta3.downloader.ui.playUrl(context, url, movie.title, id = movie.pageUrl, artworkUrl = artwork)
         }
     }

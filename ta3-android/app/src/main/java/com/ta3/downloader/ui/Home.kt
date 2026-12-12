@@ -98,13 +98,13 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         val prehraj = PrehrajHistory.all(context).mapNotNull { entry ->
             val id = entry.ids.filter { it !in fileUrls && started(it) }.maxByOrNull { at(it) } ?: return@mapNotNull null
             if (entry.seriesId == null) {
-                InProgress(entry.key, entry.ids, entry.title, "Prehraj.to", entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, null) }
+                InProgress(entry.key, entry.ids, entry.title, "Prehraj.to", entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, null) }
             } else {
                 val code = Playback.codeOf(id)
                 val ep = entry.episodes.firstOrNull { Playback.seriesKey(entry.seriesId, it) == id }
                 val label = ep?.let { "S${it.season} E${it.episode}" + (it.name.takeIf { n -> n.isNotBlank() }?.let { n -> " · $n" } ?: "") } ?: code
                 // removing a series takes all its episodes out of the row
-                InProgress(entry.key, entry.ids, entry.title, label, entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, code) }
+                InProgress(entry.key, entry.ids, entry.title, label, entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, code) }
             }
         }
         // Most recently watched first; items from before times were saved keep their order at the end
@@ -156,12 +156,12 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             item {
                 LazyRow(
                     Modifier.onGloballyPositioned { rowBounds = it.boundsInRoot() },
-                    contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     itemsIndexed(inProgress, key = { _, p -> p.key }) { i, p ->
                         MediaCard(
-                            // narrow, about 2.5 on screen, so the row doesn't take half the page
-                            p.picture, p.title, p.subtitle, p.fraction, 160.dp,
+                            // poster cards like Prehraj.to's browse rows (120 dp, 2:3)
+                            p.picture, p.title, p.subtitle, p.fraction, 120.dp, poster = true,
                             modifier = Modifier.animateItem(),
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); editing = true },
                             jiggle = if (editing) i else null,
@@ -242,6 +242,8 @@ fun MediaCard(
     jiggle: Int? = null,
     /** Shows a ✕ on the picture that calls this. */
     onRemove: (() -> Unit)? = null,
+    /** Prehraj.to's poster tile: a 2:3 picture and the small title under it. */
+    poster: Boolean = false,
     onClick: () -> Unit,
 ) {
     val angle = if (jiggle != null) {
@@ -253,10 +255,11 @@ fun MediaCard(
         ).value
     } else 0f
     Column(
-        modifier.width(width).graphicsLayer { rotationZ = angle }.clip(RoundedCornerShape(8.dp))
+        modifier.width(width).graphicsLayer { rotationZ = angle }.clip(RoundedCornerShape(if (poster) 10.dp else 8.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f).clip(RoundedCornerShape(if (poster) 10.dp else 8.dp))
+            .background(MaterialTheme.colorScheme.surface)) {
             coil.compose.AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             if (fraction != null) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.55f)))
@@ -270,8 +273,8 @@ fun MediaCard(
                 ) { Icon(Icons.Default.Close, "Odstrániť z Pokračovať", tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        CardText(title, subtitle, 14.sp, 18.sp)
+        Spacer(Modifier.height(if (poster) 4.dp else 6.dp))
+        if (poster) CardText(title, subtitle, 12.sp, 16.sp) else CardText(title, subtitle, 14.sp, 18.sp)
     }
 }
 
