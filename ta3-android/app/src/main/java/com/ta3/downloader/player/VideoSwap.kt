@@ -1,0 +1,224 @@
+package com.ta3.downloader.player
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.session.MediaController
+import com.ta3.downloader.AppLogger
+import com.ta3.downloader.PlayResolver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+/**
+ * Video for a downloaded sound-only episode, without ever interrupting the sound.
+ *
+ * The sound keeps coming from the downloaded file in [PlaybackService] (queue, lock screen, resume all as before).
+ * Switching to video loads the episode's online stream in a second, silent player in the screen and shows its
+ * picture once it is ready and in step with the sound. Switching back just drops the picture. Downloads are the
+ * whole broadcast with the picture left out (nothing cut), so a moment in the file is the same moment online.
+ */
+object VideoSwap {
+    /** The listener asked for video; carries on to the next downloaded episode until switched back. */
+    var wanted by mutableStateOf(false)
+}
+
+/** The online picture's state for the screen. */
+class OnlinePicture(val player: ExoPlayer?, val showing: Boolean, val loading: Boolean, val available: Boolean)
+
+private const val TAG = "VideoSwap"
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val item = c.currentMediaItem
+    val episode = remember(item?.mediaId) { Playback.onlineEpisodeOf(item) }
+    val want = VideoSwap.wanted && episode != null
+
+    var url by remember(item?.mediaId) { mutableStateOf<String?>(null) }
+    var failed by remember(item?.mediaId) { mutableStateOf(false) }
+    LaunchedEffect(item?.mediaId, want) {
+        if (!want || url != null || failed) return@LaunchedEffect
+        url = try {
+            withContext(Dispatchers.IO) { PlayResolver.resolve(episode!!) }
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "No online video for ${episode?.url}: ${e.message}")
+            failed = true
+            android.widget.Toast.makeText(context, "Video sa nepodarilo načítať", android.widget.Toast.LENGTH_SHORT).show()
+            VideoSwap.wanted = false
+            null
+        }
+    }
+
+    val player = remember(url, want) {
+        val u = url
+        if (!want || u == null) null
+        else ExoPlayer.Builder(context)
+            .setMediaSourceFactory(Playback.mediaSourceFactory(context))
+            .build().apply {
+                volume = 0f
+                // the sound comes from the file: don't even decode the stream's
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+                setSeekParameters(SeekParameters.EXACT)
+                playWhenReady = false
+                setMediaItem(MediaItem.fromUri(u))
+                prepare()
+            }
+    }
+    var running by remember(player) { mutableStateOf(false) }
+    DisposableEffect(player) {
+        val l = object : Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                AppLogger.e(TAG, "Online video failed: ${error.message}")
+            }
+        }
+        player?.addListener(l)
+        onDispose { player?.removeListener(l); player?.release() }
+    }
+
+    // Keep the picture in step with the sound. The picture waits, paused, a little ahead of the sound and starts
+    // the moment the sound gets there; after that small speed changes hold it in step.
+    LaunchedEffect(player) {
+        val p = player ?: return@LaunchedEffect
+        var lead = 2000L        // how far ahead to wait, learnt from how long getting there took
+        var seekAt = 0L
+        var mode = Mode.SEEK
+        while (isActive) {
+            delay(if (mode == Mode.WAIT) 10 else 50)
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                // nobody is looking: stop fetching video, the sound carries on
+                p.playWhenReady = false; mode = Mode.SEEK; continue
+            }
+            val speed = c.playbackParameters.speed
+            val sound = c.currentPosition
+            if (!c.isPlaying) {
+                // paused: show the frame where the sound stands
+                p.playWhenReady = false
+                if (mode != Mode.PAUSED || abs(p.currentPosition - sound) > 100) { p.seekTo(sound); mode = Mode.PAUSED }
+                continue
+            }
+            when (mode) {
+                Mode.PAUSED, Mode.SEEK -> {
+                    p.playWhenReady = false
+                    p.seekTo(sound + lead)
+                    seekAt = System.currentTimeMillis(); mode = Mode.WAIT
+                }
+                Mode.WAIT -> {
+                    if (p.playbackState != Player.STATE_READY) continue
+                    if (seekAt > 0) {
+                        // landed: next time aim as far ahead as this took, and a bit
+                        lead = ((System.currentTimeMillis() - seekAt) * speed).toLong().coerceIn(300L, 8000L) + 300
+                        seekAt = 0
+                    }
+                    val ahead = p.currentPosition - sound
+                    if (ahead < -100) { mode = Mode.SEEK; continue }     // the sound got past: aim further
+                    if (ahead <= 10) {
+                        p.playbackParameters = PlaybackParameters(speed)
+                        p.playWhenReady = true
+                        mode = Mode.RUN; running = true
+                    }
+                }
+                Mode.RUN -> {
+                    val diff = p.currentPosition - sound
+                    when {
+                        p.playbackState == Player.STATE_BUFFERING -> {}
+                        abs(diff) > 500 -> mode = Mode.SEEK
+                        abs(diff) > 30 -> p.playbackParameters =
+                            PlaybackParameters(speed * (1f - diff / 2000f).coerceIn(0.9f, 1.1f))
+                        p.playbackParameters.speed != speed -> p.playbackParameters = PlaybackParameters(speed)
+                    }
+                }
+            }
+        }
+    }
+
+    @Suppress("UNUSED_EXPRESSION") tick
+    val showing = player != null && running
+    return OnlinePicture(player, showing, loading = want && !showing, available = episode != null)
+}
+
+private enum class Mode { SEEK, WAIT, RUN, PAUSED }
+
+/**
+ * The online picture, on top of the still picture. It is on screen (invisible) from the start, so the stream has
+ * a surface to decode into while it gets in step, and fades in once it is.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun OnlinePictureView(picture: OnlinePicture) {
+    val player = picture.player ?: return
+    var ratio by remember(player) { mutableStateOf(16f / 9f) }
+    DisposableEffect(player) {
+        val l = object : Player.Listener {
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+                if (size.width > 0 && size.height > 0) ratio = size.width * size.pixelWidthHeightRatio / size.height
+            }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l) }
+    }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (picture.showing) 1f else 0f, label = "picture")
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.fillMaxSize()
+            .graphicsLayer { this.alpha = alpha }
+            .background(androidx.compose.ui.graphics.Color.Black),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx -> android.view.TextureView(ctx).also { player.setVideoTextureView(it) } },
+            onRelease = { player.clearVideoTextureView(it) },
+            modifier = androidx.compose.ui.Modifier.aspectRatio(ratio)
+        )
+    }
+}
+
+/**
+ * Video / Audio switch for a downloaded episode that also exists online: shows what a tap switches to, and spins
+ * while the online picture is on its way (the sound never stops either way).
+ */
+@Composable
+internal fun VideoAudioButton(picture: OnlinePicture, touch: () -> Unit) {
+    if (!picture.available) return
+    androidx.compose.material3.TextButton(onClick = { touch(); VideoSwap.wanted = !VideoSwap.wanted }) {
+        if (picture.loading) androidx.compose.material3.CircularProgressIndicator(
+            color = androidx.compose.ui.graphics.Color.White, strokeWidth = androidx.compose.ui.unit.Dp(2f),
+            modifier = androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(18f))
+        ) else androidx.compose.material3.Icon(
+            if (VideoSwap.wanted) androidx.compose.material.icons.Icons.Filled.Headphones
+            else androidx.compose.material.icons.Icons.Filled.Videocam,
+            null, tint = androidx.compose.ui.graphics.Color.White,
+            modifier = androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(20f))
+        )
+        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(6f)))
+        androidx.compose.material3.Text(
+            if (VideoSwap.wanted) "Audio" else "Video",
+            color = androidx.compose.ui.graphics.Color.White, fontSize = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp)
+        )
+    }
+}

@@ -226,7 +226,7 @@ private fun curve(x: Float, at: FloatArray, value: FloatArray): Float {
 @Composable
 internal fun PortraitPlayer(
     c: MediaController, tick: Int, position: Long, queue: List<MediaItem>, current: Int, showPictures: Boolean,
-    onClose: () -> Unit, onFullscreen: (Boolean) -> Unit
+    picture: OnlinePicture, onClose: () -> Unit, onFullscreen: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -389,6 +389,7 @@ internal fun PortraitPlayer(
                 model = c.mediaMetadata.artworkUri, contentDescription = null,
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
+            OnlinePictureView(picture)
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val half = constraints.maxWidth / 2f
                 Box(
@@ -428,6 +429,7 @@ internal fun PortraitPlayer(
             ) {
                 IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Zavrieť", tint = Color.White) }
                 Spacer(Modifier.weight(1f))
+                VideoAudioButton(picture, touch)
                 val speed = c.playbackParameters.speed
                 TextButton(onClick = {
                     touch()

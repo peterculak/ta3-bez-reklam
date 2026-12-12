@@ -33,6 +33,21 @@ object Playback {
     private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
     val nowPlaying: StateFlow<NowPlaying?> = _nowPlaying
 
+    /**
+     * How the app's players fetch streams: a browser-like user agent, and the extra headers (e.g. Referer) some
+     * servers want, kept per host. Shared by [PlaybackService] and the online picture of a download ([VideoSwap]).
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun mediaSourceFactory(context: Context): androidx.media3.exoplayer.source.DefaultMediaSourceFactory {
+        val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+            .setAllowCrossProtocolRedirects(true)
+        val data = androidx.media3.datasource.ResolvingDataSource.Factory(
+            androidx.media3.datasource.DefaultDataSource.Factory(context, http)
+        ) { spec -> headersFor(spec.uri)?.let { spec.withAdditionalHeaders(it) } ?: spec }
+        return androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)
+    }
+
     /** Extra request headers (e.g. Referer) a stream's server wants, by host; read by [PlaybackService]. */
     private val headersByHost = ConcurrentHashMap<String, Map<String, String>>()
     fun headersFor(uri: Uri): Map<String, String>? = uri.host?.let { headersByHost[it] }
@@ -240,6 +255,21 @@ object Playback {
         )
         .build()
 
+    /**
+     * The online episode behind a downloaded sound-only file, or null when there is none to show: not a file, no
+     * address saved, or a source that is sound only anyway (Týždeň's podcasts, MP3s).
+     */
+    fun onlineEpisodeOf(item: MediaItem?): Episode? {
+        item ?: return null
+        if (item.localConfiguration?.uri?.scheme != "file") return null
+        val ex = item.mediaMetadata.extras ?: return null
+        val url = ex.getString(EXTRA_EPISODE)?.takeIf { it.startsWith("http") } ?: return null
+        val show = ex.getString(EXTRA_SHOW).orEmpty()
+        if (com.ta3.downloader.TYZDEN_SHOWS.any { it.name == show }) return null
+        if (item.mediaId.endsWith(".mp3", ignoreCase = true)) return null
+        return Episode(title = item.mediaMetadata.title?.toString() ?: "", date = "", url = url, showName = show)
+    }
+
     /** Whether [item] is an online episode whose stream has not been looked up yet. */
     fun isPending(item: MediaItem): Boolean = item.localConfiguration?.uri?.scheme == PENDING_SCHEME
 
@@ -285,6 +315,7 @@ object Playback {
                     putString(EXTRA_WHEN, listOfNotNull(file.date.takeIf { it.isNotBlank() }, file.time).joinToString(" "))
                     putLong(EXTRA_SIZE, file.fileSizeBytes)
                     putString(EXTRA_SHOW, file.showName)
+                    putString(EXTRA_EPISODE, file.episodeUrl)
                 })
                 .build()
         )
@@ -297,6 +328,8 @@ object Playback {
     /** Length in seconds the source gives for an online episode (0 = unknown). */
     const val EXTRA_SECONDS = "seconds"
     private const val EXTRA_PENDING = "pending"
+    /** The online episode a downloaded file came from (its page address), to fetch its picture ([VideoSwap]). */
+    private const val EXTRA_EPISODE = "episode"
     private const val EXTRA_SHOW = "show"
     private const val EXTRA_DIRECT = "direct"
 

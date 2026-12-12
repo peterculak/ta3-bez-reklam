@@ -196,11 +196,14 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
     val artworks = remember(queue) { queue.mapNotNull { it.mediaMetadata.artworkUri }.distinct().take(6) }
     val showPictures by androidx.compose.runtime.produceState(false, artworks) { value = Pictures.differ(context, artworks) }
     val current = c.currentMediaItemIndex
+    // a downloaded episode's online picture (Video / Audio button), shared by both layouts so turning the phone
+    // doesn't load it again
+    val picture = rememberOnlinePicture(c, tick)
 
     if (landscape) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             VideoArea(
-                c, tick, position, landscape, onClose, onFullscreen,
+                c, tick, position, landscape, picture, onClose, onFullscreen,
                 onPanel = if (queue.size > 1) ({ panelOpen = true }) else null, panelOpen = panelOpen
             )
             EpisodePanel(panelOpen, queue, current, position, c.duration, tick, showPictures,
@@ -209,7 +212,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
         return
     }
 
-    PortraitPlayer(c, tick, position, queue, current, showPictures, onClose, onFullscreen)
+    PortraitPlayer(c, tick, position, queue, current, showPictures, picture, onClose, onFullscreen)
 }
 
 /** Where the cinema-mode swipe goes: each move in px, and the speed (px/s, down positive) on letting go. */
@@ -236,7 +239,7 @@ internal suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackVe
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun VideoArea(
-    c: MediaController, tick: Int, position: Long, landscape: Boolean,
+    c: MediaController, tick: Int, position: Long, landscape: Boolean, picture: OnlinePicture,
     onClose: () -> Unit, onFullscreen: (Boolean) -> Unit, onPanel: (() -> Unit)?, panelOpen: Boolean
 ) {
     @Suppress("UNUSED_EXPRESSION") tick
@@ -278,6 +281,7 @@ private fun VideoArea(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        OnlinePictureView(picture)
         // Tap shows/hides the controls; double tap on the right/left half skips 10 s forward/back; swipe up opens
         // the episodes (full screen)
         val swipeUp by androidx.compose.runtime.rememberUpdatedState(onPanel)
@@ -324,6 +328,7 @@ private fun VideoArea(
                 ) {
                     IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Zavrieť", tint = Color.White) }
                     Spacer(Modifier.weight(1f))
+                    VideoAudioButton(picture, touch)
                     val speed = c.playbackParameters.speed
                     TextButton(onClick = {
                         touch()
