@@ -660,10 +660,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(browseLoading = true, browseError = null) }
             try {
-                val rows = TmdbApi.Category.entries.map { cat -> cat to async { TmdbApi.list(type, cat) } }
-                val genres = async { TmdbApi.genres(type) }
-                val loaded = rows.associate { (cat, d) -> "$type:${cat.path}" to d.await() }
-                val g = genres.await()
+                // coroutineScope: a failing async child throws here, inside the try; launched directly in
+                // viewModelScope it would cancel the parent job and crash the app (no TMDB key in a release build)
+                val (loaded, g) = kotlinx.coroutines.coroutineScope {
+                    val rows = TmdbApi.Category.entries.map { cat -> cat to async { TmdbApi.list(type, cat) } }
+                    val genres = async { TmdbApi.genres(type) }
+                    rows.associate { (cat, d) -> "$type:${cat.path}" to d.await() } to genres.await()
+                }
                 _state.update { it.copy(browseRows = it.browseRows + loaded, browseGenres = it.browseGenres + (type to g), browseLoading = false) }
             } catch (e: Exception) {
                 AppLogger.e("MainViewModel", "TMDB browse load failed: ${e.message}")

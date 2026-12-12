@@ -7,7 +7,7 @@ name: Android release
 #   ANDROID_KEYSTORE_B64  base64 of the keystore the installed app is signed with (currently ~/.android/debug.keystore).
 #                         It MUST be the same key as the app already on the phone, otherwise Android refuses the
 #                         update and the only way forward is uninstalling (which wipes app data).
-#   TMDB_API_KEY          optional, same value as tmdb.api.key in local.properties
+#   TMDB_API_KEY          same value as tmdb.api.key in local.properties (the Prehraj.to tab needs it)
 on:
   push:
     branches: [main]
@@ -53,7 +53,10 @@ jobs:
       - name: Local properties
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-        run: echo "tmdb.api.key=$TMDB_API_KEY" > local.properties
+        run: |
+          # Without the key the Prehraj.to tab (TMDB browse and search) can't load anything
+          test -n "$TMDB_API_KEY" || { echo "::error::secret TMDB_API_KEY is empty"; exit 1; }
+          echo "tmdb.api.key=$TMDB_API_KEY" > local.properties
 
       - name: Unit tests
         # gradle.properties pins org.gradle.java.home to a path on the dev Mac; use the runner's JDK instead
