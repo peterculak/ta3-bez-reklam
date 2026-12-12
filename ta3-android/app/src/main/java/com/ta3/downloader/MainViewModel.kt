@@ -100,6 +100,8 @@ data class UiState(
     val browseSeasons: List<TmdbSeason> = emptyList(),
     val browseSelectedSeason: Int = 1,
     val browseEpisodes: List<TmdbEpisode> = emptyList(),
+    /** The season [browseEpisodes] belong to; differs from [browseSelectedSeason] while the picked one loads. */
+    val browseEpisodesSeason: Int = 0,
     // YouTube
     val allYtChannels: List<YouTubeChannel> = emptyList(),
     val selectedYtChannel: YouTubeChannel? = null,
@@ -769,7 +771,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 movieDetail = item, movieDetails = null, prehrajSearchResults = emptyList(), prehrajSearchError = null,
                 prehrajSearching = !item.isTv, seriesEpisode = null,
-                browseSeasons = emptyList(), browseEpisodes = emptyList(), browseSelectedSeason = 1
+                browseSeasons = emptyList(), browseEpisodes = emptyList(), browseSelectedSeason = 1, browseEpisodesSeason = 0
             )
         }
         val type = if (item.isTv) "tv" else "movie"
@@ -808,13 +810,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(seriesEpisode = null, prehrajSearchResults = emptyList(), prehrajSearchError = null, prehrajSearching = false)
     }
 
+    /** Seasons already loaded for the open series, so switching back to one is instant. */
+    private val seasonCache = mutableMapOf<Pair<Int, Int>, List<TmdbEpisode>>()
+
     fun selectBrowseSeason(season: Int) {
         val item = _state.value.movieDetail ?: return
-        _state.update { it.copy(browseSelectedSeason = season, browseEpisodes = emptyList()) }
+        // the shown season stays until the picked one arrives: the page keeps its length, so it doesn't jump up
+        seasonCache[item.id to season]?.let { eps ->
+            _state.update { it.copy(browseSelectedSeason = season, browseEpisodes = eps, browseEpisodesSeason = season) }
+            return
+        }
+        _state.update { it.copy(browseSelectedSeason = season) }
         viewModelScope.launch {
             try {
                 val eps = TmdbApi.episodes(item.id, season)
-                _state.update { if (it.browseSelectedSeason == season) it.copy(browseEpisodes = eps) else it }
+                seasonCache[item.id to season] = eps
+                _state.update {
+                    if (it.browseSelectedSeason == season && it.movieDetail?.id == item.id)
+                        it.copy(browseEpisodes = eps, browseEpisodesSeason = season) else it
+                }
             } catch (e: Exception) {
                 _state.update { it.copy(browseError = "Načítanie zlyhalo: ${e.message}") }
             }
@@ -851,7 +865,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val st = _state.value
         val item = st.movieDetail
         val picked = st.seriesEpisode
-        if (item != null && item.isTv && picked != null && st.browseSelectedSeason == picked.season && st.browseEpisodes.isNotEmpty()) {
+        if (item != null && item.isTv && picked != null && st.browseEpisodesSeason == picked.season && st.browseEpisodes.isNotEmpty()) {
             val titles = seriesTitles[item.id] ?: listOf(item.title, item.originalTitle).filter { it.isNotBlank() }.distinct()
             val season = st.browseEpisodes.sortedBy { it.number }.map { e ->
                 val code = "S%02dE%02d".format(picked.season, e.number)

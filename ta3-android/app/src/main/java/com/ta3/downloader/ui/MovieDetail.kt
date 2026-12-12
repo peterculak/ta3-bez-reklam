@@ -180,8 +180,13 @@ fun MovieDetailScreen(
                     }
                 }
                 val pictures = state.browseEpisodes.any { it.stillUrl != null }
-                items(state.browseEpisodes, key = { "ep${it.number}" }) { ep ->
-                    SeriesEpisodeRow(item.id, state.browseSelectedSeason, ep, pictures) { onEpisode(state.browseSelectedSeason, ep.number) }
+                val season = state.browseEpisodesSeason
+                // the previous season stays (dimmed) while the picked one loads
+                val switching = season != state.browseSelectedSeason
+                items(state.browseEpisodes, key = { "ep$season-${it.number}" }) { ep ->
+                    Box(Modifier.graphicsLayer { alpha = if (switching) 0.4f else 1f }) {
+                        SeriesEpisodeRow(item.id, season, ep, pictures) { if (!switching) onEpisode(season, ep.number) }
+                    }
                 }
             } else when {
                 state.prehrajSearching -> item {
