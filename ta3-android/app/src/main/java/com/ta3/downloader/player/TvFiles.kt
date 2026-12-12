@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.ta3.downloader.AppLogger
 import com.ta3.downloader.DownloadManager
+import com.ta3.downloader.YouTubeScraper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -22,30 +23,62 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
- * Hands files on the phone to the TV over the Wi-Fi, while casting only. A file's address holds a random code, so
- * nothing else on the network finds it, and nothing but the files given to [share] can be had.
+ * Hands the TV what it can't get by itself over the Wi-Fi, while casting only: files on the phone, and YouTube videos
+ * passed on piece by piece as the TV asks for them. An address holds a random code, so nothing else on the network
+ * finds it, and nothing but what is shared here can be had.
  */
 internal class TvFiles(private val context: Context) {
     private var server: ServerSocket? = null
-    private val files = ConcurrentHashMap<String, File>()
+    private class Shared(val file: File? = null, val text: String? = null, val track: Track? = null)
+    /** A track of a YouTube video; its address runs out after some hours and is then looked up anew. */
+    private class Track(val video: String, @Volatile var url: String, val mime: String, val pick: (YouTubeScraper.TvTracks) -> YouTubeScraper.TvTrack?)
+    private val shared = ConcurrentHashMap<String, Shared>()
+    /** The codes of each thing shared, oldest first: the one before the latest stays, the TV may still be at it. */
+    private val given = ArrayDeque<List<String>>()
+    private val http = okhttp3.OkHttpClient.Builder().readTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build()
 
-    /** The address the TV gets [file] at; the one shared before it stays, others are withdrawn. */
+    /** The address the TV gets [file] at. */
     @Synchronized
     fun share(file: File): String {
+        val base = base()
+        val code = shared.entries.firstOrNull { it.value.file == file }?.key ?: give(listOf(Shared(file = file))).first()
+        return "$base/$code.${file.extension}"
+    }
+
+    /**
+     * The address of a playlist (DASH) of a YouTube video's [tracks], which plays and skips at once: the TV asks for
+     * the pieces it wants and the phone passes them on from YouTube, which turns the TV itself away.
+     */
+    @Synchronized
+    fun share(video: String, tracks: YouTubeScraper.TvTracks): String {
+        val base = base()
+        val codes = give(
+            tracks.pictures.map { p -> Shared(track = Track(video, p.url, "video/mp4") { t -> t.pictures.firstOrNull { it.height == p.height && it.index == p.index } }) } +
+                Shared(track = Track(video, tracks.sound.url, "audio/mp4") { t -> t.sound.takeIf { it.index == tracks.sound.index } }) + Shared()
+        )
+        shared[codes.last()] = Shared(text = playlistOf(tracks, codes.dropLast(1).map { "$it.mp4" }))
+        return "$base/${codes.last()}.mpd"
+    }
+
+    private fun base(): String {
         val ip = wifiAddress() ?: throw Exception("The phone is not on Wi-Fi")
         val running = server?.takeIf { !it.isClosed && it.inetAddress == ip } ?: start(ip)
-        val code = files.entries.firstOrNull { it.value == file }?.key ?: UUID.randomUUID().toString().also { code ->
-            while (files.size > 1) files.keys.firstOrNull()?.let(files::remove)
-            files[code] = file
-        }
-        return "http://${ip.hostAddress}:${running.localPort}/$code.${file.extension}"
+        return "http://${ip.hostAddress}:${running.localPort}"
+    }
+
+    private fun give(things: List<Shared>): List<String> {
+        val codes = things.map { t -> UUID.randomUUID().toString().also { shared[it] = t } }
+        given.addLast(codes)
+        while (given.size > 2) given.removeFirst().forEach(shared::remove)
+        return codes
     }
 
     @Synchronized
     fun close() {
         try { server?.close() } catch (_: Exception) {}
         server = null
-        files.clear()
+        shared.clear()
+        given.clear()
     }
 
     /** The phone's own address on the Wi-Fi (not a VPN's, which the TV can't reach). */
@@ -87,10 +120,17 @@ internal class TvFiles(private val context: Context) {
         }
         val out = socket.getOutputStream()
         val method = request[0]
-        val file = request.getOrNull(1)?.removePrefix("/")?.substringBefore('?')?.substringBeforeLast('.')?.let { files[it] }
+        val it = request.getOrNull(1)?.removePrefix("/")?.substringBefore('?')?.substringBeforeLast('.')?.let { shared[it] }
+        val file = it?.file
         when {
-            file == null || !file.exists() -> head(out, "404 Not Found", listOf("Content-Length: 0"))
+            it?.text != null -> {
+                val body = it.text.toByteArray()
+                head(out, "200 OK", listOf("Content-Type: application/dash+xml", "Content-Length: ${body.size}"))
+                if (method == "GET") out.write(body)
+            }
+            it?.track != null && (method == "GET" || method == "HEAD") -> pass(it.track, range, method, out)
             method == "OPTIONS" -> head(out, "204 No Content", emptyList())
+            file == null || !file.exists() -> head(out, "404 Not Found", listOf("Content-Length: 0"))
             method != "GET" && method != "HEAD" -> head(out, "405 Method Not Allowed", listOf("Content-Length: 0"))
             else -> {
                 val size = file.length()
@@ -119,6 +159,30 @@ internal class TvFiles(private val context: Context) {
         out.flush()
     }
 
+    /** Passes the bytes asked for on from YouTube as they come. */
+    private fun pass(track: Track, range: String?, method: String, out: OutputStream) {
+        fun ask(url: String) = http.newCall(
+            okhttp3.Request.Builder().url(url).method(method, null)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                .header("Referer", "https://www.youtube.com/").header("Accept-Encoding", "identity")
+                .apply { if (range != null) header("Range", range) }.build()
+        ).execute()
+        var answer = ask(track.url)
+        if (answer.code == 403 || answer.code == 410) {
+            AppLogger.w("TvFiles", "YouTube said ${answer.code}, looking the video up again")
+            answer.close()
+            track.pick(kotlinx.coroutines.runBlocking { YouTubeScraper.resolveTvTracks(track.video) })?.let { track.url = it.url }
+            answer = ask(track.url)
+        }
+        answer.use { a ->
+            if (!a.isSuccessful) AppLogger.e("TvFiles", "YouTube said ${a.code} for ${track.mime} $range")
+            head(out, "${a.code} ${a.message.ifEmpty { "OK" }}", listOfNotNull(
+                "Content-Type: ${track.mime}", a.header("Content-Length")?.let { "Content-Length: $it" }, a.header("Content-Range")?.let { "Content-Range: $it" }
+            ))
+            if (method == "GET") a.body?.byteStream()?.copyTo(out, 64 * 1024)
+        }
+    }
+
     private fun head(out: OutputStream, status: String, lines: List<String>) {
         val all = listOf("HTTP/1.1 $status") + lines + listOf(
             "Accept-Ranges: bytes", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: Range, Content-Type",
@@ -128,6 +192,23 @@ internal class TvFiles(private val context: Context) {
     }
 
     companion object {
+        /** A DASH playlist of [tracks], found at [names] beside it (the pictures in order, then the sound). */
+        internal fun playlistOf(tracks: YouTubeScraper.TvTracks, names: List<String>): String {
+            fun track(t: YouTubeScraper.TvTrack, i: Int, more: String) =
+                """<Representation id="$i" codecs="${t.codec}" bandwidth="${t.bitrate.coerceAtLeast(1)}"$more>""" +
+                    """<BaseURL>${names[i]}</BaseURL><SegmentBase indexRange="${t.index}"><Initialization range="${t.header}"/></SegmentBase></Representation>"""
+            return """<?xml version="1.0" encoding="UTF-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" type="static" mediaPresentationDuration="PT${tracks.seconds}S" minBufferTime="PT2S"><Period>
+<AdaptationSet contentType="video" mimeType="video/mp4" subsegmentAlignment="true" subsegmentStartsWithSAP="1">
+${tracks.pictures.mapIndexed { i, t -> track(t, i, """ width="${t.width}" height="${t.height}" frameRate="${t.fps.coerceAtLeast(1)}"""") }.joinToString("\n")}
+</AdaptationSet>
+<AdaptationSet contentType="audio" mimeType="audio/mp4" subsegmentAlignment="true" subsegmentStartsWithSAP="1">
+${track(tracks.sound, tracks.pictures.size, "")}
+</AdaptationSet>
+</Period></MPD>
+"""
+        }
+
         fun mimeOf(file: File) = when (file.extension.lowercase()) {
             "mp3" -> "audio/mpeg"
             "m4a" -> "audio/mp4"
@@ -151,11 +232,32 @@ internal class TvFiles(private val context: Context) {
 }
 
 /**
- * YouTube videos fetched for the TV, which can't get them from YouTube itself. Kept apart from the listener's own
+ * YouTube videos for a TV, which can't get them from YouTube itself: looked up to be passed on as they play ([tracks]),
+ * or, for a TV that won't have them that way ([refused]), fetched whole first ([fetch]). Fetched ones are kept apart from the listener's own
  * downloads (a sound file stays as it is), only the last few, and cleared when the app starts.
  */
 internal object TvVideos {
     private const val KEEP = 3
+    private const val LOOKUP_VALID_MS = 60 * 60 * 1000L
+
+    /** The TV would not play a video passed on piece by piece: whole files from now on. */
+    @Volatile var refused = false
+
+    private class Lookup(val tracks: Deferred<YouTubeScraper.TvTracks>, val at: Long = System.currentTimeMillis())
+    private val lookups = ConcurrentHashMap<String, Lookup>()
+
+    /** Looks [url]'s tracks up, or gives what was looked up a moment ago. */
+    @Synchronized
+    fun tracks(url: String): Deferred<YouTubeScraper.TvTracks> {
+        lookups.entries.removeAll { System.currentTimeMillis() - it.value.at > LOOKUP_VALID_MS || it.value.tracks.isCancelled }
+        return lookups.getOrPut(url) { Lookup(scope.async { YouTubeScraper.resolveTvTracks(url) }) }.tracks
+    }
+
+    /** [url] fetched whole already, null when not. */
+    fun fetched(context: Context, url: String): File? = fileFor(context, url).takeIf { it.exists() && fetching[url] == null }
+
+    /** Gets [url] ready ahead of time, in the way the TV takes it. */
+    fun prepare(context: Context, url: String) { if (refused) fetch(context, url) else tracks(url) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private class Fetch(val file: Deferred<File>, @Volatile var progress: Float = 0f)
     private val fetching = ConcurrentHashMap<String, Fetch>()

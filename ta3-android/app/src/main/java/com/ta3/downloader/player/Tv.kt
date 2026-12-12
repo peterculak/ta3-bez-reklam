@@ -156,8 +156,8 @@ object Tv {
     fun play(context: Context, route: MediaRouter.RouteInfo) {
         if (cast == null) return
         connecting = true
-        // a YouTube video has to be fetched first: begin while the TV is still connecting
-        Playback.tvFetchOf(Playback.controllerOrNull()?.currentMediaItem)?.let { TvVideos.fetch(context, it) }
+        // a YouTube video goes through the phone: get it ready while the TV is still connecting
+        Playback.tvFetchOf(Playback.controllerOrNull()?.currentMediaItem)?.let { TvVideos.prepare(context, it) }
         MediaRouter.getInstance(context.applicationContext).selectRoute(route)
     }
 

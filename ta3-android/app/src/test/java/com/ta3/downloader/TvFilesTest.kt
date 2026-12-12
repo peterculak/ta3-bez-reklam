@@ -15,4 +15,13 @@ class TvFilesTest {
         assertNull(TvFiles.rangeOf("bytes=100-", 100))
         assertNull(TvFiles.rangeOf("bytes=-", 100))
     }
+
+    @Test fun playlistNamesEveryTrack() {
+        val t = { h: Int -> YouTubeScraper.TvTrack("https://x/?a=1&b=2", "avc1.640028", 1000, "0-700", "701-900", h * 16 / 9, h, 25) }
+        val xml = TvFiles.playlistOf(YouTubeScraper.TvTracks(listOf(t(1080), t(720)), t(0), 61), listOf("a.mp4", "b.mp4", "c.mp4"))
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(xml.byteInputStream())
+        val names = doc.getElementsByTagName("BaseURL")
+        assertEquals(listOf("a.mp4", "b.mp4", "c.mp4"), (0 until names.length).map { names.item(it).textContent })
+        assertEquals("PT61S", doc.documentElement.getAttribute("mediaPresentationDuration"))
+    }
 }

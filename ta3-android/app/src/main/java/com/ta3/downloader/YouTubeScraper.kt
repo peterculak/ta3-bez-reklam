@@ -433,6 +433,30 @@ object YouTubeScraper {
             ?: throw Exception("YouTube nedáva prehrateľný stream pre toto video")
     }
 
+    /** One track of a video as YouTube serves it: where its header and its index of pieces are, in bytes. */
+    class TvTrack(
+        val url: String, val codec: String, val bitrate: Int, val header: String, val index: String,
+        val width: Int = 0, val height: Int = 0, val fps: Int = 0
+    )
+    /** What a TV can play of a video as it comes: its picture in several sizes, best first, and its sound. */
+    class TvTracks(val pictures: List<TvTrack>, val sound: TvTrack, val seconds: Long)
+
+    suspend fun resolveTvTracks(videoUrl: String): TvTracks = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val pictures = info.videoOnlyStreams.orEmpty()
+            .filter { it.isUrl && it.codec?.startsWith("avc1") == true && it.height in 1..1080 && it.indexEnd > 0 }
+            .distinctBy { it.height }.sortedByDescending { it.height }
+            .map { TvTrack(it.content, it.codec, it.bitrate, "${it.initStart}-${it.initEnd}", "${it.indexStart}-${it.indexEnd}", it.width, it.height, it.fps) }
+        val sounds = info.audioStreams.orEmpty().filter { it.isUrl && it.codec?.startsWith("mp4a") == true && it.indexEnd > 0 }
+        // the original, not a machine's dubbing
+        val original = sounds.filter { it.audioTrackType == null || it.audioTrackType == org.schabi.newpipe.extractor.stream.AudioTrackType.ORIGINAL }
+        val sound = original.ifEmpty { sounds }.maxByOrNull { it.averageBitrate }
+            ?.let { TvTrack(it.content, it.codec, it.bitrate, "${it.initStart}-${it.initEnd}", "${it.indexStart}-${it.indexEnd}") }
+        if (pictures.isEmpty() || sound == null) throw Exception("No tracks a TV plays in $videoUrl")
+        TvTracks(pictures, sound, info.duration)
+    }
+
     /**
      * Resolve the highest quality video-only stream and audio stream for a YouTube video. [forTv]: the best one any
      * TV plays (H.264, up to 1080p).

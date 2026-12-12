@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -41,8 +42,8 @@ import kotlin.math.roundToInt
  *
  * The queue stays here and the TV only ever gets the one item it plays, because most of the queue means nothing to
  * a TV: online episodes not looked up yet, and files on the phone, which play from their online original instead.
- * What a TV can't get online comes from the phone ([TvFiles]): YouTube videos, fetched first ([TvVideos]), and
- * downloads whose original is gone.
+ * What a TV can't get online comes from the phone ([TvFiles]): YouTube videos, passed on as they play ([TvVideos]),
+ * and downloads whose original is gone.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class TvPlayer(private val context: Context, private var cast: CastSession) : SimpleBasePlayer(Looper.getMainLooper()) {
@@ -171,7 +172,9 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
 
     // ─── Playing ──────────────────────────────────────────────────────────────
 
-    private class Stream(val url: String, val mime: String, val fragmented: Boolean)
+    /** [passed]: a YouTube video passed on piece by piece, which not every TV may take. */
+    private class Stream(val url: String, val mime: String, val fragmented: Boolean, val passed: Boolean = false)
+    private var passing = false
 
     /** Looks up the current item's stream and has the TV play it from [target]. */
     private fun load(start: Long, onItsOwn: Boolean = false) {
@@ -190,6 +193,7 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
                 return@launch
             }
             val c = client ?: return@launch
+            passing = stream.passed
             AppLogger.i(TAG, "To the TV: ${entry.item.mediaMetadata.title} from ${target ?: 0} ms, ${stream.mime}: ${stream.url.take(80)}")
             val from = target ?: 0L
             c.load(
@@ -198,7 +202,8 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
             ).setResultCallback { r ->
                 if (id != "$sent" || phase != Phase.LOADING) return@setResultCallback
                 if (!r.status.isSuccess) {
-                    AppLogger.e(TAG, "The TV refused it: ${r.status.statusCode} ${r.mediaError?.reason}")
+                    AppLogger.e(TAG, "The TV refused it: ${r.status.statusCode} ${r.mediaError?.reason} ${r.mediaError?.detailedErrorCode}")
+                    if (passing) { fetchInstead(onItsOwn); return@setResultCallback }
                     failed(onItsOwn, "TV toto video neprehrá: ${entry.item.mediaMetadata.title}")
                     return@setResultCallback
                 }
@@ -216,13 +221,20 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
         invalidateState()
     }
 
+    /** The TV won't have the video piece by piece: fetch it whole and carry on from the same place. */
+    private fun fetchInstead(onItsOwn: Boolean) {
+        AppLogger.w(TAG, "Piece by piece doesn't work on this TV, fetching the whole video")
+        TvVideos.refused = true
+        load(position(), onItsOwn)
+    }
+
     private fun fromPhone(file: java.io.File) = Stream(files.share(file), TvFiles.mimeOf(file), fragmented = false)
 
     /** Has the next video on the phone by the time this one ends. */
     private fun fetchNext() {
         val next = queue.getOrNull(index + 1)?.item ?: return
         val url = Playback.tvFetchOf(next)
-        if (url != null && url != ahead) { ahead = url; TvVideos.fetch(context, url) }
+        if (url != null && url != ahead) { ahead = url; TvVideos.prepare(context, url) }
     }
     private var ahead: String? = null
 
@@ -231,7 +243,7 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
         return try {
             val video = Playback.tvFetchOf(entry.item)
             when {
-                video != null -> fromPhone(fetched(video))
+                video != null -> TvVideos.fetched(context, video)?.let(::fromPhone) ?: passedOn(video) ?: fromPhone(fetched(video))
                 // a YouTube video downloaded with its picture
                 file != null && Playback.tvEpisodeOf(entry.item)?.let(PlayResolver::isYoutube) == true -> fromPhone(file)
                 else -> onlineOf(entry)
@@ -240,6 +252,18 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
             // no longer online: the file on the phone, if only its sound
             AppLogger.w(TAG, "Not online for the TV (${e.message})${if (file != null) ", sending the file" else ""}")
             fromPhone(file ?: throw e)
+        }
+    }
+
+    /** The YouTube video at [url] as a stream through the phone, starting at once; null when it can't be had that way. */
+    private suspend fun passedOn(url: String): Stream? {
+        if (TvVideos.refused) return null
+        return try {
+            Stream(files.share(url, TvVideos.tracks(url).await()), "application/dash+xml", fragmented = false, passed = true)
+        } catch (e: Exception) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            AppLogger.w(TAG, "Can't pass the video on (${e.message}), fetching it")
+            null
         }
     }
 
@@ -333,6 +357,7 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
                     MediaStatus.IDLE_REASON_FINISHED -> { finished(); return }
                     MediaStatus.IDLE_REASON_ERROR -> {
                         AppLogger.e(TAG, "The TV gave up on ${queue.getOrNull(index)?.item?.mediaMetadata?.title}")
+                        if (passing) { fetchInstead(false); return }
                         failed(false, "TV toto video neprehrá: ${queue.getOrNull(index)?.item?.mediaMetadata?.title}")
                         return
                     }
