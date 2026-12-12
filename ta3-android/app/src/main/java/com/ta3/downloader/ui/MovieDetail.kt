@@ -180,12 +180,13 @@ fun MovieDetailScreen(
                     }
                 }
                 val pictures = state.browseEpisodes.any { it.stillUrl != null }
+                val plots = state.browseEpisodes.any { it.overview.isNotBlank() }
                 val season = state.browseEpisodesSeason
                 // the previous season stays (dimmed) while the picked one loads
                 val switching = season != state.browseSelectedSeason
                 items(state.browseEpisodes, key = { "ep$season-${it.number}" }) { ep ->
                     Box(Modifier.graphicsLayer { alpha = if (switching) 0.4f else 1f }) {
-                        SeriesEpisodeRow(item.id, season, ep, pictures) { if (!switching) onEpisode(season, ep.number) }
+                        SeriesEpisodeRow(item.id, season, ep, pictures, plots) { if (!switching) onEpisode(season, ep.number) }
                     }
                 }
             } else when {
@@ -252,7 +253,7 @@ fun MovieDetailScreen(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPicture: Boolean, onClick: () -> Unit) {
+private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPicture: Boolean, showPlot: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     val changes by com.ta3.downloader.player.PlaybackPositions.changes.collectAsState()
     val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
@@ -278,7 +279,7 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)
     ) {
         // picture on the left, title and facts beside it (the plot runs full width underneath)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             if (showPicture) {
                 Box(Modifier.fillMaxWidth(0.42f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
                     if (ep.stillUrl != null) AsyncImage(model = ep.stillUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -291,7 +292,17 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
                 }
                 Spacer(Modifier.width(12.dp))
             }
-            Column(Modifier.weight(1f)) {
+            // a fixed height (two title lines, facts, status) so every row is the same height and switching seasons
+            // moves nothing; a one-line title keeps its facts right under it, the room left over stays at the bottom
+            Box(Modifier.weight(1f)) {
+            // invisible stand-in for the tallest content: the Box takes its height whatever the font scale
+            Column(Modifier.graphicsLayer { alpha = 0f }) {
+                Text(" ", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, minLines = 2)
+                Spacer(Modifier.height(4.dp))
+                Text(" ", fontSize = 12.sp, lineHeight = 16.sp)
+                Text(" ", fontSize = 12.sp, lineHeight = 16.sp)
+            }
+            Column {
                 Text(
                     "${ep.number}. " + ep.name.ifBlank { "Epizóda ${ep.number}" },
                     fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2,
@@ -299,8 +310,9 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
                     color = if (playing) accent else MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (facts.isNotEmpty()) Text(facts, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
+                Text(facts.ifEmpty { " " }, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Box {
                     when {
                         playing -> Text("Prehráva sa", fontSize = 12.sp, lineHeight = 16.sp, color = accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         finished -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -313,14 +325,15 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
                     }
                 }
             }
+            }
         }
-        if (!showPicture && progress != null) {
+        if (!showPicture) {
             Spacer(Modifier.height(6.dp))
-            ProgressLine(progress, Modifier.fillMaxWidth(0.5f))
+            if (progress != null) ProgressLine(progress, Modifier.fillMaxWidth(0.5f)) else Spacer(Modifier.height(3.dp))
         }
-        if (ep.overview.isNotBlank()) {
+        if (showPlot) {
             Spacer(Modifier.height(6.dp))
-            Text(ep.overview, fontSize = 13.sp, lineHeight = 18.sp, color = muted, maxLines = 2,
+            Text(ep.overview, fontSize = 13.sp, lineHeight = 18.sp, color = muted, minLines = 2, maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
