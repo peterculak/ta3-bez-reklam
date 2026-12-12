@@ -71,7 +71,7 @@ fun PagePlayer(
 @Composable
 fun PagePlayer(
     shown: Boolean, bottomInset: Dp, loadKey: Any?, load: (MediaController) -> Unit,
-    appChrome: Boolean = true, onLeave: (() -> Unit)? = null,
+    appChrome: Boolean = true, onLeave: (() -> Unit)? = null, emptyPicture: String? = null,
     content: @Composable (focused: Boolean, bottomPadding: Dp) -> Unit
 ) {
     val context = LocalContext.current
@@ -128,6 +128,7 @@ fun PagePlayer(
                 } else show(WindowInsetsCompat.Type.systemBars())
             }
         },
-        onSheetAlpha = { if (shown && appChrome) PagePlayerChrome.sheetAlpha = it }
+        onSheetAlpha = { if (shown && appChrome) PagePlayerChrome.sheetAlpha = it },
+        emptyPicture = emptyPicture
     ) { content(focused, bottomPadding) }
 }

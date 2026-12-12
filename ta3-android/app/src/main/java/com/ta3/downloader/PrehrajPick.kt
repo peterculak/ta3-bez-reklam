@@ -21,19 +21,30 @@ object PrehrajPick {
 
     fun tags(m: PrehrajMovie): Tags {
         val t = tokens(m.title)
-        val dub = "dabing" in t || "dab" in t || "dabingem" in t
+        val dubWords = setOf("dabing", "dab", "dabingem")
+        val dub = t.any { it in dubWords }
         val subs = t.any { it in SUBS }
+        // the language written next to "dabing" is the dubbing ("CZ Dabing ... 4K,HD,CZ,SK" is a Czech dub with a list
+        // of keywords after it); without one, any mention counts
+        val nextToDub = t.indices.filter { t[it] in dubWords }.flatMap { listOfNotNull(t.getOrNull(it - 1), t.getOrNull(it + 1)) }
         val lang = when {
             subs && !dub -> Lang.SUBS          // "CZ tit", "SK titulky": the sound is the original
+            nextToDub.any { it in SK } || t.any { it == "skdab" || it == "skdabing" } -> Lang.SK
+            nextToDub.any { it in CZ } || t.any { it == "czdab" || it == "czdabing" } -> Lang.CZ
             t.any { it in SK } -> Lang.SK
             t.any { it in CZ } || dub -> Lang.CZ
             else -> Lang.NONE
         }
+        // an explicit "1080p" says more than a loose "4K" among keywords
         val height = when {
-            t.any { it == "2160p" || it == "2160" || it == "4k" || it == "uhd" } -> 2160
-            t.any { it == "1080p" || it == "1080" || it == "fhd" || it == "fullhd" } -> 1080
-            t.any { it == "720p" || it == "720" } -> 720
-            t.any { it == "480p" || it == "480" || it == "dvdrip" } -> 480
+            "2160p" in t -> 2160
+            "1080p" in t -> 1080
+            "720p" in t -> 720
+            "480p" in t -> 480
+            t.any { it == "2160" || it == "4k" || it == "uhd" } -> 2160
+            t.any { it == "1080" || it == "fhd" || it == "fullhd" } -> 1080
+            "720" in t -> 720
+            t.any { it == "480" || it == "dvdrip" } -> 480
             else -> 0
         }
         return Tags(lang, height, m.hd)
@@ -82,7 +93,8 @@ object PrehrajPick {
 
         if (m.bytes > 0 && m.seconds > 0) {
             val mbps = m.bytes * 8f / m.seconds / 1_000_000f
-            val b = (mbps.coerceAtMost(5f) / 5f * 4).toInt()
+            // more is better up to 5 Mbps; past 20 Mbps (a 4K remux) a phone's stream would stall
+            val b = if (mbps > 20f) -3 else (mbps.coerceAtMost(5f) / 5f * 4).toInt()
             total += b; why += "rate %.1fMbps=%d".format(mbps, b)
         }
         return Score(m, total, why.joinToString(" "))

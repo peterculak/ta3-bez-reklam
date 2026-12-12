@@ -98,13 +98,13 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         val prehraj = PrehrajHistory.all(context).mapNotNull { entry ->
             val id = entry.ids.filter { it !in fileUrls && started(it) }.maxByOrNull { at(it) } ?: return@mapNotNull null
             if (entry.seriesId == null) {
-                InProgress(entry.key, entry.ids, entry.title, "Prehraj.to", entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, null) }
+                InProgress(entry.key, entry.ids, entry.title, "Prehraj.to", entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id)) { ctx -> entry.item?.let { vm.openBrowseItem(it, play = true) } ?: vm.resumePrehraj(ctx, entry, null) }
             } else {
                 val code = Playback.codeOf(id)
                 val ep = entry.episodes.firstOrNull { Playback.seriesKey(entry.seriesId, it) == id }
                 val label = ep?.let { "S${it.season} E${it.episode}" + (it.name.takeIf { n -> n.isNotBlank() }?.let { n -> " · $n" } ?: "") } ?: code
                 // removing a series takes all its episodes out of the row
-                InProgress(entry.key, entry.ids, entry.title, label, entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id)) { ctx -> vm.resumePrehraj(ctx, entry, code) }
+                InProgress(entry.key, entry.ids, entry.title, label, entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id)) { ctx -> entry.item?.let { vm.openBrowseItem(it, play = true) } ?: vm.resumePrehraj(ctx, entry, code) }
             }
         }
         // Most recently watched first; items from before times were saved keep their order at the end

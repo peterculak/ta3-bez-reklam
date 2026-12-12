@@ -282,10 +282,12 @@ internal fun EpisodesSheet(scope: PortraitSheetScope, c: MediaController, s: Pla
 internal fun PortraitPlayer(
     c: MediaController, s: PlayerSnapshot, onClose: () -> Unit, onFullscreen: (Boolean) -> Unit,
     embedded: Boolean = false, bound: Boolean = true, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
-    onFocusedChange: (Boolean) -> Unit = {}, onSheetAlpha: (Float) -> Unit = {},
+    onFocusedChange: (Boolean) -> Unit = {}, onSheetAlpha: (Float) -> Unit = {}, emptyPicture: String? = null,
     sheet: @Composable PortraitSheetScope.() -> Unit
 ) {
     val tick = s.tick; val position = s.position; val queue = s.queue; val current = s.current; val picture = s.picture
+    // nothing to play (a page whose film has no file): no play controls, the page's picture instead
+    val loaded = queue.isNotEmpty()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     @Suppress("UNUSED_EXPRESSION") tick
@@ -457,8 +459,8 @@ internal fun PortraitPlayer(
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
-            if (c.videoSize.width <= 0) coil.compose.AsyncImage(
-                model = c.mediaMetadata.artworkUri, contentDescription = null,
+            if (Playback.showsPoster(c)) coil.compose.AsyncImage(
+                model = if (loaded) c.mediaMetadata.artworkUri else emptyPicture, contentDescription = null,
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
             )
             OnlinePictureView(picture)
@@ -480,10 +482,10 @@ internal fun PortraitPlayer(
                 )
             }
             // dimmed while the controls show
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = controls }.background(Color.Black.copy(alpha = 0.45f)))
+            if (loaded) Box(Modifier.fillMaxSize().graphicsLayer { alpha = controls }.background(Color.Black.copy(alpha = 0.45f)))
             // centred on the picture's middle line, at 22.3% / 76.7% of its width (Prime, upright)
             SkipPillAt(skip, left = 0.223f, right = 0.767f)
-            if (controls > 0f) IconButton(
+            if (controls > 0f && loaded) IconButton(
                 onClick = { touch(); onFullscreen(true) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 22.dp).graphicsLayer { alpha = controls }
             ) { Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp)) }
@@ -528,7 +530,7 @@ internal fun PortraitPlayer(
 
         }
         val barShown = maxOf(controls, skip.bar.value)
-        if (barShown > 0f) {
+        if (barShown > 0f && loaded) {
             // seek bar: Prime's measured path and fade (see SEEK_*); a double tap shows it on its own
             val barHalf = with(density) { 14.dp.toPx() }
             val barY = { videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - barHalf }
@@ -550,7 +552,7 @@ internal fun PortraitPlayer(
                     modifier = Modifier.offset { IntOffset(0, (barY() - barHalf * 1.6f).toInt()) }.padding(start = 12.dp))
             }
         }
-        if (controls > 0f) {
+        if (controls > 0f && loaded) {
 
             // play row: one row travelling in step with the move, from the middle of the picture to 272 px (Prime's
             // 1080 px screen) under it; Prime's measured fade hides it completely while it crosses the bottom edge

@@ -236,12 +236,20 @@ object Playback {
                         putString(EXTRA_DIRECT, pageUrls.joinToString("\n"))
                         putInt(EXTRA_SECONDS, minutes * 60)
                         putBoolean(EXTRA_PENDING, true)
+                        putBoolean(EXTRA_POSTER, true)
                     })
                     .build()
             )
             .build()
         start(context, listOf(item), 0, open, play)
     }
+
+    /**
+     * Whether the player shows the item's picture instead of its video: none yet (sound only, or still loading), or a
+     * film paused at its start, whose first frames are black (a studio logo fading in).
+     */
+    fun showsPoster(c: Player): Boolean = c.videoSize.width <= 0 ||
+        (c.mediaMetadata.extras?.getBoolean(EXTRA_POSTER) == true && !c.playWhenReady && c.currentPosition < 1_000)
 
     /** Whether [id] is a Prehraj.to film's (its file's page). */
     fun isFilmKey(id: String) = id.startsWith("https://prehraj.to/")
@@ -401,6 +409,8 @@ object Playback {
     private const val EXTRA_EPISODE = "episode"
     private const val EXTRA_SHOW = "show"
     private const val EXTRA_DIRECT = "direct"
+    /** A film: its picture stands in for the video until it is played ([showsPoster]). */
+    private const val EXTRA_POSTER = "poster"
 
     private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true) {
         val i = index.coerceIn(0, items.lastIndex)

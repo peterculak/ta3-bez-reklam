@@ -64,17 +64,29 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
     }
     // something else playing stops at once, not once this one's files are found
     LaunchedEffect(item.id) { Playback.withController(context) { c -> if (!ours(c)) c.pause() } }
+    // a film with no file to play: the player lets go of what it had, so the page shows nothing that isn't this film
+    val nothing = !item.isTv && !state.prehrajSearching && state.prehrajSearchResults.isEmpty()
+    LaunchedEffect(item.id, nothing) {
+        if (nothing) Playback.withController(context) { c -> if (!ours(c) && c.mediaItemCount > 0) Playback.stop(context) }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         PagePlayer(
             shown = true, bottomInset = 0.dp, loadKey = item.id.takeIf { ready },
             load = { c ->
-                if (ours(c)) return@PagePlayer
+                // Home's "Pokračovať" opens the page playing; otherwise it opens paused
+                val play = state.moviePlay
+                if (ours(c)) { if (play) c.play(); return@PagePlayer }
                 if (item.isTv) viewModel.loadSeriesEpisode(context,
-                    viewModel.seriesStart(item.id, state.browseEpisodesSeason, state.browseEpisodes.map { it.number }.sorted()), play = false)
-                else viewModel.loadFilmFile(context, null, play = false)
+                    viewModel.seriesStart(item.id, state.browseEpisodesSeason, state.browseEpisodes.map { it.number }.sorted()), play)
+                else {
+                    // the file watched last (each file keeps its own place), else the best one
+                    val last = state.prehrajSearchResults.map { it.pageUrl }
+                        .filter { PlaybackPositions.savedAt(context, it) > 0 }.maxByOrNull { PlaybackPositions.savedAt(context, it) }
+                    viewModel.loadFilmFile(context, last, play)
+                }
             },
-            appChrome = false, onLeave = close
+            appChrome = false, onLeave = close, emptyPicture = item.heroUrl
         ) { focused, bottomPadding ->
             Column {
                 Heading(item, state)

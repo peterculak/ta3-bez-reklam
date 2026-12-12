@@ -96,6 +96,8 @@ data class UiState(
     val tmdbTotalPages: Int = 0,
     val prehrajDirect: Boolean = false,
     val movieDetail: TmdbItem? = null,                  // full-screen movie / series page
+    /** Whether the open page plays as soon as it has loaded (Home's "Pokračovať"), not paused. */
+    val moviePlay: Boolean = false,
     /** The open film's or series' names to find its files with (TMDB's title, Czech title, original title). */
     val movieTitles: List<String> = emptyList(),
     val movieDetails: TmdbDetails? = null,
@@ -766,13 +768,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Tap on a poster: opens the full-screen page, the app's player on top. A film looks for its files straight away
      * and ranks them ([PrehrajPick], with TMDB's runtime); a series opens on the season of the episode last watched.
      */
-    fun openBrowseItem(item: TmdbItem) {
+    fun openBrowseItem(item: TmdbItem, play: Boolean = false) {
         val names = listOf(item.title, item.originalTitle).map { it.trim() }.filter { it.isNotBlank() }.distinct()
         val startSeason = if (item.isTv) seriesContinue(item.id)?.first ?: 1 else 1
         _state.update {
             it.copy(
                 movieDetail = item, movieDetails = null, prehrajSearchResults = emptyList(), prehrajSearchError = null,
-                prehrajSearching = !item.isTv, movieTitles = names,
+                prehrajSearching = !item.isTv, movieTitles = names, moviePlay = play,
                 browseSeasons = emptyList(), browseEpisodes = emptyList(), browseSelectedSeason = startSeason, browseEpisodesSeason = 0
             )
         }
@@ -898,7 +900,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val index = list.indexOfFirst { it.episode == episode }.coerceAtLeast(0)
         com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
-            item.title, item.heroUrl, "", item.id, list, posterUrl = item.posterUrl))
+            item.title, item.heroUrl, "", item.id, list, posterUrl = item.posterUrl, item = item))
         com.ta3.downloader.player.Playback.playSeries(context, item.id, item.title, item.heroUrl, list, index, play = play, open = false)
     }
 
@@ -912,13 +914,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val files = st.prehrajSearchResults.map { it.pageUrl }
         val first = pageUrl ?: files.firstOrNull() ?: return
         com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
-            item.title, item.heroUrl, first, posterUrl = item.posterUrl))
+            item.title, item.heroUrl, first, posterUrl = item.posterUrl, item = item))
         com.ta3.downloader.player.Playback.playFilm(context, item.title, item.heroUrl, listOf(first) + (files - first),
             st.movieDetails?.runtimeMinutes ?: 0, play = play, open = false)
     }
 
     /**
-     * Home's "Pokračovať" for a Prehraj.to film or series: looks the stream up again (its links expire) and resumes.
+     * Home's "Pokračovať" for a Prehraj.to film or series saved before pages remembered their TMDB item (newer ones
+     * open their page): looks the stream up again (its links expire) and resumes.
      * A series resumes at [code], from the file picked for it if it is the one first played, else the first file found.
      */
     fun resumePrehraj(context: android.content.Context, entry: com.ta3.downloader.player.PrehrajHistory.Entry, code: String?) {

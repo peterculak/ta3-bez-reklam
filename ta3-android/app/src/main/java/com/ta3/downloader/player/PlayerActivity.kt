@@ -256,7 +256,6 @@ private fun VideoArea(
     var dragging by remember { mutableStateOf<Float?>(null) }
     val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
     val duration = c.duration.takeIf { it > 0 } ?: 0L
-    val hasVideo = c.videoSize.width > 0
 
     // Controls hide after a few seconds of playing untouched
     LaunchedEffect(controlsVisible, lastTouch, playing) {
@@ -278,8 +277,8 @@ private fun VideoArea(
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize()
         )
-        // Audio (or a video still loading): the episode picture, edge to edge
-        if (!hasVideo) {
+        // Audio, a video still loading, or a film not started yet: the episode picture, edge to edge
+        if (Playback.showsPoster(c)) {
             coil.compose.AsyncImage(
                 model = c.mediaMetadata.artworkUri,
                 contentDescription = null,

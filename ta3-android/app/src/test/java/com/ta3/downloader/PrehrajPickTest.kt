@@ -75,6 +75,13 @@ class PrehrajPickTest {
     }
 
     @Test
+    fun hugeFilesLoseToLighterOnes() {
+        val remux = m("Počátek (2010) 2160p CZ EN.mkv", size = "38.0 GB")
+        val normal = m("Pocatek.2010.1080p.CZ", size = "13.8 GB")
+        assertEquals(normal, PrehrajPick.rank(listOf(remux, normal), inception, log = false).first())
+    }
+
+    @Test
     fun tagsReadTheName() {
         assertEquals(PrehrajPick.Lang.SK, PrehrajPick.tags(m("Ja, zloduch 1 (2010)_SK.1080p.mkv")).lang)
         assertEquals(1080, PrehrajPick.tags(m("Ja, zloduch 1 (2010)_SK.1080p.mkv")).height)
@@ -82,5 +89,11 @@ class PrehrajPickTest {
         assertEquals(PrehrajPick.Lang.SUBS, PrehrajPick.tags(m("Inception 2010 CZ tit")).lang)
         assertEquals(PrehrajPick.Lang.NONE, PrehrajPick.tags(m("Inception.2010.BluRay")).lang)
         assertEquals(2160, PrehrajPick.tags(m("Počátek 2010 CZ Dabing 2160 Ultra HD 4k")).height)
+        // a Czech dub with a list of keywords after it (real name from prehraj.to)
+        val keywords = PrehrajPick.tags(m("Pocatek-Inception (2010) CZ Dabing 1080p 4K,HD,CZ,SK"))
+        assertEquals(PrehrajPick.Lang.CZ, keywords.lang)
+        assertEquals(1080, keywords.height)
+        assertEquals(PrehrajPick.Lang.SK, PrehrajPick.tags(m("Ja Zloduch 1 (2010) SK DABING")).lang)
+        assertEquals(PrehrajPick.Lang.SK, PrehrajPick.tags(m("Pocatek 2010 dabing SK CZ")).lang)
     }
 }
