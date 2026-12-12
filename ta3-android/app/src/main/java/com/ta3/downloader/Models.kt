@@ -34,8 +34,13 @@ data class FoundVideo(
     /** Roughly when it came out, as the site says it ("3 months ago"); null when it doesn't. */
     val published: String? = null,
     /** On air now: no length, nothing to resume or download. */
-    val live: Boolean = false
+    val live: Boolean = false,
+    /** What tells a file from others of the same name ("CZ dabing · 1080p · 3,2 GB"), where a date would say nothing. */
+    val facts: String? = null
 )
+
+/** Where Hľadať looks for videos online. */
+enum class FoundSource { PREHRAJ, YOUTUBE }
 
 /** Some results of a search and, when there are more, how to get them. */
 class FoundPage(val videos: List<FoundVideo>, val more: (suspend () -> FoundPage)?)

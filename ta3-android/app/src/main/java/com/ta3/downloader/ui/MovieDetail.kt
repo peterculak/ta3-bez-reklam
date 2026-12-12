@@ -160,6 +160,17 @@ private fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: St
     }
 }
 
+/** A Prehraj.to file's facts, what decides first: the dubbing and quality, then [length] (unless shown elsewhere) and size. */
+internal fun fileFacts(m: PrehrajMovie, length: Boolean = true): String {
+    val tags = PrehrajPick.tags(m)
+    return listOfNotNull(
+        tags.lang.label.takeIf { it.isNotEmpty() },
+        tags.height.takeIf { it > 0 }?.let { "${it}p" } ?: "HD".takeIf { tags.hd },
+        m.seconds.takeIf { it > 0 && length }?.let { formatDuration(it) },
+        m.bytes.takeIf { it > 0 }?.let { formatFileSize(it) }
+    ).joinToString(" · ") { it.replace(' ', '\u00A0') }   // a fact never breaks across lines
+}
+
 /** The film's files, best first: what tells them apart (length, size, quality, dubbing) under each name. */
 private fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () -> Unit, onPlay: (String) -> Unit) {
     when {
@@ -174,14 +185,7 @@ private fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () 
                     "neukazuje – vtedy pomôže slovenská VPN.", onRetry)
         }
         else -> items(state.prehrajSearchResults, key = { it.pageUrl }) { m ->
-            val tags = PrehrajPick.tags(m)
-            // what decides first: the dubbing and quality, then length and size
-            val facts = listOfNotNull(
-                tags.lang.label.takeIf { it.isNotEmpty() },
-                tags.height.takeIf { it > 0 }?.let { "${it}p" } ?: "HD".takeIf { tags.hd },
-                m.seconds.takeIf { it > 0 }?.let { formatDuration(it) },
-                m.bytes.takeIf { it > 0 }?.let { formatFileSize(it) }
-            ).joinToString(" · ") { it.replace(' ', '\u00A0') }   // a fact never breaks across lines
+            val facts = fileFacts(m)
             // a file's name says less than its facts: one line for the name, two for the facts
             SheetRow(m.pageUrl, m.title, facts, picture = m.thumbnailUrl.ifBlank { null }, showPicture = true,
                 playing = playingId == m.pageUrl, lengthMs = m.seconds * 1000L, titleLines = 1) { onPlay(m.pageUrl) }

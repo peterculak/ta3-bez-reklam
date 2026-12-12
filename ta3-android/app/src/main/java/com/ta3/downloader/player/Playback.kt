@@ -275,7 +275,7 @@ object Playback {
     internal fun foundItemFor(v: com.ta3.downloader.FoundVideo): MediaItem {
         val item = pendingItemFor(v.episode)
         val md = item.mediaMetadata
-        val about = listOfNotNull(v.channel.ifBlank { null }, if (v.live) "Naživo" else com.ta3.downloader.ui.agoInSlovak(v.published))
+        val about = listOfNotNull(v.channel.ifBlank { null }, if (v.live) "Naživo" else v.facts ?: com.ta3.downloader.ui.agoInSlovak(v.published))
         return item.buildUpon().setMediaMetadata(md.buildUpon().setExtras(android.os.Bundle(md.extras!!).apply {
             putString(EXTRA_ABOUT, about.joinToString("\n"))
             putBoolean(EXTRA_FOUND, true)
@@ -464,7 +464,7 @@ object Playback {
     const val EXTRA_SIZE = "size"
     /** Length in seconds the source gives for an online episode (0 = unknown). */
     const val EXTRA_SECONDS = "seconds"
-    /** What a found video's row says in place of its date: channel and "pred 3 mesiacmi". */
+    /** What a found video's row says in place of its date: channel and "pred 3 mesiacmi" (a Prehraj.to file: its dubbing, quality and size). */
     const val EXTRA_ABOUT = "about"
     private const val EXTRA_FOUND = "found"
     private const val EXTRA_LIVE = "live"

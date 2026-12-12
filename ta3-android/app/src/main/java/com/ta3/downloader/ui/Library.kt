@@ -193,6 +193,13 @@ fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?,
     }
 }
 
+/** A video's length, in the corner of its picture. */
+@Composable
+internal fun LengthBadge(length: String, modifier: Modifier = Modifier) = Text(
+    length, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,
+    modifier = modifier.padding(5.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 5.dp, vertical = 1.dp)
+)
+
 /** A list row: small picture (or logo), name, grey line, arrow. */
 @Composable
 fun ListRow(
@@ -215,18 +222,14 @@ fun ListRow(
         } else {
             Box {
                 PictureTile(picture, logo, Modifier.width(if (arrow) 112.dp else 128.dp), badge = false)
-                if (length != null) Text(
-                    length, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 5.dp, vertical = 1.dp)
-                )
+                if (length != null) LengthBadge(length, Modifier.align(Alignment.BottomEnd))
             }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = if (arrow) 2 else 3, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onBackground)
-            if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, maxLines = if (arrow || detail != null) 1 else 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!detail.isNullOrBlank()) Text(detail, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (arrow) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

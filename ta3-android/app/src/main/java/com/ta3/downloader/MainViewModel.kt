@@ -141,8 +141,11 @@ data class UiState(
     val downloadsChannel: String? = null,
     /** A download just opened from elsewhere (its path): Stiahnuté scrolls to it, once. */
     val revealDownload: String? = null,
-    /** Hľadať's videos found online. */
-    val found: FoundResults = FoundResults()
+    /** Hľadať's videos found online, by where they were found. */
+    val found: Map<FoundSource, FoundResults> = emptyMap(),
+    /** Hľadať's films and series (TMDB) and the query they are for. */
+    val foundFilms: List<TmdbItem> = emptyList(),
+    val foundFilmsQuery: String = ""
 )
 
 /** Videos found online for [query]; while [loading], [videos] are still the last query's. */
@@ -1351,50 +1354,80 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ─── Hľadať: videos online ─────────────────────────────────────────────────
 
-    private var foundJob: kotlinx.coroutines.Job? = null
-    private var foundMore: (suspend () -> FoundPage)? = null
+    private val foundJobs = mutableMapOf<FoundSource, kotlinx.coroutines.Job>()
+    private val foundMore = mutableMapOf<FoundSource, suspend () -> FoundPage>()
+    private var filmsJob: kotlinx.coroutines.Job? = null
 
-    /** Searches YouTube for [query]; asking again for the same only retries a failed search. */
-    fun searchVideos(query: String) {
-        val now = _state.value.found
+    private fun setFound(source: FoundSource, results: FoundResults) = _state.update { it.copy(found = it.found + (source to results)) }
+
+    private fun reasonOf(source: FoundSource, e: Exception): String {
+        AppLogger.e("MainViewModel", "$source search failed", e)
+        return when (source) {
+            FoundSource.PREHRAJ -> PrehrajScraper.reasonOf(e)
+            FoundSource.YOUTUBE -> YouTubeScraper.reasonOf(e)
+        } ?: "Skúste to o chvíľu znova."
+    }
+
+    /** Searches [source] for [query]; asking again for the same only retries a failed search. */
+    fun searchVideos(source: FoundSource, query: String) {
+        val now = _state.value.found[source] ?: FoundResults()
         if (query == now.query && now.error == null) return
-        foundJob?.cancel()
-        foundMore = null
-        if (query.length < 2) { _state.update { it.copy(found = FoundResults()) }; return }
-        _state.update { it.copy(found = now.copy(query = query, loading = true, more = false, error = null)) }
-        foundJob = viewModelScope.launch {
+        foundJobs[source]?.cancel()
+        foundMore.remove(source)
+        if (query.length < 2) { setFound(source, FoundResults()); return }
+        setFound(source, now.copy(query = query, loading = true, more = false, error = null))
+        foundJobs[source] = viewModelScope.launch {
             val results = try {
-                val page = YouTubeScraper.search(query)
-                foundMore = page.more
+                val page = when (source) {
+                    FoundSource.PREHRAJ -> PrehrajScraper.find(query)
+                    FoundSource.YOUTUBE -> YouTubeScraper.search(query)
+                }
+                page.more?.let { foundMore[source] = it }
                 FoundResults(query, page.videos.distinctBy { it.episode.url }, more = page.more != null)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLogger.e("MainViewModel", "YouTube search failed", e)
-                FoundResults(query, error = YouTubeScraper.reasonOf(e) ?: "Skúste to o chvíľu znova.")
+                FoundResults(query, error = reasonOf(source, e))
             }
-            _state.update { it.copy(found = results) }
+            setFound(source, results)
         }
     }
 
     /** The next results, when the list is scrolled to its end. */
-    fun moreVideos() {
-        val more = foundMore ?: return
-        if (foundJob?.isActive == true) return
-        _state.update { it.copy(found = it.found.copy(error = null)) }
-        foundJob = viewModelScope.launch {
-            try {
+    fun moreVideos(source: FoundSource) {
+        val more = foundMore[source] ?: return
+        val now = _state.value.found[source] ?: return
+        if (foundJobs[source]?.isActive == true) return
+        setFound(source, now.copy(error = null))
+        foundJobs[source] = viewModelScope.launch {
+            val results = try {
                 val page = more()
-                foundMore = page.more
-                _state.update { st ->
-                    st.copy(found = st.found.copy(videos = (st.found.videos + page.videos).distinctBy { it.episode.url }, more = page.more != null))
-                }
+                if (page.more != null) foundMore[source] = page.more else foundMore.remove(source)
+                now.copy(videos = (now.videos + page.videos).distinctBy { it.episode.url }, more = page.more != null, error = null)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLogger.e("MainViewModel", "More YouTube results failed", e)
-                _state.update { it.copy(found = it.found.copy(error = YouTubeScraper.reasonOf(e) ?: "Skúste to o chvíľu znova.")) }
+                now.copy(error = reasonOf(source, e))
             }
+            setFound(source, results)
+        }
+    }
+
+    /** Films and series named like [query], for Hľadať's poster row; when TMDB fails there is just no row. */
+    fun searchFilms(query: String) {
+        if (query == _state.value.foundFilmsQuery) return
+        filmsJob?.cancel()
+        if (query.length < 2 || !TmdbApi.isConfigured) { _state.update { it.copy(foundFilms = emptyList(), foundFilmsQuery = query) }; return }
+        filmsJob = viewModelScope.launch {
+            val items = try {
+                TmdbApi.search(query, 1).items.filter { it.posterUrl != null }.distinctBy { "${it.mediaType}${it.id}" }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("MainViewModel", "Films for Hľadať failed: ${e.message}")
+                emptyList()
+            }
+            _state.update { it.copy(foundFilms = items, foundFilmsQuery = query) }
         }
     }
 

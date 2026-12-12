@@ -74,7 +74,7 @@ private class InProgress(
 )
 
 /** Every episode list the app has loaded right now, each in play order (newest first). */
-private fun loadedLists(state: UiState): List<List<Episode>> =
+internal fun loadedLists(state: UiState): List<List<Episode>> =
     listOf(state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes, state.jojEpisodes)
         .filter { it.isNotEmpty() }.map { sortNewestFirst(it) }
 
@@ -109,7 +109,7 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
             }
         }
         // videos found in Hľadať, which no loaded list has
-        val listed = fileUrls + online.map { it.first.url }
+        val listed = fileUrls + online.map { it.first.url } + PrehrajHistory.all(context).flatMap { it.ids }
         val found = FoundHistory.all(context).filter { it.episode.url !in listed && started(it.episode.url) }.map { v ->
             val e = v.episode
             InProgress("found:${e.url}", listOf(e.url), e.title, v.channel, e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url)) { ctx ->
@@ -253,6 +253,8 @@ fun MediaCard(
     onRemove: (() -> Unit)? = null,
     /** Prehraj.to's poster tile: a 2:3 picture and the small title under it. */
     poster: Boolean = false,
+    /** The video's length, on the picture. */
+    length: String? = null,
     onClick: () -> Unit,
 ) {
     val angle = if (jiggle != null) {
@@ -274,6 +276,7 @@ fun MediaCard(
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.55f)))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))
             }
+            if (length != null) LengthBadge(length, Modifier.align(Alignment.BottomEnd))
             if (onRemove != null) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).clip(CircleShape)
@@ -304,149 +307,4 @@ fun CardText(title: String, subtitle: String?, size: androidx.compose.ui.unit.Te
         if (reserve) Box(Modifier.alpha(0f)) { lines("X\nX", sub?.let { "X" }) }
         lines(title, sub)
     }
-}
-
-private val ACCENTS = Regex("\\p{Mn}+")
-
-/** Lower case without accents, so "spravy" finds "Správy". */
-fun fold(s: String): String =
-    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
-
-/**
- * Search across the app: shows of every channel, JOJ archív shows, downloaded episodes and the episode lists loaded
- * now; films and series go to Prehraj.to.
- */
-@Composable
-fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    var query by rememberSaveable { mutableStateOf("") }
-    val q = fold(query.trim())
-    val channels = channelsOf(state)
-    val shows = remember(q, state.mainTabs, state.allYtChannels) {
-        if (q.length < 2) emptyList() else channels.flatMap { vm.showsOf(it, state) }.filter { fold(it.title).contains(q) }
-    }
-    val jojShows = remember(q, state.jojShows) { if (q.length < 2) emptyList() else state.jojShows.filter { fold(it.title).contains(q) }.take(20) }
-    val files = remember(q, state.downloadedFiles) { if (q.length < 2) emptyList() else sortByBroadcast(state.downloadedFiles).filter { fold(it.title).contains(q) }.take(30) }
-    val episodes = remember(q, state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes) {
-        if (q.length < 2) emptyList()
-        else {
-            val fileUrls = state.downloadedFiles.map { it.episodeUrl }.toSet()
-            loadedLists(state).flatMap { list -> list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && fold(e.title).contains(q)) Triple(e, list, i) else null } }.take(30)
-        }
-    }
-
-    Column(modifier.fillMaxSize()) {
-        LibraryTitle("Hľadať")
-        val focus = remember { FocusRequester() }
-        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-        // the screen stays alive after you leave it: focus the box each time it comes on show, drop the keyboard when it goes
-        val shown = LocalScreenShown.current
-        val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-        LaunchedEffect(shown) {
-            if (shown && query.isEmpty()) focus.requestFocus()
-            if (!shown) { keyboard?.hide(); focusManager.clearFocus() }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            BasicTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide(); vm.searchVideos(query.trim()) }),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onBackground),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.weight(1f).focusRequester(focus),
-                decorationBox = { inner ->
-                    if (query.isEmpty()) Text("Relácie, epizódy, YouTube", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1)
-                    inner()
-                }
-            )
-            if (query.isNotEmpty()) Icon(Icons.Default.Close, "Vymazať", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp).clickable { query = "" })
-        }
-        // YouTube is asked once the typing pauses (or at once with the keyboard's search key)
-        LaunchedEffect(query.trim()) {
-            if (query.trim().length >= 2) kotlinx.coroutines.delay(500)
-            vm.searchVideos(query.trim())
-        }
-        val found = state.found
-        val nothingHere = shows.isEmpty() && jojShows.isEmpty() && files.isEmpty() && episodes.isEmpty()
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-        LaunchedEffect(found.query) { listState.scrollToItem(0) }
-        LazyColumn(
-            // the keyboard covers the app's bottom bar, whose room is already taken off
-            Modifier.consumeWindowInsets(PaddingValues(bottom = LocalBottomBar.current)).imePadding(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
-            if (q.length >= 2) {
-                if (shows.isNotEmpty() || jojShows.isNotEmpty()) item { RowHeading("Relácie") }
-                items(shows, key = { "s:${it.channel}:${it.name}" }) { ref ->
-                    ListRow(showPicture(ref, state), channelLogo(ref.channel, vm), ref.title, channelName(ref.channel)) { vm.openShow(ref) }
-                }
-                items(jojShows, key = { "j:${it.id}" }) { show ->
-                    ListRow(show.posterUrl, null, show.title, channelName(Tab.JOJ)) { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
-                }
-                if (files.isNotEmpty()) item { RowHeading("Stiahnuté") }
-                items(files, key = { "f:${it.episodeUrl}" }) { f ->
-                    ListRow(downloadedThumbnail(f), null, downloadTitle(f), listOf(channelLabel(f).replace(" • ", " · "), formatWhen(f.date, f.time ?: "")).filter { it.isNotBlank() }.joinToString(" · ")) {
-                        vm.openDownloaded(context, f)
-                    }
-                }
-                if (episodes.isNotEmpty()) item { RowHeading("Epizódy") }
-                items(episodes, key = { "e:${it.first.url}" }) { (e, list, i) ->
-                    ListRow(e.thumbnailUrl, null, e.title, formatWhen(e.date, e.time)) { Playback.playShow(context, list, state.downloadedFiles, i) }
-                }
-            }
-            if (Tab.PREHRAJ in channels && q.length >= 2) item {
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        vm.setPrehrajSearchQuery(query.trim()); vm.openChannel(Tab.PREHRAJ); vm.searchPrehraj()
-                    }.padding(horizontal = 16.dp, vertical = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Outlined.Movie, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(14.dp))
-                    Text("Hľadať „${query.trim()}“ vo filmoch a seriáloch", fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                }
-            }
-            // last, as it goes on and on
-            if (q.length >= 2) {
-                item(key = "h:found") { RowHeading("YouTube") }
-                val waiting = found.loading || found.query != query.trim()
-                items(found.videos, key = { "v:${it.episode.url}" }) { v ->
-                    Box(Modifier.alpha(if (waiting) 0.5f else 1f)) {
-                        ListRow(
-                            v.episode.thumbnailUrl, null, v.episode.title, v.channel,
-                            detail = if (v.live) null else agoInSlovak(v.published),
-                            length = if (v.live) "Naživo" else v.episode.durationSeconds.takeIf { it > 0 }?.let { com.ta3.downloader.player.formatTime(it * 1000L) },
-                            arrow = false
-                        ) { Playback.playFound(context, v, found.videos, state.downloadedFiles) }
-                    }
-                }
-                when {
-                    waiting -> if (found.videos.isEmpty()) item(key = "found:wait") { Waiting() }
-                    found.error != null -> item(key = "found:error") {
-                        Empty(if (found.videos.isEmpty()) "Na YouTube sa nedá hľadať" else "Ďalšie videá sa nenačítali", found.error) {
-                            if (found.videos.isEmpty()) vm.searchVideos(query.trim()) else vm.moreVideos()
-                        }
-                    }
-                    found.videos.isEmpty() -> item(key = "found:none") {
-                        Text(if (nothingHere) "Nič sa nenašlo" else "Na YouTube sa nič nenašlo", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                    }
-                    found.more -> item(key = "found:more") {
-                        LaunchedEffect(found.videos.size) { vm.moreVideos() }
-                        Waiting()
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Waiting() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-    CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
 }

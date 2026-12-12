@@ -173,6 +173,33 @@ object PrehrajScraper {
         results.distinctBy { it.pageUrl }
     }
 
+    /** Hľadať's answers of this session: the site refuses more than a few requests in a row, so none is asked twice. */
+    private val foundBefore = java.util.concurrent.ConcurrentHashMap<String, List<PrehrajMovie>>()
+
+    /** [search] for Hľadať: the files as videos to play. One page only, the site wants a login for the next ones. */
+    suspend fun find(query: String): FoundPage {
+        val files = foundBefore[query] ?: search(query).also { if (it.isNotEmpty()) foundBefore[query] = it }
+        return FoundPage(files.map(::foundVideo), more = null)
+    }
+
+    private fun foundVideo(m: PrehrajMovie) = FoundVideo(
+        Episode(title = m.title, date = "", url = m.pageUrl, showName = "prehraj", durationSeconds = m.seconds,
+            thumbnailUrl = m.thumbnailUrl.ifBlank { null }),
+        channel = "Prehraj.to", facts = com.ta3.downloader.ui.fileFacts(m, length = false).ifBlank { null }
+    )
+
+    /** An error whose message is meant for the listener. */
+    class Explained(message: String) : Exception(message)
+
+    /** Why a search or a file failed, for the listener; null when there is nothing more to say than that it did. */
+    fun reasonOf(e: Throwable): String? = when {
+        e is Explained -> e.message
+        e.message?.startsWith("HTTP 429") == true -> "Prehraj.to odmietlo požiadavku, zrejme ich bolo priveľa naraz. Skúste o chvíľu znova."
+        e.message?.startsWith("HTTP 404") == true -> "Súbor už na Prehraj.to nie je."
+        e is java.io.IOException -> "Skontrolujte pripojenie na internet."
+        else -> null
+    }
+
     /**
      * The results of a search page: each `div.video-wrapper > a.video--link` with its title, thumbnail, and the tags
      * on its picture (length "02:28:08", size "3.28 GB", "HD").
@@ -220,7 +247,7 @@ object PrehrajScraper {
         AppLogger.i(TAG, "Resolving $pageUrl loggedIn=$loggedIn")
         val rawHtml = try { get(pageUrl, withSession = true) } catch (e: Exception) {
             if (!loggedIn && e.message?.startsWith("HTTP 404") == true)
-                throw Exception("Prehraj.to bez prihlásenia funguje len zo Slovenska a Česka (alebo súbor už neexistuje)")
+                throw Explained("Prehraj.to bez prihlásenia funguje len zo Slovenska a Česka (alebo súbor už neexistuje)")
             throw e
         }
         // Decode HTML entities so &amp; in CDN URLs doesn't strip the token params

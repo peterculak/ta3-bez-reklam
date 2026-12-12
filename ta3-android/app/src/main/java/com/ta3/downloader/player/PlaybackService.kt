@@ -157,7 +157,7 @@ class PlaybackService : MediaSessionService() {
             val isCurrent = at == player.currentMediaItemIndex
             if (url == null) {
                 if (isCurrent) {
-                    val reason = failure?.let { com.ta3.downloader.YouTubeScraper.reasonOf(it) }
+                    val reason = failure?.let { if (Playback.isFilmKey(item.mediaId)) com.ta3.downloader.PrehrajScraper.reasonOf(it) else com.ta3.downloader.YouTubeScraper.reasonOf(it) }
                     if (Playback.isFound(item)) {
                         player.pause()
                         // said under the player, where it stays; a toast when that isn't on show
