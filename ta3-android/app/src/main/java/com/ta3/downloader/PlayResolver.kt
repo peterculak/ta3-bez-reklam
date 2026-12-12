@@ -9,7 +9,12 @@ object PlayResolver {
             // a Prehraj.to series episode queued after the one picked: its search queries ride along in directUrl
             com.ta3.downloader.player.Playback.isSeriesKey(episode.url) -> PrehrajScraper.resolveEpisode(
                 episode.directUrl.orEmpty().lines().filter { it.isNotBlank() },
-                com.ta3.downloader.player.Playback.codeOf(episode.url)
+                com.ta3.downloader.player.Playback.codeOf(episode.url),
+                episode.durationSeconds / 60
+            )
+            // a Prehraj.to film: its files ride along, best first
+            com.ta3.downloader.player.Playback.isFilmKey(episode.url) -> PrehrajScraper.resolveFirst(
+                episode.directUrl.orEmpty().lines().filter { it.isNotBlank() }.ifEmpty { listOf(episode.url) }
             )
             // joj24.noviny.sk episodes already carry a plain MP4 link (not a YouTube video despite living in that list)
             episode.directUrl != null && Joj24Scraper.isJoj24Url(episode.url) -> Joj24Scraper.resolvePlayUrl(episode.directUrl)

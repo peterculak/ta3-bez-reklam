@@ -55,7 +55,7 @@ object PrehrajHistory {
         e.pickedCode?.let { put("picked", it) }
         e.posterUrl?.let { put("poster", it) }
         put("eps", JSONArray(e.episodes.map { ep ->
-            JSONObject().put("s", ep.season).put("e", ep.episode).put("n", ep.name).put("q", JSONArray(ep.queries))
+            JSONObject().put("s", ep.season).put("e", ep.episode).put("n", ep.name).put("q", JSONArray(ep.queries)).put("m", ep.minutes)
         }))
     }
 
@@ -71,7 +71,7 @@ object PrehrajHistory {
             episodes = (0 until eps.length()).map { i ->
                 val ep = eps.getJSONObject(i)
                 val q = ep.getJSONArray("q")
-                Playback.SeriesEpisode(ep.getInt("s"), ep.getInt("e"), ep.getString("n"), (0 until q.length()).map { q.getString(it) })
+                Playback.SeriesEpisode(ep.getInt("s"), ep.getInt("e"), ep.getString("n"), (0 until q.length()).map { q.getString(it) }, ep.optInt("m"))
             }
         )
     }

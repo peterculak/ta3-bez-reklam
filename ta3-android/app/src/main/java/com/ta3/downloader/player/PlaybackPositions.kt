@@ -41,6 +41,11 @@ object PlaybackPositions {
     /** When [path]'s position was last saved (epoch ms), 0 if never or before this was recorded. */
     fun savedAt(context: Context, path: String): Long = prefs(context).getLong("at:$path", 0L)
 
+    /** Of the ids starting with [prefix] (a series' episodes), the one whose position was saved last; null if none. */
+    fun latest(context: Context, prefix: String): String? = prefs(context).all.entries
+        .filter { it.key.startsWith("at:$prefix") }
+        .maxByOrNull { it.value as? Long ?: 0L }?.key?.removePrefix("at:")
+
     /**
      * Takes [ids] out of Home's "Pokračovať" without forgetting where they were left; one played again afterwards
      * (a newer saved position) comes back.

@@ -38,14 +38,40 @@ object PagePlayerChrome {
 }
 
 /**
- * The player screen's upright player ([PortraitPlayer], the same one) at the top of a page of the app, playing
- * [files] in the app's player: the page's own contents go in its sheet. On show, the player gets the list loaded
- * paused on its first file, unless it already has one of them (it then stays on that one, as left).
+ * Stiahnuté's player: [PagePlayer] playing [files]. On show, the player gets the list loaded paused on its first
+ * file, unless it already has one of them (it then stays on that one, as left).
+ */
+@Composable
+fun PagePlayer(
+    files: List<DownloadedFile>, shown: Boolean, bottomInset: Dp,
+    content: @Composable (focused: Boolean, bottomPadding: Dp) -> Unit
+) {
+    val context = LocalContext.current
+    val listed = remember(files) { files.map { File(it.localPath).absolutePath }.filter { File(it).exists() } }
+    PagePlayer(shown, bottomInset, loadKey = listed.takeIf { it.isNotEmpty() }, load = { c ->
+        val queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        val currentId = c.currentMediaItem?.mediaId
+        when {
+            queue == listed && c.playbackState != Player.STATE_IDLE -> {}
+            currentId in listed && c.isPlaying -> {}   // playing one of them: carry on
+            else -> Playback.loadFiles(context, files, at = currentId)
+        }
+    }, content = content)
+}
+
+/**
+ * The player screen's upright player ([PortraitPlayer], the same one) at the top of a page of the app (Stiahnuté, a
+ * Prehraj.to film or series), in the app's player: the page's own contents go in its sheet. On show, and whenever
+ * [loadKey] changes, [load] gets the page's queue into the player (paused, as the page decides); a null key loads
+ * nothing yet. [appChrome]: the page sits in the app's frame, whose bottom bar fades with the sheet and whose mini
+ * player steps aside ([PagePlayerChrome]); a page drawn over everything leaves it alone. [onLeave]: the close button
+ * outside cinema mode leaves the page (playing on); without it, it pauses.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PagePlayer(
-    files: List<DownloadedFile>, shown: Boolean, bottomInset: Dp,
+    shown: Boolean, bottomInset: Dp, loadKey: Any?, load: (MediaController) -> Unit,
+    appChrome: Boolean = true, onLeave: (() -> Unit)? = null,
     content: @Composable (focused: Boolean, bottomPadding: Dp) -> Unit
 ) {
     val context = LocalContext.current
@@ -53,20 +79,16 @@ fun PagePlayer(
     val c: MediaController = controller ?: run { Box(Modifier.fillMaxSize().background(Color.Black)); return }
     val s = rememberPlayerSnapshot(c)
 
-    val listed = remember(files) { files.map { File(it.localPath).absolutePath }.filter { File(it).exists() } }
-    LaunchedEffect(shown, listed) {
-        if (!shown || listed.isEmpty()) return@LaunchedEffect
-        val queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
-        val currentId = c.currentMediaItem?.mediaId
-        if (queue == listed && c.playbackState != Player.STATE_IDLE) return@LaunchedEffect
-        if (currentId in listed && c.isPlaying) return@LaunchedEffect   // playing one of them: carry on
-        Playback.loadFiles(context, files, at = currentId)
+    val currentLoad by androidx.compose.runtime.rememberUpdatedState(load)
+    LaunchedEffect(shown, loadKey) {
+        if (shown && loadKey != null) currentLoad(c)
     }
 
-    DisposableEffect(shown) {
+    if (appChrome) DisposableEffect(shown) {
         PagePlayerChrome.shown = shown
         onDispose { PagePlayerChrome.shown = false; PagePlayerChrome.sheetAlpha = 1f }
     }
+    var focused by remember { mutableStateOf(false) }
 
     // As on the player screen, a video pauses when the app is left (not for its own full screen)
     var toFullscreen by remember { mutableStateOf(false) }
@@ -90,7 +112,7 @@ fun PagePlayer(
 
     PortraitPlayer(
         c, s,
-        onClose = { c.pause() },
+        onClose = { if (onLeave != null && !focused) onLeave() else c.pause() },
         onFullscreen = { toFullscreen = true; Playback.openPlayer(context, fromPage = true) },
         // the sheet already leaves room for the navigation bar: only the rest of the app's bottom bar
         embedded = true, bound = shown,
@@ -98,6 +120,7 @@ fun PagePlayer(
             WindowInsets.navigationBarsIgnoringVisibility.getBottom(this).toDp()
         }).coerceAtLeast(androidx.compose.ui.unit.Dp(0f)),
         onFocusedChange = { on ->
+            focused = on
             bars?.apply {
                 if (on) {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -105,6 +128,6 @@ fun PagePlayer(
                 } else show(WindowInsetsCompat.Type.systemBars())
             }
         },
-        onSheetAlpha = { if (shown) PagePlayerChrome.sheetAlpha = it }
+        onSheetAlpha = { if (shown && appChrome) PagePlayerChrome.sheetAlpha = it }
     ) { content(focused, bottomPadding) }
 }

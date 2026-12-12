@@ -168,23 +168,31 @@ object Playback {
 
     private fun whenOf(item: MediaItem) = item.mediaMetadata.extras?.getString(EXTRA_WHEN).orEmpty()
 
-    /** One episode of a Prehraj.to series in the queue; [queries] find its file when the player gets to it. */
-    data class SeriesEpisode(val season: Int, val episode: Int, val name: String, val queries: List<String>)
+    /**
+     * One episode of a Prehraj.to series in the queue; [queries] find its file when the player gets to it, [minutes]
+     * (TMDB's length, 0 = unknown) helps pick the file.
+     */
+    data class SeriesEpisode(val season: Int, val episode: Int, val name: String, val queries: List<String>, val minutes: Int = 0)
 
     /**
-     * Plays a Prehraj.to series episode ([index] of [episodes], the season in order) from the file picked for it,
-     * [url], then carries on through the season: each next episode takes the first file found for it.
+     * Plays a Prehraj.to series episode ([index] of [episodes], the season in order), then carries on through the
+     * season. [url] is the file already looked up for it; without one every episode, this one too, is looked up
+     * when the player gets to it (the best file found, see [com.ta3.downloader.PrehrajPick]). A series page loads it
+     * paused ([play] false) in its own player ([open] false).
      */
-    fun playSeries(context: Context, seriesId: Int, series: String, artworkUrl: String?, episodes: List<SeriesEpisode>, index: Int, url: String) {
+    fun playSeries(
+        context: Context, seriesId: Int, series: String, artworkUrl: String?, episodes: List<SeriesEpisode>, index: Int,
+        url: String? = null, play: Boolean = true, open: Boolean = true
+    ) {
         if (episodes.isEmpty()) return
-        rememberPrehrajHost(url)
+        url?.let(::rememberPrehrajHost)
         val items = episodes.mapIndexed { i, e ->
             val key = seriesKey(seriesId, e)
             val title = "S${e.season} E${e.episode}" + (e.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
             MediaItem.Builder()
                 .setMediaId(key)
                 .apply {
-                    if (i == index) setUri(url).setMimeType(mimeOf(url))
+                    if (i == index && url != null) setUri(url).setMimeType(mimeOf(url))
                     else setUri(Uri.Builder().scheme(PENDING_SCHEME).opaquePart(key).build())
                 }
                 .setMediaMetadata(
@@ -196,14 +204,47 @@ object Playback {
                         .setExtras(android.os.Bundle().apply {
                             putString(EXTRA_SHOW, PREHRAJ)
                             putString(EXTRA_DIRECT, e.queries.joinToString("\n"))
-                            if (i != index) putBoolean(EXTRA_PENDING, true)
+                            putInt(EXTRA_SECONDS, e.minutes * 60)
+                            if (i != index || url == null) putBoolean(EXTRA_PENDING, true)
                         })
                         .build()
                 )
                 .build()
         }
-        start(context, items, index)
+        start(context, items, index, open, play)
     }
+
+    /**
+     * A Prehraj.to film from its files, best first ([pageUrls]): the first that gives a stream plays, looked up when
+     * the player gets to it. Its player id is the first file's page, so each file keeps its own place. A film page
+     * loads it paused ([play] false) in its own player ([open] false).
+     */
+    fun playFilm(
+        context: Context, title: String, artworkUrl: String?, pageUrls: List<String>, minutes: Int,
+        play: Boolean = true, open: Boolean = true
+    ) {
+        val id = pageUrls.firstOrNull() ?: return
+        val item = MediaItem.Builder()
+            .setMediaId(id)
+            .setUri(Uri.Builder().scheme(PENDING_SCHEME).opaquePart(id).build())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtworkUri(artworkUrl?.let(Uri::parse))
+                    .setExtras(android.os.Bundle().apply {
+                        putString(EXTRA_SHOW, PREHRAJ)
+                        putString(EXTRA_DIRECT, pageUrls.joinToString("\n"))
+                        putInt(EXTRA_SECONDS, minutes * 60)
+                        putBoolean(EXTRA_PENDING, true)
+                    })
+                    .build()
+            )
+            .build()
+        start(context, listOf(item), 0, open, play)
+    }
+
+    /** Whether [id] is a Prehraj.to film's (its file's page). */
+    fun isFilmKey(id: String) = id.startsWith("https://prehraj.to/")
 
     private const val PREHRAJ = "prehraj"
     private const val SERIES_PREFIX = "prehraj-series:"
@@ -308,7 +349,8 @@ object Playback {
             date = "",
             url = item.mediaId,
             showName = ex?.getString(EXTRA_SHOW) ?: "",
-            directUrl = ex?.getString(EXTRA_DIRECT)
+            directUrl = ex?.getString(EXTRA_DIRECT),
+            durationSeconds = ex?.getInt(EXTRA_SECONDS) ?: 0
         )
     }
 

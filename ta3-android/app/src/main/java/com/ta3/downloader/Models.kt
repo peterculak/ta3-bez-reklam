@@ -164,7 +164,11 @@ data class PrehrajMovie(
     val title: String,
     val year: String = "",
     val pageUrl: String,        // https://prehraj.to/<slug>/<id>
-    val thumbnailUrl: String = ""
+    val thumbnailUrl: String = "",
+    /** Length and size the search listing shows (0 = not shown), and its "HD" tag. */
+    val seconds: Int = 0,
+    val bytes: Long = 0,
+    val hd: Boolean = false
 )
 
 // ─── TA3 Show Definitions (same URLs as ta3-cli/config.json) ─────────────────

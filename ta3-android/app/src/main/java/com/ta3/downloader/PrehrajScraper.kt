@@ -168,13 +168,18 @@ object PrehrajScraper {
 
         val html = get(url, withSession = isLoggedIn)
         AppLogger.i(TAG, "Search '$query' loggedIn=$isLoggedIn htmlLen=${html.length} listings=${html.split("video-wrapper").size - 1}")
-        val doc = Jsoup.parse(html)
-        val results = mutableListOf<PrehrajMovie>()
+        val results = parseListing(html)
+        Log.d(TAG, "Search returned ${results.size} results")
+        results.distinctBy { it.pageUrl }
+    }
 
-        // Each result is inside: div.video-wrapper > div > a.video--link
-        // Title is in the `title` attribute of the link, or h3.video__title inside it
-        // Thumbnail is the first img.thumb1 (non-lazy-loaded) inside the link
-        doc.select("div.video-wrapper").forEach { wrapper ->
+    /**
+     * The results of a search page: each `div.video-wrapper > a.video--link` with its title, thumbnail, and the tags
+     * on its picture (length "02:28:08", size "3.28 GB", "HD").
+     */
+    fun parseListing(html: String): List<PrehrajMovie> {
+        val results = mutableListOf<PrehrajMovie>()
+        Jsoup.parse(html).select("div.video-wrapper").forEach { wrapper ->
             val link  = wrapper.select("a.video--link").firstOrNull() ?: return@forEach
             val href  = link.attr("href").takeIf { it.isNotEmpty() } ?: return@forEach
             val title = link.attr("title").trim().ifEmpty {
@@ -189,11 +194,14 @@ object PrehrajScraper {
             if (thumb.isEmpty()) thumb = link.select("img.thumb").firstOrNull()?.attr("src") ?: ""
             if (thumb.startsWith("/")) thumb = "$BASE$thumb"
 
-            results.add(PrehrajMovie(title = title, pageUrl = pageUrl, thumbnailUrl = thumb))
+            results.add(PrehrajMovie(
+                title = title, pageUrl = pageUrl, thumbnailUrl = thumb,
+                seconds = PrehrajPick.parseLength(link.select(".video__tag--time").text()),
+                bytes = PrehrajPick.parseSize(link.select(".video__tag--size").text()),
+                hd = link.select(".video__tag--format .format__text").text().contains("HD", ignoreCase = true)
+            ))
         }
-
-        Log.d(TAG, "Search returned ${results.size} results")
-        results.distinctBy { it.pageUrl }
+        return results
     }
 
     // ─── Resolve video URL ────────────────────────────────────────────────────
@@ -247,16 +255,34 @@ object PrehrajScraper {
     }
 
     /**
-     * The stream of a series episode the player reaches in a queue: tries [queries] in turn and takes the first file
-     * whose name has the episode's [code] ("S01E03"), else the first file found.
+     * The stream of a series episode the player reaches in a queue: tries [queries] in turn, ranks the files found
+     * ([PrehrajPick]: the episode's [code] "S01E03" in the name, its [minutes], dubbing, quality) and plays the best
+     * one that resolves.
      */
-    suspend fun resolveEpisode(queries: List<String>, code: String): String {
+    suspend fun resolveEpisode(queries: List<String>, code: String, minutes: Int = 0): String {
+        val m = Regex("""S(\d+)E(\d+)""").find(code)
+        val season = m?.groupValues?.get(1)?.toInt() ?: 0
+        val episode = m?.groupValues?.get(2)?.toInt() ?: 0
+        // the queries are "<series name> S01E03": the names are what a file's name must hold
+        val titles = queries.map { it.replace(code, "").trim() }.filter { it.isNotEmpty() }.distinct()
         for (q in queries) {
-            val found = search(q)
-            val pick = found.firstOrNull { it.title.contains(code, ignoreCase = true) } ?: found.firstOrNull() ?: continue
-            return resolveVideoUrl(pick.pageUrl)
+            val ranked = PrehrajPick.rank(search(q), PrehrajPick.Wanted(titles, season = season, episode = episode, minutes = minutes))
+            if (ranked.isEmpty()) continue
+            return resolveFirst(ranked.map { it.pageUrl })
         }
         throw Exception("No file found for $code")
+    }
+
+    /** The stream of the first of [pageUrls] (best first) that resolves: a file can be gone or broken. */
+    suspend fun resolveFirst(pageUrls: List<String>): String {
+        var last: Exception? = null
+        for (url in pageUrls.take(4)) {
+            try { return resolveVideoUrl(url) } catch (e: Exception) {
+                last = e
+                AppLogger.w(TAG, "No stream on $url (${e.message}), trying the next file")
+            }
+        }
+        throw last ?: Exception("No file to play")
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────

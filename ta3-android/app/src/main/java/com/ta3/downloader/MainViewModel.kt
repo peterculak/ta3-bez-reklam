@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 
 data class UiState(
@@ -95,7 +96,8 @@ data class UiState(
     val tmdbTotalPages: Int = 0,
     val prehrajDirect: Boolean = false,
     val movieDetail: TmdbItem? = null,                  // full-screen movie / series page
-    val seriesEpisode: SeriesEpisode? = null,           // episode whose streams are shown on a series page
+    /** The open film's or series' names to find its files with (TMDB's title, Czech title, original title). */
+    val movieTitles: List<String> = emptyList(),
     val movieDetails: TmdbDetails? = null,
     val browseSeasons: List<TmdbSeason> = emptyList(),
     val browseSelectedSeason: Int = 1,
@@ -146,8 +148,6 @@ enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, 
 enum class PrehrajLoginStatus { LOGGED_OUT, LOGGING_IN, LOGGED_IN, FAILED }
 
 /** Scroll positions of the Prehraj browse screens, kept here so they survive leaving/re-entering the composition. */
-data class SeriesEpisode(val season: Int, val episode: Int, val name: String)
-
 class BrowseScroll {
     private val lists = mutableMapOf<String, androidx.compose.foundation.lazy.LazyListState>()
     private val grids = mutableMapOf<String, androidx.compose.foundation.lazy.grid.LazyGridState>()
@@ -763,51 +763,98 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Tap on a poster: opens the full-screen detail page. Movies start the prehraj.to search straight away;
-     * series show seasons/episodes first and search once an episode is picked.
+     * Tap on a poster: opens the full-screen page, the app's player on top. A film looks for its files straight away
+     * and ranks them ([PrehrajPick], with TMDB's runtime); a series opens on the season of the episode last watched.
      */
     fun openBrowseItem(item: TmdbItem) {
+        val names = listOf(item.title, item.originalTitle).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val startSeason = if (item.isTv) seriesContinue(item.id)?.first ?: 1 else 1
         _state.update {
             it.copy(
                 movieDetail = item, movieDetails = null, prehrajSearchResults = emptyList(), prehrajSearchError = null,
-                prehrajSearching = !item.isTv, seriesEpisode = null,
-                browseSeasons = emptyList(), browseEpisodes = emptyList(), browseSelectedSeason = 1, browseEpisodesSeason = 0
+                prehrajSearching = !item.isTv, movieTitles = names,
+                browseSeasons = emptyList(), browseEpisodes = emptyList(), browseSelectedSeason = startSeason, browseEpisodesSeason = 0
             )
         }
         val type = if (item.isTv) "tv" else "movie"
         viewModelScope.launch {
             val details = async { try { TmdbApi.details(type, item.id) } catch (e: Exception) { AppLogger.w("MainViewModel", "TMDB details failed: ${e.message}"); null } }
+            // Prehraj.to files are mostly named in Czech
+            val cs = async { try { TmdbApi.czechTitle(type, item.id) } catch (e: Exception) { "" } }
             if (item.isTv) {
+                launch {
+                    val titles = (names + cs.await().trim()).filter { it.isNotBlank() }.distinct()
+                    _state.update { if (it.movieDetail?.id == item.id) it.copy(movieTitles = titles) else it }
+                }
                 try {
                     val seasons = TmdbApi.seasons(item.id)
                     _state.update { if (it.movieDetail?.id == item.id) it.copy(browseSeasons = seasons) else it }
-                    seasons.firstOrNull()?.let { selectBrowseSeason(it.number) }
+                    val pick = seasons.firstOrNull { it.number == startSeason } ?: seasons.firstOrNull()
+                    pick?.let { selectBrowseSeason(it.number) }
                 } catch (e: Exception) {
                     _state.update { it.copy(browseError = "Načítanie zlyhalo: ${e.message}") }
                 }
             } else {
-                // The page is Slovak, but prehraj.to files are mostly named in Czech — search with all variants
-                val cs = try { TmdbApi.czechTitle("movie", item.id) } catch (e: Exception) { "" }
-                val queries = listOf(
-                    "${item.title} ${item.year}", "$cs ${item.year}", "${item.originalTitle} ${item.year}",
-                    item.title, cs, item.originalTitle
-                ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                runPrehrajSearch(queries, showResultsScreen = false)
+                val czech = cs.await().trim()
+                val titles = (names + czech).filter { it.isNotBlank() }.distinct()
+                _state.update { if (it.movieDetail?.id == item.id) it.copy(movieTitles = titles) else it }
+                val d = details.await()
+                findFilmFiles(item, titles, d?.runtimeMinutes ?: 0)
             }
             details.await()?.let { d -> _state.update { if (it.movieDetail?.id == item.id) it.copy(movieDetails = d) else it } }
         }
     }
 
-    fun closeMovieDetail() = _state.update {
-        it.copy(
-            movieDetail = null, movieDetails = null, seriesEpisode = null, browseSeasons = emptyList(), browseEpisodes = emptyList(),
-            prehrajSearchResults = emptyList(), prehrajSearchError = null, prehrajSearching = false
-        )
+    /**
+     * A film's files on Prehraj.to, best first: each name with the year (Slovak/Czech/original), merged; without the
+     * year if those find nothing. Files that are not this film drop out, unless none is left (then all, unranked).
+     */
+    private suspend fun findFilmFiles(item: TmdbItem, titles: List<String>, minutes: Int) {
+        try {
+            val withYear = titles.map { "$it ${item.year}".trim() }.distinct()
+            // all at once: one after another took seconds while the page waited
+            suspend fun searchAll(qs: List<String>) = kotlinx.coroutines.coroutineScope {
+                qs.map { q -> async { PrehrajScraper.search(q) } }.awaitAll().flatten().distinctBy { it.pageUrl }
+            }
+            var found = searchAll(withYear)
+            if (found.isEmpty()) found = searchAll(titles)
+            val ranked = PrehrajPick.rank(found, PrehrajPick.Wanted(titles, year = item.year, minutes = minutes))
+            val list = ranked.ifEmpty { found }
+            _state.update { if (it.movieDetail?.id == item.id) it.copy(prehrajSearchResults = list, prehrajSearching = false) else it }
+        } catch (e: Exception) {
+            AppLogger.e("MainViewModel", "prehraj film search failed: ${e.message}")
+            val msg = if (e.message?.contains("HTTP 429") == true)
+                "prehraj.to odmietol požiadavku (HTTP 429). Je zapnutá VPN? Inak skúste o chvíľu."
+            else "Hľadanie zlyhalo: ${e.message}"
+            _state.update { if (it.movieDetail?.id == item.id) it.copy(prehrajSearching = false, prehrajSearchError = msg) else it }
+        }
     }
 
-    /** From an episode's stream list back to the season/episode list. */
-    fun backToEpisodes() = _state.update {
-        it.copy(seriesEpisode = null, prehrajSearchResults = emptyList(), prehrajSearchError = null, prehrajSearching = false)
+    /** The series episode last watched, (season, episode), or null when none was. */
+    private fun seriesContinue(seriesId: Int): Pair<Int, Int>? {
+        val id = com.ta3.downloader.player.PlaybackPositions.latest(getApplication(),
+            com.ta3.downloader.player.Playback.seriesKey(seriesId, 0, 0).substringBeforeLast(':') + ":") ?: return null
+        val m = Regex("""S(\d+)E(\d+)$""").find(id) ?: return null
+        return m.groupValues[1].toInt() to m.groupValues[2].toInt()
+    }
+
+    /**
+     * The episode a series page opens on, in [season] (the one shown): the one last watched, or the next one when
+     * that was watched to the end; else the season's first.
+     */
+    fun seriesStart(seriesId: Int, season: Int, episodes: List<Int>): Int {
+        val (s, e) = seriesContinue(seriesId) ?: return episodes.first()
+        if (s != season || e !in episodes) return episodes.first()
+        val finished = com.ta3.downloader.player.PlaybackPositions.isFinished(getApplication(),
+            com.ta3.downloader.player.Playback.seriesKey(seriesId, s, e))
+        return if (finished) episodes.getOrElse(episodes.indexOf(e) + 1) { e } else e
+    }
+
+    fun closeMovieDetail() = _state.update {
+        it.copy(
+            movieDetail = null, movieDetails = null, browseSeasons = emptyList(), browseEpisodes = emptyList(),
+            prehrajSearchResults = emptyList(), prehrajSearchError = null, prehrajSearching = false, movieTitles = emptyList()
+        )
     }
 
     /** Seasons already loaded for the open series, so switching back to one is instant. */
@@ -835,55 +882,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun searchBrowseEpisode(season: Int, episode: Int) {
-        val item = _state.value.movieDetail ?: return
-        val code = "S%02dE%02d".format(season, episode)
-        val name = _state.value.browseEpisodes.firstOrNull { it.number == episode }?.name.orEmpty()
-        _state.update {
-            it.copy(seriesEpisode = SeriesEpisode(season, episode, name), prehrajSearchResults = emptyList(),
-                prehrajSearchError = null, prehrajSearching = true)
+    /**
+     * The open series' shown season into the page's player, on [episode]: paused when the page opens ([play] false),
+     * playing on a tap. It carries on through the season, each episode taking the best file found for it.
+     */
+    fun loadSeriesEpisode(context: android.content.Context, episode: Int, play: Boolean) {
+        val st = _state.value
+        val item = st.movieDetail ?: return
+        val season = st.browseEpisodesSeason
+        if (st.browseEpisodes.isEmpty() || season == 0) return
+        val titles = st.movieTitles.ifEmpty { listOf(item.title) }
+        val list = st.browseEpisodes.sortedBy { it.number }.map { e ->
+            val code = "S%02dE%02d".format(season, e.number)
+            com.ta3.downloader.player.Playback.SeriesEpisode(season, e.number, e.name, titles.map { "$it $code" }, e.runtimeMinutes)
         }
-        viewModelScope.launch {
-            val cs = try { TmdbApi.czechTitle("tv", item.id) } catch (e: Exception) { "" }
-            seriesTitles[item.id] = listOf(item.title, cs, item.originalTitle).map { it.trim() }.filter { it.isNotBlank() }.distinct()
-            runPrehrajSearch(
-                listOf("${item.title} $code", "$cs $code", "${item.originalTitle} $code")
-                    .map { it.trim() }.filter { it.isNotBlank() && !it.startsWith(code) }.distinct(),
-                showResultsScreen = false
-            )
-        }
+        val index = list.indexOfFirst { it.episode == episode }.coerceAtLeast(0)
+        com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
+            item.title, item.heroUrl, "", item.id, list, posterUrl = item.posterUrl))
+        com.ta3.downloader.player.Playback.playSeries(context, item.id, item.title, item.heroUrl, list, index, play = play, open = false)
     }
 
-    /** A series' names to search Prehraj.to with (Slovak, Czech, original), by TMDB id. */
-    private val seriesTitles = java.util.concurrent.ConcurrentHashMap<Int, List<String>>()
-
     /**
-     * Plays a Prehraj.to file. On a series episode the rest of the season follows in the queue (like a show page),
-     * each episode playing the first file found for it; a film or a loose search result plays alone.
+     * The open film into the page's player from [pageUrl] (else the best file), the other files behind it in case it
+     * gives no stream: paused when the page opens ([play] false), playing on a tap.
      */
-    fun playPrehraj(context: android.content.Context, movie: PrehrajMovie, url: String) {
+    fun loadFilmFile(context: android.content.Context, pageUrl: String?, play: Boolean) {
         val st = _state.value
-        val item = st.movieDetail
-        val picked = st.seriesEpisode
-        if (item != null && item.isTv && picked != null && st.browseEpisodesSeason == picked.season && st.browseEpisodes.isNotEmpty()) {
-            val titles = seriesTitles[item.id] ?: listOf(item.title, item.originalTitle).filter { it.isNotBlank() }.distinct()
-            val season = st.browseEpisodes.sortedBy { it.number }.map { e ->
-                val code = "S%02dE%02d".format(picked.season, e.number)
-                com.ta3.downloader.player.Playback.SeriesEpisode(picked.season, e.number, e.name, titles.map { "$it $code" })
-            }
-            val index = season.indexOfFirst { it.episode == picked.episode }.coerceAtLeast(0)
-            com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
-                item.title, item.heroUrl, movie.pageUrl, item.id, season, com.ta3.downloader.player.Playback.codeOf(
-                    com.ta3.downloader.player.Playback.seriesKey(item.id, season[index])),
-                posterUrl = item.posterUrl
-            ))
-            com.ta3.downloader.player.Playback.playSeries(context, item.id, item.title, item.heroUrl, season, index, url)
-        } else {
-            val artwork = item?.heroUrl ?: movie.thumbnailUrl.ifBlank { null }
-            com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
-                movie.title, artwork, movie.pageUrl, posterUrl = item?.posterUrl ?: movie.thumbnailUrl.ifBlank { null }))
-            com.ta3.downloader.ui.playUrl(context, url, movie.title, id = movie.pageUrl, artworkUrl = artwork)
-        }
+        val item = st.movieDetail ?: return
+        val files = st.prehrajSearchResults.map { it.pageUrl }
+        val first = pageUrl ?: files.firstOrNull() ?: return
+        com.ta3.downloader.player.PrehrajHistory.record(context, com.ta3.downloader.player.PrehrajHistory.Entry(
+            item.title, item.heroUrl, first, posterUrl = item.posterUrl))
+        com.ta3.downloader.player.Playback.playFilm(context, item.title, item.heroUrl, listOf(first) + (files - first),
+            st.movieDetails?.runtimeMinutes ?: 0, play = play, open = false)
     }
 
     /**
@@ -904,7 +935,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val ep = entry.episodes[index]
                     val epCode = com.ta3.downloader.player.Playback.codeOf(com.ta3.downloader.player.Playback.seriesKey(sid, ep))
                     val url = if (epCode == entry.pickedCode) PrehrajScraper.resolveVideoUrl(entry.pageUrl)
-                    else PrehrajScraper.resolveEpisode(ep.queries, epCode)
+                    else PrehrajScraper.resolveEpisode(ep.queries, epCode, ep.minutes)
                     com.ta3.downloader.player.Playback.playSeries(context, sid, entry.title, entry.artworkUrl, entry.episodes, index, url)
                 }
             } catch (e: Exception) {
