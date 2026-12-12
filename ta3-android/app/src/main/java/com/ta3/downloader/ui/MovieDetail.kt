@@ -180,13 +180,12 @@ fun MovieDetailScreen(
                     }
                 }
                 val pictures = state.browseEpisodes.any { it.stillUrl != null }
-                val plots = state.browseEpisodes.any { it.overview.isNotBlank() }
                 val season = state.browseEpisodesSeason
                 // the previous season stays (dimmed) while the picked one loads
                 val switching = season != state.browseSelectedSeason
                 items(state.browseEpisodes, key = { "ep$season-${it.number}" }) { ep ->
                     Box(Modifier.graphicsLayer { alpha = if (switching) 0.4f else 1f }) {
-                        SeriesEpisodeRow(item.id, season, ep, pictures, plots) { if (!switching) onEpisode(season, ep.number) }
+                        SeriesEpisodeRow(item.id, season, ep, pictures) { if (!switching) onEpisode(season, ep.number) }
                     }
                 }
             } else when {
@@ -247,13 +246,13 @@ fun MovieDetailScreen(
 }
 
 /**
- * A series episode: its picture on the left with title, "length · date" and watched / time left beside it, two
- * lines of plot underneath; when the season has no pictures, the same without one.
+ * A series episode: its picture on the left with title, "length · date" and watched / time left beside it (no
+ * plot: at a large font it doubled each row); when the season has no pictures, the same without one.
  * Tapping it lists the episode's files on Prehraj.to.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPicture: Boolean, showPlot: Boolean, onClick: () -> Unit) {
+private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPicture: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
     val changes by com.ta3.downloader.player.PlaybackPositions.changes.collectAsState()
     val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
@@ -278,7 +277,7 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
             .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)
     ) {
-        // picture on the left, title and facts beside it (the plot runs full width underneath)
+        // picture on the left, title and facts beside it
         Row(verticalAlignment = Alignment.Top) {
             if (showPicture) {
                 Box(Modifier.fillMaxWidth(0.42f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
@@ -292,8 +291,8 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
                 }
                 Spacer(Modifier.width(12.dp))
             }
-            // a fixed height (two title lines, facts, status) so every row is the same height and switching seasons
-            // moves nothing; a one-line title keeps its facts right under it, the room left over stays at the bottom
+            // one height for every row (two title lines, facts, status) so switching seasons moves nothing; a one-line
+            // title keeps its facts right under it, the room left over stays at the bottom
             Box(Modifier.weight(1f)) {
             // invisible stand-in for the tallest content: the Box takes its height whatever the font scale
             Column(Modifier.graphicsLayer { alpha = 0f }) {
@@ -330,11 +329,6 @@ private fun SeriesEpisodeRow(seriesId: Int, season: Int, ep: TmdbEpisode, showPi
         if (!showPicture) {
             Spacer(Modifier.height(6.dp))
             if (progress != null) ProgressLine(progress, Modifier.fillMaxWidth(0.5f)) else Spacer(Modifier.height(3.dp))
-        }
-        if (showPlot) {
-            Spacer(Modifier.height(6.dp))
-            Text(ep.overview, fontSize = 13.sp, lineHeight = 18.sp, color = muted, minLines = 2, maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
