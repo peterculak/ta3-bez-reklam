@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 
 data class UiState(
@@ -72,8 +71,7 @@ data class UiState(
     val loggingEnabled: Boolean = false,
     val logFileSize: Long = 0L,
     val logFilePath: String = "",
-    val prehrajLoginStatus: PrehrajLoginStatus = PrehrajLoginStatus.LOGGED_OUT,
-    val prehrajLoginError: String? = null,
+    val prehrajLogin: PrehrajLogin.State = PrehrajLogin.State(),
     // Prehraj browse (TMDB)
     val browseType: String = "movie",                   // "movie" | "tv"
     val browseRows: Map<String, List<TmdbItem>> = emptyMap(),   // key "<type>:<category>"
@@ -165,8 +163,6 @@ data class ShowRef(val channel: Tab, val name: String, val title: String)
 
 enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24 }
 
-enum class PrehrajLoginStatus { LOGGED_OUT, LOGGING_IN, LOGGED_IN, FAILED }
-
 /** Scroll positions of the Prehraj browse screens, kept here so they survive leaving/re-entering the composition. */
 class BrowseScroll {
     private val lists = mutableMapOf<String, androidx.compose.foundation.lazy.LazyListState>()
@@ -249,10 +245,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchStvrEpisodes(_state.value.selectedStvrShow)
         if (_state.value.tyzdenShows.isNotEmpty()) fetchTyzdenEpisodes(_state.value.selectedTyzdenShow)
         _state.value.selectedYtChannel?.let { fetchYtEpisodes(it) }
-        // Auto-login to prehraj.to on startup if credentials are saved
-        if (settings.prehrajEmail.isNotEmpty() && settings.prehrajPassword.isNotEmpty()) {
-            loginPrehraj()
-        }
+        viewModelScope.launch { PrehrajLogin.state.collect { s -> _state.update { it.copy(prehrajLogin = s) } } }
+        // at the start, so the first film needn't wait for it; should it fail, the first search tries again
+        viewModelScope.launch { PrehrajLogin.ensure() }
         
         // Restore auto-download state from settings
         if (settings.autoDownloadEnabled) {
@@ -680,24 +675,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ─── Prehraj.to ────────────────────────────────────────────────────────────
 
-    fun loginPrehraj(
-        email: String = _state.value.prehrajEmail,
-        password: String = _state.value.prehrajPassword
-    ) {
-        if (email.isEmpty() || password.isEmpty()) {
-            _state.update { it.copy(prehrajLoginStatus = PrehrajLoginStatus.FAILED, prehrajLoginError = "Enter email and password in Settings first") }
-            return
-        }
+    /** Signs in with the typed details, which are saved only if that works; with both fields empty forgets the saved ones. */
+    fun loginPrehraj() {
+        val email = _state.value.prehrajEmail.trim()
+        val password = _state.value.prehrajPassword
         viewModelScope.launch {
-            _state.update { it.copy(prehrajLoginStatus = PrehrajLoginStatus.LOGGING_IN, prehrajLoginError = null) }
-            try {
-                PrehrajScraper.login(email, password)
-                _state.update { it.copy(prehrajLoginStatus = PrehrajLoginStatus.LOGGED_IN, prehrajLoginError = null) }
-                Log.d("MainViewModel", "Prehraj.to login successful")
-            } catch (e: Exception) {
-                Log.e("MainViewModel", "Prehraj.to login failed: ${e.message}")
-                _state.update { it.copy(prehrajLoginStatus = PrehrajLoginStatus.FAILED, prehrajLoginError = e.message) }
-            }
+            if (email.isEmpty() && password.isEmpty()) PrehrajLogin.forget()
+            else if (email.isNotEmpty() && password.isNotEmpty()) PrehrajLogin.signIn(email, password)
         }
     }
 
@@ -866,44 +850,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val titles = (names + czech).filter { it.isNotBlank() }.distinct()
                 _state.update { if (it.movieDetail?.id == item.id) it.copy(movieTitles = titles) else it }
                 val d = details.await()
-                findFilmFiles(item, titles, d?.runtimeMinutes ?: 0)
+                // Czech first: most files are named so, and the first name that finds the film ends the search
+                startFilmSearch(item, (listOf(czech) + titles).filter { it.isNotBlank() }.distinct(), d?.runtimeMinutes ?: 0)
             }
             details.await()?.let { d -> _state.update { if (it.movieDetail?.id == item.id) it.copy(movieDetails = d) else it } }
         }
     }
 
-    /**
-     * A film's files on Prehraj.to, best first: each name with the year (Slovak/Czech/original), merged; without the
-     * year if those find nothing. Files that are not this film drop out, unless none is left (then all, unranked).
-     */
-    private suspend fun findFilmFiles(item: TmdbItem, titles: List<String>, minutes: Int) {
-        try {
-            val withYear = titles.map { "$it ${item.year}".trim() }.distinct()
-            // all at once: one after another took seconds while the page waited
-            suspend fun searchAll(qs: List<String>) = kotlinx.coroutines.coroutineScope {
-                qs.map { q -> async { PrehrajScraper.search(q) } }.awaitAll().flatten().distinctBy { it.pageUrl }
+    private var filmSearch: kotlinx.coroutines.Job? = null
+    /** The names [filmSearch] looks for, in that order. */
+    private var filmNames = emptyList<String>()
+
+    /** The open film's files on Prehraj.to ([PrehrajScraper.findFilm]); a film left meanwhile is no longer looked for. */
+    private fun startFilmSearch(item: TmdbItem, names: List<String>, minutes: Int, again: Boolean = false) {
+        if (_state.value.movieDetail?.id != item.id) return
+        filmNames = names
+        filmSearch?.cancel()
+        filmSearch = viewModelScope.launch {
+            try {
+                val list = PrehrajScraper.findFilm(names, item.year, minutes, again)
+                _state.update { if (it.movieDetail?.id == item.id) it.copy(prehrajSearchResults = list, prehrajSearching = false) else it }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.e("MainViewModel", "prehraj film search failed: ${e.message}")
+                // the page heads this with "Prehraj.to sa nepodarilo načítať"; the details are in the log
+                val msg = PrehrajScraper.reasonOf(e) ?: "Skúste to o chvíľu znova."
+                _state.update { if (it.movieDetail?.id == item.id) it.copy(prehrajSearching = false, prehrajSearchError = msg) else it }
             }
-            var found = searchAll(withYear)
-            if (found.isEmpty()) found = searchAll(titles)
-            val ranked = PrehrajPick.rank(found, PrehrajPick.Wanted(titles, year = item.year, minutes = minutes))
-            val list = ranked.ifEmpty { found }
-            _state.update { if (it.movieDetail?.id == item.id) it.copy(prehrajSearchResults = list, prehrajSearching = false) else it }
-        } catch (e: Exception) {
-            AppLogger.e("MainViewModel", "prehraj film search failed: ${e.message}")
-            // the page heads this with "Prehraj.to sa nepodarilo načítať"; the details are in the log
-            val msg = if (e.message?.contains("HTTP 429") == true)
-                "Prehraj.to odmietlo hľadanie, zrejme priveľa naraz. Skúste o chvíľu znova."
-            else "Skontrolujte pripojenie k internetu a skúste znova."
-            _state.update { if (it.movieDetail?.id == item.id) it.copy(prehrajSearching = false, prehrajSearchError = msg) else it }
         }
     }
 
     /** The film page's "Skúsiť znova": searches Prehraj.to again with the names already known. */
     fun retryFilmFiles() {
         val item = _state.value.movieDetail?.takeIf { !it.isTv } ?: return
-        val titles = _state.value.movieTitles
+        // after an error the names that did get an answer needn't be asked again
+        val again = _state.value.prehrajSearchError == null
         _state.update { it.copy(prehrajSearching = true, prehrajSearchError = null, prehrajSearchResults = emptyList()) }
-        viewModelScope.launch { findFilmFiles(item, titles, _state.value.movieDetails?.runtimeMinutes ?: 0) }
+        startFilmSearch(item, filmNames, _state.value.movieDetails?.runtimeMinutes ?: 0, again)
     }
 
     /** The series episode last watched, (season, episode), or null when none was. */
@@ -936,12 +920,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else prehrajSearchResults.any { it.pageUrl == id }
     }
 
-    fun closeMovieDetail() = _state.update {
-        leftMovie = it
-        it.copy(
-            movieDetail = null, movieDetails = null, browseSeasons = emptyList(), browseEpisodes = emptyList(),
-            prehrajSearchResults = emptyList(), prehrajSearchError = null, prehrajSearching = false, movieTitles = emptyList()
-        )
+    fun closeMovieDetail() {
+        filmSearch?.cancel()
+        _state.update {
+            leftMovie = it
+            it.copy(
+                movieDetail = null, movieDetails = null, browseSeasons = emptyList(), browseEpisodes = emptyList(),
+                prehrajSearchResults = emptyList(), prehrajSearchError = null, prehrajSearching = false, movieTitles = emptyList()
+            )
+        }
     }
 
     /** Seasons already loaded for the open series, so switching back to one is instant. */
@@ -1094,13 +1081,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // typed only: saved once a sign-in with them works ([loginPrehraj])
     fun setPrehrajEmail(email: String) {
-        settings.prehrajEmail = email
         _state.update { it.copy(prehrajEmail = email) }
     }
 
     fun setPrehrajPassword(password: String) {
-        settings.prehrajPassword = password
         _state.update { it.copy(prehrajPassword = password) }
     }
 

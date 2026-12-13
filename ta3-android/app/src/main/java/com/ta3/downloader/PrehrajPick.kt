@@ -100,6 +100,15 @@ object PrehrajPick {
         return Score(m, total, why.joinToString(" "))
     }
 
+    /** Whether [results] hold the film itself: a file of its name that isn't marked as another year's film. */
+    fun hasFilm(results: List<PrehrajMovie>, w: Wanted): Boolean {
+        val want = w.year.toIntOrNull()
+        return results.any { m ->
+            score(m, w) != null && (want == null || YEAR.findAll(m.title).map { it.value.toInt() }.toList()
+                .let { ys -> ys.isEmpty() || ys.any { kotlin.math.abs(it - want) <= 1 } })
+        }
+    }
+
     /**
      * [results] best first, without the files that are not the wanted title. The top scores go to the log, so a bad
      * pick can be traced from shared logs. Equal scores keep Prehraj.to's order.

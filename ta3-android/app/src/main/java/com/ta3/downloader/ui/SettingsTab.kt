@@ -640,21 +640,28 @@ fun RenderStaticSection(
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(value = state.prehrajPassword, onValueChange = onPrehrajPasswordChange, label = { Text("Heslo") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = onPrehrajLogin, modifier = Modifier.fillMaxWidth()) {
-                        Text("Prihlásiť sa")
+                    val login = state.prehrajLogin
+                    // both fields emptied: the button takes the saved login away
+                    val forget = login.email.isNotEmpty() && state.prehrajEmail.isBlank() && state.prehrajPassword.isEmpty()
+                    Button(
+                        onClick = onPrehrajLogin, modifier = Modifier.fillMaxWidth(),
+                        enabled = login.status != PrehrajLoginStatus.LOGGING_IN &&
+                            (forget || (state.prehrajEmail.isNotBlank() && state.prehrajPassword.isNotEmpty()))
+                    ) {
+                        Text(if (forget) "Odstrániť uložené prihlásenie" else "Prihlásiť sa")
                     }
                     // The only place the login shows: without it Prehraj.to still plays in Slovakia and Czechia
-                    val failed = state.prehrajLoginStatus == PrehrajLoginStatus.FAILED
                     Spacer(Modifier.height(8.dp))
+                    login.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                     Text(
-                        when (state.prehrajLoginStatus) {
-                            PrehrajLoginStatus.LOGGED_IN -> "Prihlásený"
+                        when (login.status) {
+                            PrehrajLoginStatus.LOGGED_IN -> "Ste prihlásený ako ${login.email}."
                             PrehrajLoginStatus.LOGGING_IN -> "Prihlasujem…"
-                            PrehrajLoginStatus.FAILED -> "Prihlásenie zlyhalo. Skontrolujte e-mail, heslo a pripojenie."
-                            PrehrajLoginStatus.LOGGED_OUT -> "Na Slovensku a v Česku funguje aj bez prihlásenia."
+                            // what was typed isn't kept, what worked before is
+                            PrehrajLoginStatus.FAILED -> if (login.email.isEmpty()) "Nie ste prihlásený." else "Nie ste prihlásený. Uložené zostáva prihlásenie ${login.email}."
+                            PrehrajLoginStatus.LOGGED_OUT -> if (login.email.isEmpty()) "Na Slovensku a v Česku funguje aj bez prihlásenia." else "Nie ste prihlásený."
                         },
-                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp
                     )
                 }
             }

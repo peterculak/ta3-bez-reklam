@@ -181,9 +181,11 @@ private fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () 
             // say what was looked for, so a film named differently there makes sense
             val names = state.movieTitles.joinToString(", ") { "„$it“" }
             val year = state.movieDetail?.year?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
-            Empty("Na Prehraj.to sme nenašli žiadne video",
-                "Hľadali sme $names$year. Nikto ho tam zatiaľ nenahral, alebo ho Prehraj.to mimo Slovenska a Česka " +
-                    "neukazuje – vtedy pomôže slovenská VPN.", onRetry)
+            Empty("Na Prehraj.to sme nenašli žiadne video", "Hľadali sme $names$year. " + when (state.prehrajLogin.status) {
+                PrehrajLoginStatus.LOGGED_IN -> "Nikto ho tam zatiaľ nenahral."
+                PrehrajLoginStatus.FAILED -> "Prihlásenie do Prehraj.to zlyhalo a bez neho mimo Slovenska a Česka nič neukáže. Dôvod je v Nastaveniach."
+                else -> "Nikto ho tam zatiaľ nenahral, alebo ho Prehraj.to mimo Slovenska a Česka neukazuje – vtedy pomôže prihlásiť sa v Nastaveniach."
+            }, onRetry)
         }
         else -> itemsIndexed(state.prehrajSearchResults, key = { _, m -> m.pageUrl }) { i, m ->
             val facts = fileFacts(m)

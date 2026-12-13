@@ -17,6 +17,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         Thread { StaleTempCleaner.run(this); com.ta3.downloader.player.TvVideos.clear(this) }.start()
         Thread { CustomChannelManager.purgeRetiredChannels().let { if (it > 0) AppLogger.i("TA3App", "Removed $it retired channel(s) from the saved channel list") } }.start()
         AppLogger.isEnabled = AppSettings(this).loggingEnabled
+        PrehrajLogin.init(this)
         AppLogger.i("TA3App", "Process started pid=${android.os.Process.myPid()}")
         NetworkLogger.start(this)
         UpdateWorker.sync(this)

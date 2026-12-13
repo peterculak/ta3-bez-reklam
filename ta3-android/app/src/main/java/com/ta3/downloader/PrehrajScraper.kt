@@ -2,6 +2,8 @@ package com.ta3.downloader
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,7 +25,7 @@ object PrehrajScraper {
     private const val BASE = "https://prehraj.to"
     private val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
-    // In-memory session cookie (set after login, cleared on login failure)
+    // In-memory session cookie: set by a login that worked, cleared when the site no longer takes it (PrehrajLogin.ended)
     @Volatile
     var sessionCookie: String = ""
         private set
@@ -39,35 +41,60 @@ object PrehrajScraper {
 
     // ─── HTTP helpers ─────────────────────────────────────────────────────────
 
-    private fun get(url: String, withSession: Boolean = false): String {
+    /** The site answered, but not with the page: 429 when it was asked too often. */
+    class HttpError(val code: Int, url: String) : Exception("HTTP $code for $url")
+
+    /** The site says the e-mail or the password is wrong. */
+    class WrongLogin : Exception("Prehraj.to says the e-mail or password is wrong")
+
+    private class Answer(val code: Int, val html: String, val setCookies: List<String>) {
+        /** Whether the site took our session for over: it then empties the access token (its sign-in form is on every page). */
+        val sessionOver get() = code != 429 && tokenAfter(setCookies) == ""
+    }
+
+    /** What an answer's Set-Cookie headers leave in access_token: "" when they take it away, null when they leave it be. */
+    internal fun tokenAfter(setCookies: List<String>): String? =
+        setCookies.lastOrNull { it.startsWith("access_token=") }?.substringBefore(";")?.substringAfter("=")
+
+    /** [cookie] with the session's tokens as an answer renewed them. */
+    internal fun renewed(cookie: String, setCookies: List<String>): String {
+        val new = setCookies.map { it.substringBefore(";") }.filter { it.endsWith("=").not() }
+            .associate { it.substringBefore("=") to it.substringAfter("=") }
+            .filterKeys { it == "access_token" || it == "refresh_token" }
+        if (new.isEmpty()) return cookie
+        return cookie.split("; ").joinToString("; ") { c -> new[c.substringBefore("=")]?.let { "${c.substringBefore("=")}=$it" } ?: c }
+    }
+
+    /** Set when even a fresh session is taken for over: then that says nothing, and no session is ended for it. */
+    @Volatile private var alwaysOver = false
+
+    private const val LOGIN_FORM = "loginDialog-login-loginForm"
+
+    private suspend fun get(url: String, cookie: String): Answer = kotlinx.coroutines.runInterruptible(Dispatchers.IO) {
         val builder = Request.Builder()
             .url(url)
             .header("User-Agent", UA)
             .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
             .header("Accept-Language", "sk,cs;q=0.9,en;q=0.8")
-        if (withSession && sessionCookie.isNotEmpty()) {
-            builder.header("Cookie", sessionCookie)
-        }
-        return client.newCall(builder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw Exception("HTTP ${resp.code} for $url")
-            resp.body?.string() ?: ""
+        if (cookie.isNotEmpty()) builder.header("Cookie", cookie)
+        client.newCall(builder.build()).execute().use { resp ->
+            if (resp.code == 429) AppLogger.w(TAG, "Refused (HTTP 429), Retry-After=${resp.header("Retry-After")}")
+            Answer(resp.code, resp.body?.string().orEmpty(), resp.headers.values("Set-Cookie"))
         }
     }
 
-    private fun post(url: String, formBody: FormBody, referer: String = BASE): Pair<String, Headers> {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", UA)
-            .header("Referer", referer)
-            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-            .header("Accept-Language", "sk,cs;q=0.9,en;q=0.8")
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .post(formBody)
-            .build()
-        return client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string() ?: ""
-            body to resp.headers
-        }
+    /** The page at [url], signed in when there are saved details: signs in first, and once more if the session has ended. */
+    private suspend fun page(url: String): String {
+        PrehrajLogin.ensure()
+        val cookie = sessionCookie
+        var answer = get(url, cookie)
+        if (cookie.isNotEmpty() && !alwaysOver && answer.sessionOver) {
+            PrehrajLogin.ended(cookie)
+            PrehrajLogin.ensure()
+            if (isLoggedIn) answer = get(url, sessionCookie).also { alwaysOver = it.sessionOver }
+        } else if (cookie.isNotEmpty()) renew(cookie, renewed(cookie, answer.setCookies))
+        if (answer.code !in 200..299) throw HttpError(answer.code, url)
+        return answer.html
     }
 
     // ─── Login ────────────────────────────────────────────────────────────────
@@ -78,12 +105,10 @@ object PrehrajScraper {
      *  2. POST credentials + CSRF token
      *  3. Store the session cookie
      *
-     * Throws on network error or wrong credentials (no session cookie returned).
+     * Throws [WrongLogin], [HttpError] or a network error; the session there was stays until a login works.
+     * Use [PrehrajLogin], which knows the saved details and when to try again.
      */
     suspend fun login(email: String, password: String): Unit = withContext(Dispatchers.IO) {
-        Log.d(TAG, "Logging in as $email")
-        sessionCookie = ""
-
         val noRedirectClient = client.newBuilder().followRedirects(false).build()
         val jar = linkedMapOf<String, String>()   // cookie name -> value (later Set-Cookie wins)
         fun absorb(resp: Response) = resp.headers.values("Set-Cookie").forEach {
@@ -96,15 +121,18 @@ object PrehrajScraper {
         val homeHtml = noRedirectClient.newCall(
             Request.Builder().url("$BASE/").header("User-Agent", UA)
                 .header("Accept-Language", "sk,cs;q=0.9,en;q=0.8").build()
-        ).execute().use { absorb(it); it.body?.string().orEmpty() }
+        ).execute().use {
+            if (!it.isSuccessful) throw HttpError(it.code, "$BASE/ (sign-in form)")
+            absorb(it); it.body?.string().orEmpty()
+        }
 
-        val form = Jsoup.parse(homeHtml).selectFirst("form[id=frm-loginDialog-login-loginForm]")
-        val action = form?.attr("action")?.takeIf { it.isNotEmpty() } ?: "/?frm=loginDialog-login-loginForm"
+        val form = Jsoup.parse(homeHtml).selectFirst("form[id=frm-$LOGIN_FORM]")
+        val action = form?.attr("action")?.takeIf { it.isNotEmpty() } ?: "/?frm=$LOGIN_FORM"
         val formBuilder = FormBody.Builder()
         // Hidden inputs (_do, any CSRF/_token_ fields)
         form?.select("input[type=hidden]")?.forEach { formBuilder.add(it.attr("name"), it.attr("value")) }
         if (form == null || form.select("input[name=_do]").isEmpty()) {
-            formBuilder.add("_do", "loginDialog-login-loginForm-submit")
+            formBuilder.add("_do", "$LOGIN_FORM-submit")
         }
         formBuilder.add("email", email).add("password", password)
             .add("remember_login", "on").add("login", "Přihlásit se")
@@ -127,6 +155,14 @@ object PrehrajScraper {
             absorb(resp)
             location = resp.header("Location")
             AppLogger.i(TAG, "Login POST ${resp.code} Location=$location")
+            if (resp.code >= 400) throw HttpError(resp.code, "the sign-in")
+            // wrong details: the same page again, with "byly zadány špatné přihlašovací údaje" above the form
+            if (location == null && jar["access_token"].isNullOrEmpty()) {
+                val says = Jsoup.parse(resp.body?.string().orEmpty()).select("form[id=frm-$LOGIN_FORM] .errors, .callout.alert")
+                    .map { it.text().trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" | ")
+                AppLogger.w(TAG, "Login refused: '${says.take(200)}'")
+                if (says.contains("přihlašovací údaje", ignoreCase = true)) throw WrongLogin()
+            }
         }
 
         // Step 3: follow redirects, carrying cookies
@@ -149,7 +185,7 @@ object PrehrajScraper {
         // Names + whether non-empty only (never the values)
         AppLogger.i(TAG, "Login cookies: " + jar.entries.joinToString(", ") { "${it.key}=${if (it.value.isEmpty()) "<empty>" else "set"}" })
         if (jar["access_token"].isNullOrEmpty()) {
-            throw Exception("Login rejected by prehraj.to (no access token) — is the VPN connected? Otherwise check email/password in Settings")
+            throw Exception("Prehraj.to gave no access token")
         }
         sessionCookie = cookieHeader()
         Log.d(TAG, "Session cookie stored (${sessionCookie.length} chars)")
@@ -157,30 +193,61 @@ object PrehrajScraper {
 
     // ─── Search ───────────────────────────────────────────────────────────────
 
+    private class Remembered(val files: List<PrehrajMovie>, val at: Long)
+
+    /** This run's answers, for every place that searches: the site refuses more than a few requests in a row. */
+    private val remembered = java.util.concurrent.ConcurrentHashMap<String, Remembered>()
+    private const val FOUND_MS = 60 * 60_000L
+    /** Nothing found: a file can be added any time. */
+    private const val NOTHING_MS = 10 * 60_000L
+
+    /** One search at a time, whoever asks. */
+    private val searching = Mutex()
+
+    private fun remembered(query: String, again: Boolean): List<PrehrajMovie>? {
+        val r = remembered[query] ?: return null
+        val age = android.os.SystemClock.elapsedRealtime() - r.at
+        return if (r.files.isEmpty()) r.files.takeIf { !again && age < NOTHING_MS } else r.files.takeIf { age < FOUND_MS }
+    }
+
     /**
-     * Search prehraj.to for [query].
-     * Returns a list of results. Login is not required for search.
+     * Prehraj.to's files for [query], the first page of them (the site wants a login for the next ones); from memory
+     * when it was asked lately. [again] asks anew if nothing was found the last time.
      */
-    suspend fun search(query: String): List<PrehrajMovie> = withContext(Dispatchers.IO) {
-        val encoded = java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")
-        val url = "$BASE/hledej/$encoded"
-        Log.d(TAG, "Searching: $url")
+    suspend fun search(query: String, again: Boolean = false): List<PrehrajMovie> =
+        remembered(query, again) ?: searching.withLock {
+            remembered(query, again) ?: run {
+                val encoded = java.net.URLEncoder.encode(query, "UTF-8").replace("+", "%20")
+                val html = page("$BASE/hledej/$encoded")
+                val files = withContext(Dispatchers.Default) { parseListing(html).distinctBy { it.pageUrl } }
+                AppLogger.i(TAG, "Search '$query' loggedIn=$isLoggedIn htmlLen=${html.length} files=${files.size}")
+                // signed out abroad every search finds nothing, which says nothing about the film
+                if (files.isNotEmpty() || isLoggedIn) remembered[query] = Remembered(files, android.os.SystemClock.elapsedRealtime())
+                files
+            }
+        }
 
-        val html = get(url, withSession = isLoggedIn)
-        AppLogger.i(TAG, "Search '$query' loggedIn=$isLoggedIn htmlLen=${html.length} listings=${html.split("video-wrapper").size - 1}")
-        val results = parseListing(html)
-        Log.d(TAG, "Search returned ${results.size} results")
-        results.distinctBy { it.pageUrl }
+    /**
+     * A film's files, best first. Its names are tried one after another, each with the [year], and the first that finds
+     * the film ends the search; the names without the year only when nothing at all was found. Files that are not this
+     * film drop out, unless none is left (then all, unranked).
+     */
+    suspend fun findFilm(names: List<String>, year: String, minutes: Int, again: Boolean = false): List<PrehrajMovie> {
+        val wanted = PrehrajPick.Wanted(names, year = year, minutes = minutes)
+        var all = emptyList<PrehrajMovie>()
+        val withYear = names.map { "$it $year".trim() }.distinct()
+        for (queries in listOf(withYear, names.distinct() - withYear.toSet())) {
+            for (q in queries) {
+                all = (all + search(q, again)).distinctBy { it.pageUrl }
+                if (PrehrajPick.hasFilm(all, wanted)) return PrehrajPick.rank(all, wanted)
+            }
+            if (all.isNotEmpty()) break
+        }
+        return PrehrajPick.rank(all, wanted).ifEmpty { all }
     }
 
-    /** Hľadať's answers of this session: the site refuses more than a few requests in a row, so none is asked twice. */
-    private val foundBefore = java.util.concurrent.ConcurrentHashMap<String, List<PrehrajMovie>>()
-
-    /** [search] for Hľadať: the files as videos to play. One page only, the site wants a login for the next ones. */
-    suspend fun find(query: String): FoundPage {
-        val files = foundBefore[query] ?: search(query).also { if (it.isNotEmpty()) foundBefore[query] = it }
-        return FoundPage(files.map(::foundVideo), more = null)
-    }
+    /** [search] for Hľadať: the files as videos to play. */
+    suspend fun find(query: String): FoundPage = FoundPage(search(query).map(::foundVideo), more = null)
 
     private fun foundVideo(m: PrehrajMovie) = FoundVideo(
         Episode(title = m.title, date = "", url = m.pageUrl, showName = "prehraj", durationSeconds = m.seconds,
@@ -194,8 +261,8 @@ object PrehrajScraper {
     /** Why a search or a file failed, for the listener; null when there is nothing more to say than that it did. */
     fun reasonOf(e: Throwable): String? = when {
         e is Explained -> e.message
-        e.message?.startsWith("HTTP 429") == true -> "Prehraj.to odmietlo požiadavku, zrejme ich bolo priveľa naraz. Skúste o chvíľu znova."
-        e.message?.startsWith("HTTP 404") == true -> "Súbor už na Prehraj.to nie je."
+        e is HttpError && e.code == 429 -> "Prehraj.to odmietlo požiadavku, zrejme ich bolo priveľa naraz. Skúste o chvíľu znova."
+        e is HttpError && e.code == 404 -> "Súbor už na Prehraj.to nie je."
         e is java.io.IOException -> "Skontrolujte pripojenie na internet."
         else -> null
     }
@@ -243,13 +310,13 @@ object PrehrajScraper {
      *  - A JSON payload: "file":"<url>" or "src":"<url>"
      */
     suspend fun resolveVideoUrl(pageUrl: String): String = withContext(Dispatchers.IO) {
-        val loggedIn = isLoggedIn
-        AppLogger.i(TAG, "Resolving $pageUrl loggedIn=$loggedIn")
-        val rawHtml = try { get(pageUrl, withSession = true) } catch (e: Exception) {
-            if (!loggedIn && e.message?.startsWith("HTTP 404") == true)
+        val rawHtml = try { page(pageUrl) } catch (e: HttpError) {
+            AppLogger.w(TAG, "No page $pageUrl loggedIn=$isLoggedIn: ${e.message}")
+            if (!isLoggedIn && e.code == 404)
                 throw Explained("Prehraj.to bez prihlásenia funguje len zo Slovenska a Česka (alebo súbor už neexistuje)")
             throw e
         }
+        AppLogger.i(TAG, "Resolving $pageUrl loggedIn=$isLoggedIn")
         // Decode HTML entities so &amp; in CDN URLs doesn't strip the token params
         val html = rawHtml.replace("&amp;", "&")
 
@@ -308,7 +375,8 @@ object PrehrajScraper {
     suspend fun resolveFirst(pageUrls: List<String>): String {
         var last: Exception? = null
         for (url in pageUrls.take(4)) {
-            try { return resolveVideoUrl(url) } catch (e: Exception) {
+            try { return resolveVideoUrl(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                if (e is HttpError && e.code == 429) throw e   // the next file would be refused too
                 last = e
                 AppLogger.w(TAG, "No stream on $url (${e.message}), trying the next file")
             }
@@ -328,4 +396,15 @@ object PrehrajScraper {
     fun clearSession() {
         sessionCookie = ""
     }
+
+    @Synchronized
+    private fun renew(old: String, new: String) {
+        if (new == old || sessionCookie != old) return
+        sessionCookie = new
+        AppLogger.i(TAG, "Session renewed by the site")
+    }
+
+    /** Clears the session only if it is still [cookie]'s; false when it is another one. */
+    @Synchronized
+    fun clearSession(cookie: String): Boolean = (sessionCookie == cookie).also { if (it) sessionCookie = "" }
 }
