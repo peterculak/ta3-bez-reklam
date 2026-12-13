@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <!-- In-app self-update (installs the APK from GitHub Releases over the current app) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets an update go in without Android's "Update this app?" window (Android 12+) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
         android:name=".TA3App"
@@ -26,7 +28,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.TA3Downloader"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="${cleartext}">
 
         <activity
             android:name=".MainActivity"

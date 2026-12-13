@@ -10,6 +10,7 @@ object NotificationHelper {
 
     private const val CHANNEL_ID = "ta3_downloads"
     private const val CHANNEL_NAME = "TA3 Downloads"
+    private const val UPDATES_CHANNEL_ID = "app_updates"
     private const val NOTIF_ID_DOWNLOAD_DONE = 1001
     private const val NOTIF_ID_UPDATE = 1003
     private const val NOTIF_ID_UPDATED = 1004
@@ -46,38 +47,38 @@ object NotificationHelper {
         }
     }
 
-    fun notifyUpdateReady(context: Context, versionName: String, confirmIntent: android.app.PendingIntent) {
-        createChannel(context)
-        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+    private fun notifyUpdate(context: Context, id: Int, title: String, text: String, action: String?) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(NotificationChannel(UPDATES_CHANNEL_ID, "Aktualizácie aplikácie", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = android.content.Intent(context, MainActivity::class.java).setAction(action ?: android.content.Intent.ACTION_MAIN)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val notif = NotificationCompat.Builder(context, UPDATES_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("TA3: update $versionName is ready")
-            .setContentText("Tap to install")
-            .setContentIntent(confirmIntent)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(android.app.PendingIntent.getActivity(
+                context, id, open, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            ))
             .setAutoCancel(true)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_UPDATE, notif)
+            NotificationManagerCompat.from(context).notify(id, notif)
         } catch (_: SecurityException) {
         }
     }
 
-    fun notifyAppUpdated(context: Context, versionName: String) {
-        createChannel(context)
-        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-            android.app.PendingIntent.getActivity(context, 0, it, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-        }
-        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("TA3 Downloader updated")
-            .setContentText("Now running version $versionName")
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        try {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_UPDATED, notif)
-        } catch (_: SecurityException) {
-        }
-    }
+    /** A new version waits for a tap; tapping this starts installing it. */
+    fun notifyUpdateReady(context: Context) = notifyUpdate(
+        context, NOTIF_ID_UPDATE, "Nová verzia aplikácie je pripravená", "Ťuknutím sa nainštaluje. Stiahnuté videá zostanú.", MainActivity.ACTION_UPDATE
+    )
+
+    /** The app closed for an update the user tapped: the way back into it. */
+    fun notifyAppUpdated(context: Context) =
+        notifyUpdate(context, NOTIF_ID_UPDATED, "Aplikácia je aktualizovaná", "Ťuknutím sa znova otvorí.", null)
+
+    /** The app is open or updated: it says the rest itself. */
+    fun clearUpdates(context: Context) = NotificationManagerCompat.from(context).run { cancel(NOTIF_ID_UPDATE); cancel(NOTIF_ID_UPDATED) }
 
     fun createForegroundInfo(context: Context, title: String): androidx.work.ForegroundInfo {
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)

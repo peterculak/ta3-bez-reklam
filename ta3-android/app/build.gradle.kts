@@ -33,6 +33,11 @@ android {
         val localProps = Properties().apply {
             rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
         }
+        // Where the app looks for its updates. To try an update without publishing one: -PupdateUrl=http://127.0.0.1:8099/latest
+        // with `adb reverse` and a small server on the Mac.
+        val updateUrl = project.findProperty("updateUrl") as String?
+        buildConfigField("String", "UPDATE_URL", "\"${updateUrl ?: "https://api.github.com/repos/peterculak/ta3-bez-reklam/releases/latest"}\"")
+        manifestPlaceholders["cleartext"] = if (updateUrl?.startsWith("http://") == true) "true" else "false"
         buildConfigField("String", "TMDB_API_KEY", "\"${localProps.getProperty("tmdb.api.key", "")}\"")
     }
 

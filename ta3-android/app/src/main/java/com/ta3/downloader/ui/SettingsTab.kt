@@ -72,11 +72,11 @@ fun SettingsTab(
     
     val list = remember(state) {
         val items = mutableListOf<SettingsRow>()
+        items.add(SettingsRow.Static("app_update"))
         items.add(SettingsRow.Static("system_settings"))
         items.add(SettingsRow.Static("online_video"))
         items.add(SettingsRow.Static("storage_access"))
         items.add(SettingsRow.Static("storage_settings"))
-        items.add(SettingsRow.Static("app_update"))
 
         state.sectionOrder.forEach { sectionId ->
             when (sectionId) {

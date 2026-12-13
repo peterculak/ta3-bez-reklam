@@ -1,0 +1,156 @@
+package com.ta3.downloader.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ta3.downloader.UpdateManager
+import com.ta3.downloader.UpdateNeeds
+import com.ta3.downloader.UpdateStatus
+import com.ta3.downloader.player.OnlineVideo
+import com.ta3.downloader.player.PlayerStage
+import kotlinx.coroutines.delay
+
+/** The first page is there and still before a notice comes. */
+private const val AFTER_MS = 1_500L
+/** Between one notice leaving and the next coming. */
+private const val BETWEEN_MS = 600L
+
+/** A notice over the page: [text], and buttons with what they do. */
+private class Notice(val text: String, val close: String, val onClose: () -> Unit, val buttons: List<Pair<String, () -> Unit>>) {
+    // the same words are the same notice, whatever made it
+    override fun equals(other: Any?) = other is Notice && other.text == text
+    override fun hashCode() = text.hashCode()
+}
+
+/**
+ * What the app has to tell, over the page, above the bottom bar, until it is answered; one at a time, and not while
+ * [allowed] is false (an open player). The small player stands above it.
+ * - Once, to everyone: videos play by themselves, and where to change it ([onSettings]).
+ * - A new version that needs the user ([updateNotice]), if [updates] (Nastavenia says it itself); not while something plays or downloads, as it has to wait then.
+ */
+@Composable
+internal fun Notices(allowed: Boolean, updates: Boolean, onSettings: () -> Unit) {
+    val context = LocalContext.current
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(AFTER_MS); ready = true }
+    val previews = ready && allowed && OnlineVideo.notice
+    LaunchedEffect(previews) { if (previews) OnlineVideo.noticeShown(context) }
+    var between by remember { mutableStateOf(false) }
+    LaunchedEffect(previews) { if (previews) between = true else if (between) { delay(BETWEEN_MS); between = false } }
+
+    val status by UpdateManager.status.collectAsState()
+    val later by UpdateManager.laterUntil.collectAsState()
+    val waits = updateWaitsFor() != null
+    val update = updateNotice(status)
+        ?.takeIf { ready && allowed && updates && !previews && !between && !waits && System.currentTimeMillis() >= later }
+
+    BottomNotice(
+        when {
+            previews -> Notice(
+                "Ukážky videí sa cez Wi-Fi prehrávajú samy. Cez mobilné dáta sú vypnuté.", "Zavrieť oznam", { OnlineVideo.noticeDone(context) },
+                listOf("Nastaviť" to { OnlineVideo.noticeDone(context); onSettings() })
+            )
+            update != null -> Notice(
+                update.text, "Neskôr", { UpdateManager.later(context) },
+                listOf(update.button to { UpdateManager.updateNow(context) })
+            )
+            else -> null
+        }
+    )
+}
+
+/** What the notice says about a version that needs the user; null: nothing to say. */
+internal class UpdateText(val text: String, val button: String)
+
+internal fun updateNotice(status: UpdateStatus): UpdateText? = when ((status as? UpdateStatus.Ready)?.needs) {
+    null, UpdateNeeds.NOTHING -> null
+    UpdateNeeds.PERMISSION -> UpdateText(
+        "Nová verzia aplikácie je pripravená. Android chce, aby sa jej aktualizácie raz povolili: na ďalšej obrazovke zapni prepínač a vráť sa späť.", "Povoliť"
+    )
+    UpdateNeeds.TAP -> UpdateText(
+        "Nová verzia aplikácie je pripravená. Aplikácia sa na chvíľu zavrie, stiahnuté videá zostanú. Ak Google ponúkne kontrolu aplikácie, povoľ ju.", "Aktualizovať"
+    )
+    UpdateNeeds.CLOSED -> UpdateText("Aktualizácia sa nedokončila. Nová verzia je stále pripravená, stačí ju potvrdiť v okne Androidu.", "Skúsiť znova")
+    UpdateNeeds.SCAN -> UpdateText(
+        "Google Play Protect aktualizáciu zastavil. Skús to znova a povoľ kontrolu aplikácie, potom ťukni na inštaláciu.", "Skúsiť znova"
+    )
+    UpdateNeeds.FAILED -> UpdateText("Aktualizácia sa nepodarila. Aplikácia funguje ďalej ako doteraz.", "Skúsiť znova")
+}
+
+@Composable
+private fun BottomNotice(notice: Notice?) {
+    val density = LocalDensity.current
+    val visible = notice != null
+    // what it said stays in it while it leaves
+    var last by remember { mutableStateOf(notice) }
+    if (notice != null) last = notice
+    var height by remember { mutableStateOf(0.dp) }
+    LaunchedEffect(visible, height) {
+        PlayerStage.raised.animateTo(if (visible) height else 0.dp, if (visible) Motion.enter() else Motion.leave())
+    }
+    Box(Modifier.fillMaxSize().padding(bottom = LocalBottomBar.current), contentAlignment = Alignment.BottomCenter) {
+        // from behind the bottom bar, which is drawn over it
+        AnimatedVisibility(visible, enter = slideInVertically(Motion.enter()) { it }, exit = slideOutVertically(Motion.leave()) { it }) {
+            AnimatedContent(
+                last, Modifier.onSizeChanged { height = with(density) { it.height.toDp() } }.padding(8.dp).fillMaxWidth()
+                    .shadow(6.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                transitionSpec = { Motion.fadeIn togetherWith Motion.fadeOut using SizeTransform { _, _ -> Motion.move() } }, label = "notice"
+            ) { n ->
+                if (n != null) Column {
+                    Row {
+                        Text(
+                            n.text, Modifier.weight(1f).padding(start = 14.dp, top = 12.dp),
+                            color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, lineHeight = 19.sp
+                        )
+                        IconButton(onClick = n.onClose) {
+                            Icon(Icons.Filled.Close, n.close, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(Modifier.align(Alignment.End).padding(end = 4.dp)) {
+                        for ((name, act) in n.buttons) TextButton(onClick = act) { Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+    }
+}

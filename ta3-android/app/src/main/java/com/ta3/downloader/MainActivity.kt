@@ -29,14 +29,7 @@ class MainActivity : PipActivity() {
 
     override fun onStart() {
         super.onStart()
-        UpdateManager.appVisible = true
-        UpdateWorker.runNow(this)
         viewModel.refreshIfStale()
-    }
-
-    override fun onStop() {
-        UpdateManager.appVisible = false
-        super.onStop()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,7 +88,7 @@ class MainActivity : PipActivity() {
             AutoDownloadWorker.runNow(this)
         }
 
-        if (savedInstanceState == null || intent?.action != ACTION_OPEN_PLAYER) handleIntent(intent)
+        if (savedInstanceState == null || intent?.action !in setOf(ACTION_OPEN_PLAYER, ACTION_UPDATE)) handleIntent(intent)
 
         setContentView(PipFrame(this, this).apply {
             addView(ComposeView(context).apply {
@@ -116,11 +109,17 @@ class MainActivity : PipActivity() {
     companion object {
         /** The playback notification: shows the player of what is playing. */
         const val ACTION_OPEN_PLAYER = "com.ta3.downloader.OPEN_PLAYER"
+        /** The "new version is ready" notification: installs it. */
+        const val ACTION_UPDATE = "com.ta3.downloader.UPDATE"
     }
 
     private fun handleIntent(intent: Intent?) {
         if (intent?.action == ACTION_OPEN_PLAYER) {
             viewModel.openPlayer()
+            return
+        }
+        if (intent?.action == ACTION_UPDATE) {
+            UpdateManager.updateNow(this)
             return
         }
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {

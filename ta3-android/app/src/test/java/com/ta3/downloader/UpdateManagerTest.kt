@@ -32,11 +32,34 @@ class UpdateManagerTest {
 
 class UpdateScheduleTest {
     @Test
-    fun checkIsDueOnlyAfter24Hours() {
-        val h = 3_600_000L
-        val now = 100 * h
+    fun openingTheAppChecksAtMostEvery15Minutes() {
+        val min = 60_000L
+        val now = 100_000 * min
         org.junit.Assert.assertTrue(UpdateWorker.isCheckDue(0L, now))
-        org.junit.Assert.assertTrue(UpdateWorker.isCheckDue(now - 24 * h, now))
-        org.junit.Assert.assertFalse(UpdateWorker.isCheckDue(now - 23 * h, now))
+        org.junit.Assert.assertTrue(UpdateWorker.isCheckDue(now - 15 * min, now))
+        org.junit.Assert.assertFalse(UpdateWorker.isCheckDue(now - 14 * min, now))
+    }
+}
+
+class UpdateNeedsTest {
+    private val scan = "INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed for file:///data/app/vmdl1.tmp"
+
+    @Test
+    fun aStoppedInstallSaysWhatItNeeds() {
+        assertEquals(UpdateNeeds.SCAN, UpdateManager.needsAfter(scan, asked = true))
+        assertEquals(UpdateNeeds.CLOSED, UpdateManager.needsAfter("INSTALL_FAILED_ABORTED: User rejected permissions", asked = true))
+        assertEquals(UpdateNeeds.FAILED, UpdateManager.needsAfter("INSTALL_FAILED_INSUFFICIENT_STORAGE", asked = true))
+    }
+
+    @Test
+    fun oneStoppedWhileNobodyWasThereJustNeedsATap() {
+        assertEquals(UpdateNeeds.TAP, UpdateManager.needsAfter(scan, asked = false))
+    }
+
+    @Test
+    fun whatAVersionNeededDoesNotHoldForTheNextOne() {
+        assertEquals(UpdateNeeds.SCAN, UpdateManager.neededBefore("150:SCAN", 150, silent = true))
+        assertEquals(UpdateNeeds.NOTHING, UpdateManager.neededBefore("150:SCAN", 151, silent = true))
+        assertEquals(UpdateNeeds.TAP, UpdateManager.neededBefore("", 151, silent = false))
     }
 }

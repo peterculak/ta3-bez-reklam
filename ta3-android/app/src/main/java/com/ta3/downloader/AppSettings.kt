@@ -160,6 +160,30 @@ class AppSettings(context: Context) {
         get() = prefs.getLong("last_update_check_ms", 0L)
         set(v) = prefs.edit { putLong("last_update_check_ms", v) }
 
+    /** Why a downloaded release can't install by itself: "versionCode:[UpdateNeeds]". */
+    var updateNeeds: String
+        get() = prefs.getString("update_needs", "") ?: ""
+        set(v) = prefs.edit { putString("update_needs", v) }
+    /** The install session Android is busy with; answers about older ones are ignored. */
+    var updateSession: Int
+        get() = prefs.getInt("update_session", -1)
+        set(v) = prefs.edit(commit = true) { putInt("update_session", v) }
+    /** When the user last tapped to install: only then does the app say that it has been updated. */
+    var updateAskedMs: Long
+        get() = prefs.getLong("update_asked_ms", 0L)
+        set(v) = prefs.edit(commit = true) { putLong("update_asked_ms", v) }
+    /** When the user was sent to Android's page to allow updates: the update carries on when they are back. */
+    var updatePermissionMs: Long
+        get() = prefs.getLong("update_permission_ms", 0L)
+        set(v) = prefs.edit(commit = true) { putLong("update_permission_ms", v) }
+    /** "Neskôr": no notice about updates before this. */
+    var updateLaterUntilMs: Long
+        get() = prefs.getLong("update_later_until_ms", 0L)
+        set(v) = prefs.edit { putLong("update_later_until_ms", v) }
+    var updateNotifiedMs: Long
+        get() = prefs.getLong("update_notified_ms", 0L)
+        set(v) = prefs.edit { putLong("update_notified_ms", v) }
+
     /** yyyy-MM-dd of the last auto-download run that fetched every source without errors ("" = never). */
     var lastAutoDownloadDay: String
         get() = prefs.getString("last_auto_download_day", "") ?: ""

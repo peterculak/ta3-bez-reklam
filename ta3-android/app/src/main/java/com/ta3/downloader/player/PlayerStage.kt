@@ -86,7 +86,7 @@ object PlayerStage {
     /** The open page's sheet fades into cinema mode, and the app's tabs with it. */
     internal var sheetAlpha by mutableFloatStateOf(1f)
     internal var cinema by mutableStateOf(false)
-    /** How far the small picture stands above its place at the bottom, for a notice under it ([com.ta3.downloader.ui.PreviewsNotice]). */
+    /** How far the small picture stands above its place at the bottom, for a notice under it ([com.ta3.downloader.ui.Notices]). */
     internal val raised = Animatable(0.dp, Dp.VectorConverter)
     /** The page last shown has the app's tabs; kept while the picture moves away from it. */
     internal var tabs by mutableStateOf(true)

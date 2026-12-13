@@ -89,9 +89,10 @@ fun DownloaderApp(viewModel: MainViewModel) {
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
             Screens(state, viewModel, pad)
             // under the players' pages, which cover it as they open
-            PreviewsNotice(
+            Notices(
                 allowed = !stage.pageShown && !com.ta3.downloader.player.PlayerPage.open && state.movieDetail == null &&
                     com.ta3.downloader.player.CardPreview.takeover == null,
+                updates = state.dest != Dest.SETTINGS,
                 onSettings = viewModel::openPreviewSettings
             )
         }

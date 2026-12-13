@@ -20,6 +20,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         PrehrajLogin.init(this)
         AppLogger.i("TA3App", "Process started pid=${android.os.Process.myPid()}")
         NetworkLogger.start(this)
+        UpdateManager.start(this)
         UpdateWorker.sync(this)
     }
 }

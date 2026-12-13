@@ -364,6 +364,8 @@ class AutoDownloadWorker(
         private const val TAG = "AutoDownloadWorker"
         /** Only one check/download run at a time, so concurrent workers never fetch the same episode twice. */
         private val runLock = Mutex()
+        /** A run is looking for episodes or downloading them. */
+        val isRunning get() = runLock.isLocked
         const val WORK_NAME = "ta3_auto_download"
         const val WORK_NAME_IMMEDIATE = "ta3_auto_download_immediate"
         const val WORK_NAME_RETRY = "ta3_retry_pending"
