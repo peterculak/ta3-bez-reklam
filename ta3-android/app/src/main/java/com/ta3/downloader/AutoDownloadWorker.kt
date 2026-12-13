@@ -304,6 +304,12 @@ class AutoDownloadWorker(
             NotificationHelper.notifyDownloadsComplete(applicationContext, downloaded.size, downloaded)
         }
 
+        try {
+            val timed = downloadManager.fillMissingTimes()
+            if (timed > 0) AppLogger.i(TAG, "Found the broadcast time of $timed download(s)")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { AppLogger.w(TAG, "Broadcast times failed: ${e.message}") }
+
         AppLogger.i(TAG, "AutoDownloadWorker done — downloaded ${downloaded.size} episodes")
         return Result.success()
     }

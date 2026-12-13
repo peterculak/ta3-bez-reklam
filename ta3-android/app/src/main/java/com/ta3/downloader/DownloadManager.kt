@@ -75,6 +75,7 @@ class DownloadManager(private val context: Context) {
         // to look in come from the show config and the tracked downloads, see [knownFolders].
         /** Shared by every DownloadManager in the process (the app and the background workers each make their own). */
         private val musicTagMutex = kotlinx.coroutines.sync.Mutex()
+        private val timesMutex = kotlinx.coroutines.sync.Mutex()
 
         const val ROOT_TA3 = "TA3"
         const val ROOT_STVR = "STVR"
@@ -157,7 +158,12 @@ class DownloadManager(private val context: Context) {
     /** A video found in Hľadať comes without its date; looking its streams up has told it. */
     private fun dated(e: Episode): Episode =
         if (e.date.isNotBlank()) e
-        else e.copy(date = YouTubeScraper.publishedOn(e.url) ?: java.time.LocalDate.now().toString()).also { DownloadStateTracker.dateFound(e.url, it.date) }
+        else e.copy(date = YouTubeScraper.publishedOn(e.url) ?: java.time.LocalDate.now().toString()).also { DownloadStateTracker.whenFound(it) }
+
+    /** An episode whose list gave no broadcast time gets it from its page; without one it downloads all the same. */
+    private suspend fun timed(e: Episode): Episode =
+        if (!e.time.isBlank()) e
+        else BroadcastTimes.fill(context, listOf(e)).single().also { if (it.time.isNotBlank()) DownloadStateTracker.whenFound(it) }
 
     private val registryMutex = kotlinx.coroutines.sync.Mutex()
 
@@ -355,6 +361,26 @@ class DownloadManager(private val context: Context) {
             }
             if (changed > 0) saveRegistryInternal(updated)
             changed
+        }
+    }
+
+    /**
+     * Downloads without a broadcast time, too old for the lists to bring it, get it from their episode's page: slowly,
+     * one after the other, each asked once (see [BroadcastTimes]). Returns how many entries were updated.
+     */
+    suspend fun fillMissingTimes(): Int = withContext(Dispatchers.IO) {
+        // the app and the background downloader both start this; the second waits and finds it done
+        timesMutex.withLock {
+            val without = loadRegistry().filter { it.time == null }
+                .map { Episode(title = it.title, date = it.date, url = it.episodeUrl, showName = it.showName) }
+            var failed = 0
+            for (e in without.filter { BroadcastTimes.isMissing(context, it) }) {
+                // offline or the site is down: the next pass carries on
+                if (BroadcastTimes.ask(context, e)) failed = 0 else if (++failed == 3) break
+                kotlinx.coroutines.delay(1000)
+            }
+            // saved together, so the list is put in its new order once
+            backfillThumbnails(BroadcastTimes.known(context, without))
         }
     }
 
@@ -600,6 +626,8 @@ class DownloadManager(private val context: Context) {
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
+        @Suppress("NAME_SHADOWING")
+        val episode = timed(episode)
 
         val isJoj24 = directUrl != null && Joj24Scraper.isJoj24Url(episode.url)
         val isStvr = STVR_SHOWS.any { it.name == episode.showName }

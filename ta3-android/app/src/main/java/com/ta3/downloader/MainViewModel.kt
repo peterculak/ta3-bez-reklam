@@ -398,7 +398,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(playAllLoading = tab) }
         viewModelScope.launch {
             try {
-                val all = fetchChannel(tab, onlyMissing = true).distinctBy { it.url }
+                val list = fetchChannel(tab, onlyMissing = true).distinctBy { it.url }
+                // only episodes of the same day need their times to be put in order
+                val sameDay = list.groupBy { it.date }.values.filter { it.size > 1 }.flatten()
+                BroadcastTimes.fill(getApplication(), sameDay)
+                val all = BroadcastTimes.known(getApplication(), list)
                     .sortedWith(compareByDescending<Episode> { it.date }.thenByDescending { it.time })
                 if (all.isEmpty()) android.widget.Toast.makeText(context, "Nepodarilo sa načítať epizódy", android.widget.Toast.LENGTH_SHORT).show()
                 else com.ta3.downloader.player.Playback.playShow(context, all, _state.value.downloadedFiles, 0)
@@ -508,6 +512,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 recoveryDone = true
                 if (downloadManager.recoverUntrackedFiles() > 0) {
                     _state.update { it.copy(downloadedFiles = downloadManager.loadRegistry()) }
+                }
+                launch {
+                    try {
+                        val timed = downloadManager.fillMissingTimes()
+                        if (timed > 0) AppLogger.i("MainViewModel", "Found the broadcast time of $timed download(s)")
+                        // also when the background downloader found them: it doesn't tell the app
+                        val now = downloadManager.loadRegistry()
+                        if (now != _state.value.downloadedFiles) _state.update { it.copy(downloadedFiles = now) }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                    } catch (e: Exception) { AppLogger.w("MainViewModel", "Broadcast times failed: ${e.message}") }
                 }
                 // bring artist/album/cover of older downloads up to date for music apps (one pass, in the background)
                 try {
@@ -1038,7 +1052,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(stvrLoadingEpisodes = true, stvrEpisodeLoadError = null) }
             try {
-                val episodes = StvScraper.fetchEpisodes(show, maxPages = 5)
+                val episodes = BroadcastTimes.known(getApplication(), StvScraper.fetchEpisodes(show, maxPages = 5))
                 _state.update { it.copy(stvrEpisodes = episodes, stvrLoadingEpisodes = false) }
                 // Pictures arrive a moment later; skip them if the user already switched to another show
                 try {
@@ -1046,6 +1060,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = withPictures) else it }
                     noteShowPicture(show.name, withPictures)
                     backfillThumbnails(withPictures)
+                    fillStvrTimes(show, withPictures)
                 } catch (e: Exception) {
                     AppLogger.w("MainViewModel", "STVR pictures failed: ${e.message}")
                 }
@@ -1058,6 +1073,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** The times arrive last, the newest episodes' first; stops when the user switched to another show. */
+    private suspend fun fillStvrTimes(show: Show, episodes: List<Episode>) {
+        if (episodes.none { BroadcastTimes.isMissing(getApplication(), it) }) return
+        var list = episodes
+        for (count in listOf(12, episodes.size)) {
+            if (_state.value.selectedStvrShow.name != show.name) return
+            list = BroadcastTimes.fill(getApplication(), list.take(count)) + list.drop(count)
+            _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = list) else it }
+        }
+        backfillThumbnails(list)
     }
 
     fun setStvrSearchQuery(q: String) = _state.update { it.copy(stvrSearchQuery = q) }

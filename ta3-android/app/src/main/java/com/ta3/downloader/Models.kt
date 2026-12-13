@@ -64,7 +64,7 @@ data class DownloadedFile(
     @field:SerializedName("thumbnailUrl") val thumbnailUrl: String? = null,
     /** Artist/album/cover the file was last tagged with (see MusicLibrary.Placement.key); null = not yet. */
     @field:SerializedName("coverKey") val coverKey: String? = null,
-    /** Broadcast time "HH:MM" when the source gives one (TA3, JOJ24); null otherwise or for older entries until backfilled. */
+    /** Broadcast time "HH:MM" when the source gives one (TA3, JOJ24, STVR); null otherwise or for older entries until backfilled. */
     @field:SerializedName("time") val time: String? = null
 )
 

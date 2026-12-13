@@ -6,11 +6,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.jsoup.Jsoup
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -70,11 +70,10 @@ object StvScraper {
      */
     suspend fun withPosters(episodes: List<Episode>, limit: Int = 12): List<Episode> = withContext(Dispatchers.IO) {
         val head = episodes.take(limit)
-        val gate = Semaphore(4)
         val posters = coroutineScope {
             head.map { ep ->
                 async {
-                    posterCache[ep.url] ?: gate.withPermit {
+                    posterCache[ep.url] ?: BroadcastTimes.pages.withPermit {
                         try {
                             parsePoster(get(embedUrlFor(ep.url)))?.also { posterCache[ep.url] = it }
                         } catch (e: Exception) {
@@ -87,6 +86,36 @@ object StvScraper {
         }
         val fallback = posters.firstOrNull { it != null }
         episodes.mapIndexed { i, ep -> ep.copy(thumbnailUrl = (if (i < head.size) posters[i] else null) ?: fallback) }
+    }
+
+    private val EPISODE_URL = Regex("""https?://www\.stvr\.sk/televizia/archiv/\d+/\d+""")
+    internal fun isEpisodeUrl(url: String): Boolean = EPISODE_URL.matches(url)
+
+    private val AIRED = Regex("""^Odvysielané:\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4}),\s*(\d{1,2}):(\d{2})(?!\d)""")
+
+    /**
+     * The broadcast time on an episode's page, "" when it has none for [date] (yyyy-MM-dd). Only the episode's own
+     * "Odvysielané" counts: further down, "Naposledy odvysielané" says the same about the show's latest repeat.
+     */
+    internal fun parseTime(episodeHtml: String, date: String): String {
+        val aired = Jsoup.parse(episodeHtml).select("article.episode__info .episode__meta p")
+            .firstNotNullOfOrNull { AIRED.find(it.text().trim()) } ?: return ""
+        val (day, month, year, hour, minute) = aired.destructured
+        if ("$year-${month.padStart(2, '0')}-${day.padStart(2, '0')}" != date) return ""
+        return if (hour.toInt() < 24 && minute.toInt() < 60) "${hour.padStart(2, '0')}:$minute" else ""
+    }
+
+    /** A download waits for this page, so it gets less time than the others. */
+    private val timeClient by lazy { client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build() }
+
+    /** For [BroadcastTimes]. The embedded player page that names the picture has no time, so this is a page of its own. */
+    internal suspend fun fetchTime(episode: Episode): String = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(episode.url).header("User-Agent", UA).build()
+        timeClient.newCall(req).execute().use { resp ->
+            if (resp.code == 404 || resp.code == 410) return@use ""   // taken down: there is nothing to ask again
+            if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
+            parseTime(resp.body?.string() ?: "", episode.date)
+        }
     }
 
     suspend fun fetchEpisodes(show: Show, maxPages: Int = 5): List<Episode> = withContext(Dispatchers.IO) {

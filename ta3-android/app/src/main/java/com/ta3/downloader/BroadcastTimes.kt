@@ -1,0 +1,87 @@
+package com.ta3.downloader
+
+import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Broadcast times ("HH:MM", Slovak time) that a source's episode list doesn't give and that have to be read from each
+ * episode's own page. Answers are kept on the phone, so a page is asked once. A time is never guessed: an episode
+ * whose page has none for its date stays without.
+ */
+object BroadcastTimes {
+    private const val PREFS = "broadcast_times"
+
+    /** Pages about single episodes (times and pictures) are read at most this many at a time, whoever asks. */
+    val pages = Semaphore(4)
+
+    /** Episodes whose page had no time, asked by this process; kept for good only once they are [SETTLED_DAYS] old. */
+    private val without = ConcurrentHashMap.newKeySet<String>()
+    private const val SETTLED_DAYS = 2L
+
+    /** So that a list, a download and the pass over old downloads never ask for the same episode at once. */
+    private val asking = ConcurrentHashMap<String, Mutex>()
+
+    /**
+     * How an episode's page is asked for its time: "" when the page has none for the episode's date; throws when the
+     * page can't be read. Null for sources whose lists give the time, or that have none.
+     */
+    private fun sourceOf(episodeUrl: String): (suspend (Episode) -> String)? = when {
+        StvScraper.isEpisodeUrl(episodeUrl) -> StvScraper::fetchTime
+        else -> null
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** The answer already there: a time, "" for none, or null when its page wasn't asked yet. */
+    private fun answer(context: Context, url: String): String? =
+        prefs(context).getString(url, null) ?: "".takeIf { url in without }
+
+    /** Whether [episode]'s page is still to be asked. */
+    fun isMissing(context: Context, episode: Episode): Boolean =
+        episode.time.isBlank() && episode.date.isNotBlank() && sourceOf(episode.url) != null && answer(context, episode.url) == null
+
+    /** [episodes] with the times already known; asks nothing. */
+    fun known(context: Context, episodes: List<Episode>): List<Episode> = episodes.map { e ->
+        if (e.time.isNotBlank()) e else answer(context, e.url)?.takeIf { it.isNotEmpty() }?.let { e.copy(time = it) } ?: e
+    }
+
+    /** [episodes] with their times, asking the pages of those not known yet. One that can't be read stays without. */
+    suspend fun fill(context: Context, episodes: List<Episode>): List<Episode> = withContext(Dispatchers.IO) {
+        coroutineScope { episodes.filter { isMissing(context, it) }.map { async { ask(context, it) } }.awaitAll() }
+        known(context, episodes)
+    }
+
+    /** Asks [episode]'s page unless its answer is there by now; false when the page couldn't be read. */
+    suspend fun ask(context: Context, episode: Episode): Boolean = withContext(Dispatchers.IO) {
+        val source = sourceOf(episode.url) ?: return@withContext true
+        asking.computeIfAbsent(episode.url) { Mutex() }.withLock {
+            if (answer(context, episode.url) != null) return@withLock true
+            try {
+                val time = pages.withPermit { source(episode) }
+                if (time.isEmpty()) without.add(episode.url)
+                // a page without a time may still get one while the episode is new
+                if (time.isNotEmpty() || isSettled(episode.date)) prefs(context).edit().putString(episode.url, time).apply()
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("BroadcastTimes", "No time for ${episode.url}: ${e.message}")
+                false
+            }
+        }
+    }
+
+    private fun isSettled(date: String): Boolean =
+        runCatching { LocalDate.parse(date).isBefore(LocalDate.now().minusDays(SETTLED_DAYS)) }.getOrDefault(false)
+}

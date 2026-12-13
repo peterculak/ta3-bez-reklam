@@ -55,11 +55,12 @@ object DownloadStateTracker {
         }
     }
 
-    /** A video found in Hľadať has no date until it is looked up. */
-    fun dateFound(episodeUrl: String, date: String) {
+    /** When it was broadcast, for one that started without (a video found in Hľadať, an episode whose page has the time). */
+    fun whenFound(episode: Episode) {
+        val episodeUrl = episode.url
         _activeDownloads.update { current ->
             val was = current[episodeUrl] ?: return@update current
-            current + (episodeUrl to was.copy(episode = was.episode.copy(date = date)))
+            current + (episodeUrl to was.copy(episode = was.episode.copy(date = episode.date, time = episode.time)))
         }
     }
 
