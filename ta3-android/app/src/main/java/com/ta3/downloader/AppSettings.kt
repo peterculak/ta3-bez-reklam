@@ -121,6 +121,17 @@ class AppSettings(context: Context) {
     var onlineVideoOnMobile: Boolean
         get() = prefs.getBoolean("online_video_mobile", false)
         set(v) = prefs.edit { putBoolean("online_video_mobile", v) }
+    /** Videos that aren't downloaded play by themselves, in the cards and on top of a channel. */
+    var previewsOnWifi: Boolean
+        get() = prefs.getBoolean("previews_wifi", true)
+        set(v) = prefs.edit { putBoolean("previews_wifi", v) }
+    var previewsOnMobile: Boolean
+        get() = prefs.getBoolean("previews_mobile", false)
+        set(v) = prefs.edit { putBoolean("previews_mobile", v) }
+    /** In how many runs of the app the notice about them has been shown; [PREVIEWS_NOTICE_DONE] = answered. */
+    var previewsNoticeShown: Int
+        get() = prefs.getInt("previews_notice_shown", 0)
+        set(v) = prefs.edit { putInt("previews_notice_shown", v) }
 
     // ─── Auto-delete ────────────────────────────────────────────────────────────
 
@@ -169,6 +180,7 @@ class AppSettings(context: Context) {
         set(value) = prefs.edit().putBoolean("logging_enabled", value).apply()
 
     companion object {
+        const val PREVIEWS_NOTICE_DONE = 100
         private const val KEY_INTERVAL_HOURS = "sync_interval_hours"
         private const val KEY_AUTO_DOWNLOAD = "auto_download_enabled"
         private const val KEY_WIFI_ONLY = "wifi_only_download"

@@ -127,6 +127,14 @@ fun SettingsTab(
     }
 
     val lazyListState = LocalScroll.current.list("settings")
+    val shown = LocalScreenShown.current
+    val reveal = com.ta3.downloader.player.OnlineVideo.reveal
+    LaunchedEffect(reveal) {
+        if (!reveal) return@LaunchedEffect
+        val at = list.indexOfFirst { it.rowKey == "online_video" }
+        // on its way in, the page comes with it in place already
+        if (shown) lazyListState.animateScrollToItem(at) else lazyListState.requestScrollToItem(at)
+    }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val fromItem = list.getOrNull(from.index)
         val toItem = list.getOrNull(to.index)

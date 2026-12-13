@@ -130,6 +130,8 @@ data class UiState(
     val playAllLoading: Tab? = null,
     /** Stiahnuté's channel pill (null = all). */
     val downloadsChannel: String? = null,
+    /** Where Nastavenia was opened from by a notice: back leads there. */
+    val settingsFrom: Dest? = null,
     /** Stiahnuté still has to tell about swiping a row to delete it. */
     val swipeTip: Boolean = false,
     /** A download just opened from elsewhere (its path): Stiahnuté scrolls to it, once. */
@@ -288,10 +290,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         _state.update {
             if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false)
-            else it.copy(dest = dest)
+            else it.copy(dest = dest, settingsFrom = null)
         }
         if (dest == Dest.CHANNELS) loadJojPicture()
         if (dest == Dest.CHANNELS && TmdbApi.isConfigured) loadBrowse()   // Prehraj.to's first page, ready before it is opened
+    }
+
+    /** Nastavenia at the switches for videos that play by themselves; back returns to the page this was asked from. */
+    fun openPreviewSettings() {
+        val from = _state.value.dest
+        com.ta3.downloader.player.OnlineVideo.reveal = true
+        if (from == Dest.SETTINGS) return
+        goTo(Dest.SETTINGS)
+        _state.update { it.copy(settingsFrom = from) }
     }
 
     /** The player of what is playing (the bar above the tabs, the notification): Stiahnuté's, or over the current tab. */
@@ -352,6 +363,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         st.dest == Dest.CHANNELS && st.showOpen -> st.copy(showOpen = false)
         st.dest == Dest.CHANNELS && st.openChannel == Tab.JOJ && st.jojSelectedShow != null -> st.copy(jojSelectedShow = null, jojShowDetail = null)
         st.dest == Dest.CHANNELS && st.openChannel != null -> st.copy(openChannel = null)
+        st.dest == Dest.SETTINGS && st.settingsFrom != null -> st.copy(dest = st.settingsFrom, settingsFrom = null)
         st.dest != Dest.HOME -> st.copy(dest = Dest.HOME)
         else -> null
     }

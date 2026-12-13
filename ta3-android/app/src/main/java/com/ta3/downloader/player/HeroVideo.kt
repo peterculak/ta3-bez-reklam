@@ -62,7 +62,7 @@ internal fun HeroVideo(of: Any, episode: suspend () -> Episode?) {
     var done by remember(of) { mutableStateOf(false) }
     var clip by remember { mutableStateOf<Clip?>(null) }
     val on = seen && !done && LocalScreenShown.current && lifecycle.isAtLeast(Lifecycle.State.STARTED) && now == null &&
-        !PlayerStage.pageShown && !PlayerPage.open && !PlayerStage.floats && CardPreview.takeover == null && Tv.device == null && !OnlineVideo.metered
+        !PlayerStage.pageShown && !PlayerPage.open && !PlayerStage.floats && CardPreview.takeover == null && Tv.device == null && OnlineVideo.previews
     // closed in the corner on this page: whoever did it wants quiet here
     LaunchedEffect(of, now != null) { if (now != null) done = true }
     LaunchedEffect(of, on) {

@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -85,6 +86,8 @@ object PlayerStage {
     /** The open page's sheet fades into cinema mode, and the app's tabs with it. */
     internal var sheetAlpha by mutableFloatStateOf(1f)
     internal var cinema by mutableStateOf(false)
+    /** How far the small picture stands above its place at the bottom, for a notice under it ([com.ta3.downloader.ui.PreviewsNotice]). */
+    internal val raised = Animatable(0.dp, Dp.VectorConverter)
     /** The page last shown has the app's tabs; kept while the picture moves away from it. */
     internal var tabs by mutableStateOf(true)
 

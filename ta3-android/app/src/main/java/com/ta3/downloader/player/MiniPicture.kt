@@ -154,7 +154,7 @@ internal class MiniPicture(val m: Animatable<Float, *>) {
             if (hidden) { if (atRight) screen.width else -s.width }
             else if (atRight) screen.width - SIDE_GAP.toPx() - s.width else SIDE_GAP.toPx(),
             if (hidden) hiddenY
-            else if (atBottom) screen.height - bottomBar.toPx() - BOTTOM_GAP.toPx() - s.height else statusTop + TOP_GAP.toPx()
+            else if (atBottom) screen.height - bottomBar.toPx() - PlayerStage.raised.value.toPx() - BOTTOM_GAP.toPx() - s.height else statusTop + TOP_GAP.toPx()
         )
     }
 

@@ -310,9 +310,9 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         !PlayerStage.pageShown && !PlayerPage.open && CardPreview.takeover == null && Tv.device == null &&
         !PlayerStage.floats && now?.id !in ids
     if (!video.soundOnly && isPodcast(episode)) video.soundOnly = true
-    // online only where it is free, and for a download of the sound only if its video is wanted at all
+    // online only on the networks the user lets it, and for a download of the sound only if its video is wanted at all
     val local = remember(file) { file?.takeIf { it.isVideo() } }
-    val denied = local == null && (OnlineVideo.metered || file != null && !OnlineVideo.allowed)
+    val denied = local == null && (!OnlineVideo.previews || file != null && !OnlineVideo.allowed)
     val may = calm && !denied && !video.over && !video.soundOnly
     val on = may && inFront && cards.quiet != episode.url
     val ready = on || may && beside
@@ -458,7 +458,7 @@ internal fun Modifier.cardGround(video: CardVideo, picture: String?, chosen: Boo
 
 /**
  * What the card whose turn it is does: a speaker while its video plays by itself, a play sign when it waits for a tap
- * (the small player was just closed, played to its end, or on a paid network). One that opens as sound alone says so always.
+ * (the small player was just closed, played to its end, or not let play on this network). One that opens as sound alone says so always.
  */
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.CardSigns(cards: PageCards, video: CardVideo) {

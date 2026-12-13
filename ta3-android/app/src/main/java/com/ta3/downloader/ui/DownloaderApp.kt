@@ -88,6 +88,12 @@ fun DownloaderApp(viewModel: MainViewModel) {
         val pad = Modifier.padding(innerPadding)
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
             Screens(state, viewModel, pad)
+            // under the players' pages, which cover it as they open
+            PreviewsNotice(
+                allowed = !stage.pageShown && !com.ta3.downloader.player.PlayerPage.open && state.movieDetail == null &&
+                    com.ta3.downloader.player.CardPreview.takeover == null,
+                onSettings = viewModel::openPreviewSettings
+            )
         }
 
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
