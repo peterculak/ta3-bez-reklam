@@ -1,12 +1,14 @@
 # name | steps run on the phone. Helpers: t X Y = tap; H K D S N = tabs Domov, Kanály, Stiahnuté, Hľadať, Nastavenia;
-# B = Back; E 'text' = stop unless this is on the screen; Q = force-stop the app; A = start it; P = pause. Positions are for a Pixel 6 (1080x2400, font scale 1.5).
-tabs | H; sleep 1; K; sleep 1.5; D; sleep 1.5; K; sleep 1.5; D; sleep 1.5; H; sleep 1.5; D; sleep 1.5; K; sleep 1
-cold | Q; sleep 0.5; A; sleep 4; K; sleep 1.5; D; sleep 2; S; sleep 1.5; N; sleep 1.5; H; sleep 1.5; D; sleep 1.5
-shows | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 552; sleep 2; t 282 1164; sleep 4; B; sleep 1.5; B; sleep 1.5; t 780 1040; sleep 2; t 282 1164; sleep 4; B; sleep 1; B; sleep 1
-channels | K; sleep 1; t 258 1040; sleep 2; t 800 1100; sleep 4; B; sleep 1.5; B; sleep 1.5; t 258 1520; sleep 1.5; t 282 1164; sleep 4; B; sleep 1; B; sleep 1; t 258 2000; sleep 4; t 220 900; sleep 6; B; sleep 1.5; B; sleep 1
+# B = Back; T 'text' = tap the thing with this text or description; E 'text' = stop unless this is on the screen (the taps went astray);
+# the checks of a test, FAIL if not so: HAS 'text', NOT 'text', PLAYS, QUIET (the app's player; cards that play silently don't count);
+# Q = force-stop the app; A = start it; P = pause. Positions are for a Pixel 6 (1080x2400, font scale 1.5).
+tabs | H; sleep 1; K; sleep 1.5; D; sleep 1.5; K; sleep 1.5; D; sleep 1.5; H; sleep 1.5; D; sleep 1.5; K; sleep 1; E 'JOJ archív'
+cold | Q; sleep 0.5; A; sleep 4; K; sleep 1.5; D; sleep 2; S; sleep 1.5; N; sleep 1.5; H; sleep 1.5; D; sleep 1.5; E 'Vymazať všetko'
+shows | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 552; sleep 2; t 282 1164; sleep 4; B; sleep 1.5; B; sleep 1.5; t 780 1040; sleep 2; t 282 1164; sleep 4; B; sleep 1; B; sleep 1; E 'JOJ archív'
+channels | K; sleep 1; t 258 1040; sleep 2; t 800 1100; sleep 4; B; sleep 1.5; B; sleep 1.5; t 258 1520; sleep 1.5; t 282 1164; sleep 4; B; sleep 1; B; sleep 1; t 258 2000; sleep 4; t 220 900; sleep 6; B; sleep 1.5; B; sleep 1; E 'JOJ archív'
 pills | D; sleep 1.2; E 'Vymazať všetko'; t 420 880; sleep 1.5; t 660 880; sleep 1.5; t 100 880; sleep 1.5; K; sleep 1; D; sleep 1.2; t 420 880; sleep 1.2; t 100 880; sleep 1.2
-fast | H; sleep 1; K; D; H; S; N; D; K; D; K; H; D; S; H; sleep 1.5; D; sleep 0.05; K; sleep 0.05; D; sleep 2
-back | H; sleep 1; K; sleep 1; t 258 552; sleep 0.02; B; sleep 1.2; t 258 552; sleep 1.2; t 282 1164; B; sleep 1.5; B; sleep 1.2; D; sleep 0.1; B; sleep 1.5; D; sleep 1; input keyevent 3; sleep 1.5; A; sleep 2
+fast | H; sleep 1; K; D; H; S; N; D; K; D; K; H; D; S; H; sleep 1.5; D; sleep 0.05; K; sleep 0.05; D; sleep 2; E 'Vymazať všetko'
+back | H; sleep 1; K; sleep 1; t 258 552; sleep 0.02; B; sleep 1.2; t 258 552; sleep 1.2; t 282 1164; B; sleep 1.5; B; sleep 1.2; D; sleep 0.1; B; sleep 1.5; D; sleep 1; input keyevent 3; sleep 1.5; A; sleep 2; E 'Vymazať všetko'
 mini | H; sleep 1; K; sleep 1; t 258 1520; sleep 1.5; E Relácie; t 282 1164; sleep 3; t 540 1380; sleep 5; B; sleep 1.5; H; sleep 1; D; sleep 1.5; K; sleep 1.5; P; sleep 0.5; D; sleep 1.5; H; sleep 1
 search | S; sleep 1.5; input text marker; sleep 5; B; sleep 1; t 420 600; sleep 2; t 120 600; sleep 2; t 650 600; sleep 2; H; sleep 1; S; sleep 1.5
 # first: a JOJ show after a fresh start, then one further down the grid, then posters coming in while the grid is flung
@@ -26,9 +28,9 @@ browse | Q; sleep 0.5; A; sleep 2; K; sleep 1; t 258 2000; sleep 4; t 1060 366; 
 grow | K; sleep 1; t 258 552; sleep 2; E Relácie; t 282 1164; sleep 2; B; sleep 1.5; t 796 1164; sleep 2; B; sleep 1.5; t 282 1570; sleep 2; B; sleep 1.5; B; sleep 1; E 'JOJ archív'
 growjoj | K; sleep 1; t 258 1040; sleep 2; E 'Hľadať relácie'; t 800 900; sleep 2.5; B; sleep 1.5; t 282 900; sleep 2.5; B; sleep 1.5; E 'Hľadať relácie'
 # growback: Back in the middle of opening, at different moments, then the tile again in the middle of going back
-growback | K; sleep 1; t 258 552; sleep 2; t 282 1164; B; sleep 1.5; t 282 1164; sleep 0.06; B; sleep 1.5; t 282 1164; sleep 0.12; B; sleep 1.5; t 282 1164; sleep 1.5; B; sleep 0.05; t 282 1164; sleep 1.5; B; sleep 1.5; B; sleep 1; t 258 1040; sleep 2; t 800 900; sleep 2.5; B; sleep 1.5; t 800 900; sleep 0.06; B; sleep 1.5; t 800 900; sleep 0.12; B; sleep 1.5
+growback | K; sleep 1; t 258 552; sleep 2; t 282 1164; B; sleep 1.5; t 282 1164; sleep 0.06; B; sleep 1.5; t 282 1164; sleep 0.12; B; sleep 1.5; t 282 1164; sleep 1.5; B; sleep 0.05; t 282 1164; sleep 1.5; B; sleep 1.5; B; sleep 1; t 258 1040; sleep 2; t 800 900; sleep 2.5; B; sleep 1.5; t 800 900; sleep 0.06; B; sleep 1.5; t 800 900; sleep 0.12; B; sleep 1.5; E 'Hľadať relácie'
 # growhome: a show opened from Home's row goes back to its channel
-growhome | Q; sleep 0.5; A; sleep 4; input swipe 540 1900 540 900 600; sleep 1.5; t 282 1300; sleep 2; B; sleep 1.5; H; sleep 1.5
+growhome | Q; sleep 0.5; A; sleep 4; input swipe 540 1900 540 900 600; sleep 1.5; t 282 1300; sleep 2; B; sleep 1.5; E Relácie; H; sleep 1.5
 # cards: a show's cards play one after the other as they are scrolled into view, back again, and one grows into the player;
 # cardsjoj: a JOJ show, whose cards are under a top picture. Video playing is reported as changes: look at the pictures
 cards | K; sleep 1; t 258 552; sleep 2; E Relácie; t 282 1164; sleep 4; input swipe 540 1700 540 900 600; sleep 4; input swipe 540 900 540 1700 600; sleep 3; t 540 1235; sleep 3; B; sleep 1.5; t 986 1830; sleep 1.5; B; sleep 1; E Relácie

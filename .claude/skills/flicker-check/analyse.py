@@ -1,4 +1,5 @@
-import subprocess,sys,re,os
+import subprocess,sys,re,os,multiprocessing
+for v in ('VECLIB_MAXIMUM_THREADS','OPENBLAS_NUM_THREADS'): os.environ[v]='1'   # the changes already share the cores
 from grow import Grow
 import numpy as np
 from PIL import Image,ImageDraw
@@ -16,34 +17,57 @@ for i in keep:
     else: b.append([i])
 out=[]
 def detail(x): return np.abs(np.diff(x[40:540],axis=1)).mean()+np.abs(np.diff(x[40:540],axis=0)).mean()   # page only: no clock, no tab bar
+def turned(w,least):
+    """How often the movement w turns round and goes at least that far the other way."""
+    n=way=0; far=w[0]
+    for x in w[1:]:
+        if way==0:
+            if abs(x-far)>=least: way=1 if x>far else -1; far=x
+        elif (x-far)*way>0: far=x
+        elif (far-x)*way>=least: n+=1; way=-way; far=x
+    return n
+# the app's own start in a recording that begins with Q: an empty screen then is the system's
+start=3.5 if os.path.exists(f'{S}/{n}.steps') and open(f'{S}/{n}.steps').read().split(';')[0].strip()=='Q' else 0
 total={'SHIFT':0,'BLANK':0}; grown=0
 grow=Grow(f,[(g[0]-1,g[-1]) for g in b],n)
-for k,g in enumerate(b):
+def measure(k):
+    """Change k: how far each frame is from a mix of the screens before and after, and its growth if it is one."""
+    g=b[k]
     I=f[g[0]-1]; F=f[g[-1]]; res=[]
     A=np.stack([I.ravel(),F.ravel()],1); G=A.T@A+np.eye(2)
     for i in range(g[0],g[-1]+1):
         x=np.clip(np.linalg.solve(G,A.T@f[i].ravel()),0,1)
         r=np.abs(f[i]-(A@x).reshape(H,W,3)).reshape(20,30,9,30,3).mean((1,3,4)); res.append((r.max(),int(r.argmax()//9)))
-    bad=[(g[0]+j,r) for j,(r,_) in enumerate(res) if r>TH]
+    bad=any(r>TH for r,_ in res)
     # a picture that grows from its tile into the page (or back) is intended: then each frame is measured against that instead
-    fit=grow.fit(g[0]-1,g[-1],[x[0] for x in res]) if bad else None
+    return res,grow.fit(g[0]-1,g[-1],[x[0] for x in res]) if bad else None
+# the changes don't depend on each other: side by side, the longest first
+with multiprocessing.get_context('fork').Pool() as pool:
+    done={k:pool.apply_async(measure,(k,)) for k in sorted(range(len(b)),key=lambda k:-len(b[k]))}
+    done={k:v.get() for k,v in done.items()}
+for k,g in enumerate(b):
+    I=f[g[0]-1]; F=f[g[-1]]; res,fit=done[k]
+    bad=[(g[0]+j,r) for j,(r,_) in enumerate(res) if r>TH]
     if fit:
         grown+=1; res=fit.res; bad=[(g[0]+j,r) for j,(r,_) in enumerate(res) if r>fit.TH]
         w=fit.way; steps=[abs(w[j]-w[j-1]) for j in range(1,len(w))]; jump=[g[0]+j+1 for j,x in enumerate(steps) if x>0.3]
-        # going back and forth: more than the one turn of a Back on the way
-        big=[x for x in np.diff(w) if abs(x)>0.02]; turns=sum(1 for x,y in zip(big,big[1:]) if x*y<0)
+        # going back and forth: more than the one turn of a Back on the way. A frame can be measured up to 0.07 off,
+        # so only a way back of more than 0.1 counts; smaller ones are said as a wobble, to look at
+        turns=turned(w,0.1); small=turned(w,0.02)
         moving=[j for j in range(len(w)) if 0.005<w[j]<0.995]
         print(f"b{k} GROWS {fit.name} way {' '.join(f'{x:.2f}' for x in w)}")
         if moving: print(f"   moving {(ts[min(g[0]+moving[-1]+1,m-1)]-ts[g[0]+moving[0]-1])*1000:.0f}ms, largest step {max(steps):.2f}")
         for i in jump: bad.append((i,99)); print(f"   JUMP at #{i}")
         if turns>1: bad.append((g[0],99)); print(f"   BACK AND FORTH {turns} turns")
+        elif small>1: bad.append((g[0],99)); print(f"   wobble, {small} small turns")
         for j in fit.empty: bad.append((g[0]+j,98)); print(f"   EMPTY picture or page at #{g[0]+j}")
         bad=sorted(dict(bad).items())
     mx=max(res); print(f"b{k} {ts[g[0]]*1000:.0f}-{ts[g[-1]]*1000:.0f}ms frames {len(g)} detour max {mx[0]:.0f} at y={mx[1]*5}% ; {len(bad)} bad" + (f" #{bad[0][0]}-#{bad[-1][0]}" if bad else ''))
     # BLANK: the page goes almost empty although there is content before and after
     e0,e1=detail(I),detail(F); low=0.35*min(e0,e1)
     blank=[i for i in range(g[0],g[-1]) if detail(f[i])<low] if min(e0,e1)>1 else []
-    if blank: total['BLANK']+=1; print(f"   BLANK {len(blank)} frames #{blank[0]}-#{blank[-1]}, {(ts[blank[-1]]-ts[blank[0]])*1000:.0f}ms")
+    if blank and ts[blank[0]]<start: print(f"   app start, empty for {(ts[blank[-1]]-ts[blank[0]])*1000:.0f}ms")
+    elif blank: total['BLANK']+=1; print(f"   BLANK {len(blank)} frames #{blank[0]}-#{blank[-1]}, {(ts[blank[-1]]-ts[blank[0]])*1000:.0f}ms")
     elif bad: total['SHIFT']+=1
     out.append((k,g[0]-1,0))
     # up to 8 spread over the bad ones

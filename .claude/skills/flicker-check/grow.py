@@ -27,16 +27,17 @@ def places():
 class Fit: pass
 
 class Grow:
+    OTHER=0.45           # another page differs in more of the height (measured: 0.65 and up) than a tapped tile's shade or a video in its card
     TH=14                # edges of a picture that is being scaled never fall on the same pixels
     def __init__(s,f,bursts,scenario):
         s.f=f; t,s.pages=places(); s.tiles=t.get(scenario,[])
         s.still=[]       # screens at rest seen in this recording: Back on the way never shows the whole page
         for a,b in bursts:
             for i in (a,b):
-                if all(s.far(i,j)>2 for j in s.still): s.still.append(i)
+                if all(s.other(i,j) for j in s.still): s.still.append(i)
         s.ep={}
 
-    def far(s,i,j): return np.abs(s.f[i][::4,::4]-s.f[j][::4,::4]).mean()
+    def other(s,i,j): return (np.abs(s.f[i][26:BAR]-s.f[j][26:BAR]).mean((1,2))>2).mean()>s.OTHER
 
     @staticmethod
     def cut(img,r):
@@ -104,14 +105,22 @@ class Grow:
             s.ep[G]=min(best) if best else None
         return s.ep[G]
 
+    def rests(s,q,page,r):
+        """Frame q is the [page] at rest, with its picture (at r) there, although perhaps another one: its video fades in."""
+        y0,y1,x0,x1=max(26,round(r[1])),min(BAR,round(r[3])),max(0,round(r[0])),round(r[2])
+        d=np.abs(s.f[q]-s.f[page]); d[y0:y1,x0:x1]=0; d[BAR:]=0
+        if d.reshape(20,30,9,30,3).mean((1,3,4)).max()>5: return False
+        empty=lambda k: (np.abs(s.f[k][y0:y1,x0:x1]-BG).mean(2)<4).mean()
+        return empty(q)<empty(page)+0.15
+
     def fit(s,i,j,plain):
         """Frames i+1..j as growth between a tile and a page, or None if that explains them no better."""
         if not s.tiles: return None
         k=sorted(range(len(plain)),key=lambda q:-plain[q])[:12]; k=[k[q] for q in (0,len(k)//3,2*len(k)//3) if q<len(k)]
-        same=s.far(i,j)<2; pairs=[(i,g) for g in s.still if s.far(i,g)>2] if same else [(i,j),(j,i)]
+        same=not s.other(i,j); pairs=[p for g in s.still if s.other(i,g) for p in ((i,g),(g,i))] if same else [(i,j),(j,i)]
         best=None
         # a plain blend explains it as well: also one turned round before the other page (G) was all there
-        h=lambda q: s.f[q][::2,::2]
+        h=lambda q: s.f[q][::4,::4]        # which tile and page: a small picture is enough for that
         base=min([np.mean([s.two(h(i+1+q),h(L),h(G)) for q in k]) for L,G in pairs]+[np.mean([s.two(h(i+1+q),h(i),h(j)) for q in k])])
         if base<0.7: return None
         for L,G in pairs:
@@ -121,14 +130,17 @@ class Grow:
                         y=s.episode(G,P)
                         if y is None: continue
                         P=[P[0],y,P[2],y+(P[2]-P[0])*9/16]
-                    sc=s.scene(L,G,T,P); hc=s.half(sc); e=np.mean([min(s.frame(s.f[i+1+q][::2,::2],hc,p) for p in np.linspace(0,1,15)) for q in k])
-                    if best is None or e<best[0]: best=(e,sc,f'{tn} -> {pn}' if L==i else f'{pn} -> {tn}')
+                    sc=s.scene(L,G,T,P); hc=s.half(s.half(sc)); e=np.mean([min(s.frame(h(i+1+q),hc,p) for p in np.linspace(0,1,15)) for q in k])
+                    if best is None or e<best[0]: best=(e,sc,f'{tn} -> {pn}' if L==i else f'{pn} -> {tn}',L,G)
         if best is None or best[0]>0.6*base: return None
         r=Fit(); r.name=best[2]; r.TH=s.TH; r.res=[]; r.way=[]; r.empty=[]
         for q in range(i+1,j+1):
             p=s.way(s.f[q],best[1]); e,c1,c2=s.frame(s.f[q],best[1],p,True)
+            T,P=best[1][4:]; at=lambda page,r: any(s.rests(q,k,r) for k in (page,i,j) if not s.other(k,page))
+            rest=1. if at(best[4],P) else 0. if at(best[3],T) else None
+            if rest is not None and abs(p-rest)>0.5: p=rest
             r.way.append(p); r.res.append(e)
-            if min(c1,c2)<0.8: r.empty.append(q-i-1)
+            if min(c1,c2)<0.8 and rest is None: r.empty.append(q-i-1)
         return r
 
     @staticmethod
