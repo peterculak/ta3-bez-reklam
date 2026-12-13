@@ -241,11 +241,8 @@ private fun screenOf(st: UiState): Screen {
         page = when {
             channel == Tab.JOJ -> st.jojSelectedShow?.id?.toString()
             !st.showOpen -> null
-            channel == Tab.EPISODES -> st.selectedShow.name
-            channel == Tab.STVR -> st.selectedStvrShow.name
-            channel == Tab.TYZDEN -> st.selectedTyzdenShow.name
             channel == Tab.YOUTUBE || channel == Tab.JOJ24 -> st.selectedYtChannel?.name
-            else -> null
+            else -> st.open[channel]?.show?.name
         }
     )
 }
@@ -456,12 +453,9 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 else -> {
                     val back = { viewModel.back(); Unit }
                     when (tab) {
-                        Tab.EPISODES -> EpisodesTab(state, viewModel, pad, back)
-                        Tab.STVR -> StvrTab(state, viewModel, pad, back)
-                        Tab.TYZDEN -> TyzdenTab(state, viewModel, pad, back)
                         Tab.YOUTUBE -> YouTubeTab(state, viewModel, pad, joj24 = false, onBack = back)
                         Tab.JOJ24 -> YouTubeTab(state, viewModel, pad, joj24 = true, onBack = back)
-                        else -> ChannelPage(tab, state, viewModel, pad)
+                        else -> channelAt(tab)?.let { ChannelShowPage(it, state, viewModel, pad, back) } ?: ChannelPage(tab, state, viewModel, pad)
                     }
                 }
             }
@@ -503,8 +497,6 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             },
             onWifiOnlyToggle = { viewModel.setWifiOnly(it) },
             onShowToggle = { name, enabled -> viewModel.setShowEnabled(name, enabled) },
-            onStvrShowToggle = { name, enabled -> viewModel.setStvrShowEnabled(name, enabled) },
-            onTyzdenShowToggle = { name, enabled -> viewModel.setTyzdenShowEnabled(name, enabled) },
             onYtChannelToggle = { name, enabled -> viewModel.setYtChannelEnabled(name, enabled) },
             onPrehrajEmailChange = { viewModel.setPrehrajEmail(it) },
             onPrehrajPasswordChange = { viewModel.setPrehrajPassword(it) },
@@ -514,9 +506,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             onRemoveCustomChannel = { name -> viewModel.removeCustomYouTubeChannel(name) },
             onCustomChannelUrlChange = viewModel::setCustomChannelUrlInput,
             onCustomChannelNameChange = viewModel::setCustomChannelNameInput,
-            onMoveTa3Show = viewModel::moveTa3Show,
-            onMoveStvrShow = viewModel::moveStvrShow,
-            onMoveTyzdenShow = viewModel::moveTyzdenShow,
+            onMoveShow = viewModel::moveShow,
             onMoveYtChannel = viewModel::moveYtChannel,
             onMoveSection = viewModel::moveSection,
             onToggleSection = viewModel::toggleSection,
@@ -563,47 +553,18 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
     }
 }
 
-// ─── Episodes Tab ──────────────────────────────────────────────────────────────
-
+/** The page of the show [channel] has open. */
 @Composable
-fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
-    val show = state.selectedShow
+fun ChannelShowPage(channel: ShowChannel, state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
+    val open = state.open[channel.tab] ?: return
     ShowPage(
-        listKey = "ta3:${show.name}", showName = show.name, title = show.displayName, channel = "TA3",
-        episodes = viewModel.filteredEpisodes, state = state,
-        loading = state.loadingEpisodes, error = state.episodeLoadError, onRetry = { viewModel.fetchEpisodes() },
-        query = state.searchQuery, onQuery = viewModel::setSearchQuery,
+        listKey = "${channel.key}:${open.show.name}", showName = open.show.name, title = open.show.displayName, channel = channel.label,
+        episodes = remember(open.episodes, open.query) { open.found }, state = state,
+        loading = open.loading, error = open.error, onRetry = { viewModel.fetchEpisodes(channel) },
+        query = open.query, onQuery = { viewModel.setShowQuery(channel, it) },
         onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        onBack = onBack, logo = channelLogo(Tab.EPISODES, viewModel)
-    )
-}
-
-@Composable
-fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
-    val show = state.selectedStvrShow
-    ShowPage(
-        listKey = "stvr:${show.name}", showName = show.name, title = show.displayName, channel = "STVR",
-        episodes = viewModel.filteredStvrEpisodes, state = state,
-        loading = state.stvrLoadingEpisodes, error = state.stvrEpisodeLoadError, onRetry = { viewModel.fetchStvrEpisodes() },
-        query = state.stvrSearchQuery, onQuery = viewModel::setStvrSearchQuery,
-        onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
-        modifier = modifier,
-        onBack = onBack, logo = channelLogo(Tab.STVR, viewModel)
-    )
-}
-
-@Composable
-fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
-    val show = state.selectedTyzdenShow
-    ShowPage(
-        listKey = "tyzden:${show.name}", showName = show.name, title = show.displayName, channel = ".týždeň",
-        episodes = viewModel.filteredTyzdenEpisodes, state = state,
-        loading = state.tyzdenLoadingEpisodes, error = state.tyzdenEpisodeLoadError, onRetry = { viewModel.fetchTyzdenEpisodes() },
-        query = state.tyzdenSearchQuery, onQuery = viewModel::setTyzdenSearchQuery,
-        onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
-        modifier = modifier,
-        onBack = onBack, logo = channelLogo(Tab.TYZDEN, viewModel)
+        onBack = onBack, logo = channel.logo
     )
 }
 

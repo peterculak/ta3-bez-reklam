@@ -1,0 +1,107 @@
+package com.ta3.downloader
+
+import com.ta3.downloader.ui.channelLabel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MarkizaScraperTest {
+    private val page = javaClass.getResource("/markiza_list.html")!!.readText()
+    private val news = "https://www.markiza.sk/relacie/televizne-noviny/video-epizoda/382070-12-12-2026"
+
+    @Test fun theListHasTheEpisodesTheSitePutsOnTopToo() {
+        val all = MarkizaScraper.parseList(page, withPicks = true)
+        assertEquals(all.map { it.date }.sortedDescending(), all.map { it.date })
+        assertTrue(all.any { it.url.contains("/pocasie/video-epizoda/382101") })
+        assertFalse("a page after the first", MarkizaScraper.parseList(page, withPicks = false).any { it.url.contains("382101") })
+        assertEquals("only full episodes", all.size, all.count { it.url.contains("/video-epizoda/") })
+    }
+
+    @Test fun anEpisodeHasItsShowDayLengthAndPicture() {
+        val all = MarkizaScraper.parseList(page, withPicks = true)
+        val e = all.first { it.url == news }
+        assertEquals("Televízne noviny 12. 12. 2026", e.title)   // the site calls it "12. 12. 2026"
+        assertEquals("2026-12-12", e.date)
+        assertEquals(51 * 60 + 26, e.durationSeconds)
+        assertEquals("https://cmesk-ott-images-avod.ssl.cdn.cra.cz/r959x532n/q80/dd634839-6b54-4dc0-857e-7e930ce6ba48.jpg", e.thumbnailUrl)
+        assertEquals("Televízne noviny", e.showName)
+        assertEquals("22. epizóda", all.first { "policia-chicago" in it.url }.title)
+    }
+
+    @Test fun theSiteSaysHowManyPagesThereAre() {
+        assertEquals(11, MarkizaScraper.parsePageCount(page))
+        assertEquals(1, MarkizaScraper.parsePageCount("<html></html>"))
+    }
+
+    @Test fun lengths() {
+        assertEquals(5572, MarkizaScraper.parseLength("PT 01H 32M 52S"))
+        assertEquals(279, MarkizaScraper.parseLength("PT 04M 39S"))
+        assertEquals(0, MarkizaScraper.parseLength(null))
+    }
+
+    @Test fun theTimeIsReadOnlyForTheEpisodesDay() {
+        val html = """<script type="application/ld+json">{"uploadDate": "2026-12-12T19:00:00+01:00"}</script>"""
+        assertEquals("19:00", MarkizaScraper.parseTime(html, "2026-12-12"))
+        assertEquals("", MarkizaScraper.parseTime(html, "2026-12-11"))
+        assertEquals("", MarkizaScraper.parseTime("", "2026-12-12"))
+    }
+
+    @Test fun aDayWithAllItsTimesIsPutInOrder() {
+        fun e(name: String, date: String, time: String) = Episode(title = name, date = date, time = time, url = name, showName = "x")
+        val list = listOf(e("a", "2026-12-12", "18:00"), e("b", "2026-12-12", "19:00"), e("c", "2026-12-11", "10:00"), e("d", "2026-12-11", ""), e("f", "2026-12-13", "20:00"))
+        assertEquals("f b a c d", inOrder(list).joinToString(" ") { it.title })
+    }
+
+    @Test fun thePlayerAndItsStream() {
+        val html = """<div class="iframe-wrap js-login-player"><iframe data-src="https://media.cms.markiza.sk/embed/A" data-disabled-purpose-src="https://media.cms.markiza.sk/embed/B"></iframe></div>"""
+        assertEquals("https://media.cms.markiza.sk/embed/B", MarkizaScraper.parsePlayer(html))
+        assertNull(MarkizaScraper.parsePlayer("<html></html>"))
+        val player = """player: {"lib":{"source":{"sources":[{"src":"https://cdn.example/yj==,1797/slo.ism/.m3u8","type":"application/x-mpegurl"},{"src":"https://cdn.example/slo.ism/.mpd"}]}}}"""
+        assertEquals("https://cdn.example/yj==,1797/slo.ism/.m3u8", MarkizaScraper.parseStream(player))
+    }
+
+    private val programme = MarkizaProgramme.parse(
+        """{"program":[{"id":"2026-12-12T05:00:00+01:00","channels":[""" +
+            """{"id":"markiza","url":"https://www.markiza.sk/live/1-markiza","segments":[{"id":"morning","items":[""" +
+            """{"id":1,"start_at":"2026-12-12T20:15:00+01:00","actions":[{"type":"playAVOD","url":"https://www.markiza.sk/relacie/sport/video-epizoda/11-a"}]},""" +
+            """{"id":2,"start_at":"2026-12-13T05:00:00+01:00","actions":[{"type":"playVoyo","url":"https://voyo.markiza.sk/x"}]},""" +
+            """{"id":3,"start_at":"2026-12-20T05:00:00+01:00","actions":[{"type":"playAVOD","url":"https:\\/\\/www.markiza.sk\\/relacie\\/serial\\/video-epizoda\\/22-b"}]}]}]},""" +
+            """{"id":"dajto","url":"https://www.markiza.sk/live/2-dajto","segments":[{"id":"prime","items":[""" +
+            """{"id":4,"start_at":"2026-12-12T23:00:00+01:00","actions":[{"type":"playAVOD","url":"https://www.markiza.sk/relacie/sport/video-epizoda/11-a"}]},""" +
+            """{"id":5,"start_at":"2026-12-11T14:10:00+01:00","actions":[{"type":"playAVOD","url":"https://www.markiza.sk/relacie/serial/video-epizoda/22-b"}]}]}]},""" +
+            """{"id":"nova-sport-1","url":"#","segments":[{"items":[{"start_at":"2026-12-12T20:15:00+01:00","actions":[{"type":"playAVOD","url":"/relacie/x/video-epizoda/33-c"}]}]}]}]}]}"""
+    )
+    private fun ep(id: String, show: String, date: String) = Episode(title = id, date = date, url = "https://www.markiza.sk/relacie/x/video-epizoda/$id", showName = show)
+
+    @Test fun theProgrammeSaysWhichChannelAndWhen() {
+        val list = listOf(ep("11-a", "Šport", "2026-12-12"), ep("22-b", "Seriál", "2026-12-11"), ep("44-d", "Seriál", "2026-12-13"), ep("33-c", "Podcast", "2026-12-12"))
+        val now = java.time.Instant.parse("2026-12-13T12:00:00Z")
+        for (p in listOf(programme, MarkizaProgramme.fromText(programme.toText()))) assertEquals(
+            listOf(
+                "markiza:Šport 20:15", "dajto:Šport 20:15",   // on both, the time is of the first
+                "dajto:Seriál 14:10",                         // Markíza repeats it only next week
+                "dajto:Seriál ",                              // not in the programme: where its show is
+                "markiza:Podcast "                            // never on one of the channels
+            ),
+            p.sort(list, now).map { "${it.showName} ${it.time}" }
+        )
+    }
+
+    @Test fun everyChannelKnowsItsOwnShows() {
+        for (ch in SHOW_CHANNELS) for (show in ch.shows) assertEquals(ch, channelOf(show.name))
+        for (ch in MARKIZA_CHANNELS) {
+            val farma = ch.showName("Farma")
+            assertEquals(ch, channelOf(farma))
+            assertEquals("${ch.folder}/Farma", ch.folderOf(ch.show(farma)!!))
+            assertEquals("${ch.label} • Farma", channelLabel(farma))
+        }
+        assertEquals(listOf<NewestFeed>(MarkizaFeed), FEEDS)
+        assertEquals(MARKIZA_CHANNELS, MarkizaFeed.channels)
+        assertNull("JOJ archív's are called by their title alone", channelOf("Farma"))
+        assertEquals(SHOW_CHANNELS.size, SHOW_CHANNELS.map { it.key }.distinct().size)
+        // where downloads have always been
+        assertEquals("TA3/hlavne-spravy", Ta3Channel.folderOf(TA3_SHOWS.first()))
+    }
+}

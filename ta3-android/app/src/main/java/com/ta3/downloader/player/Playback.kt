@@ -345,7 +345,7 @@ object Playback {
         val ex = item.mediaMetadata.extras ?: return null
         val url = ex.getString(EXTRA_EPISODE)?.takeIf { it.startsWith("http") } ?: return null
         val show = ex.getString(EXTRA_SHOW).orEmpty()
-        if (com.ta3.downloader.TYZDEN_SHOWS.any { it.name == show }) return null
+        if (com.ta3.downloader.channelOf(show)?.soundOnly == true) return null
         if (item.mediaId.endsWith(".mp3", ignoreCase = true)) return null
         return Episode(title = item.mediaMetadata.title?.toString() ?: "", date = "", url = url, showName = show)
     }

@@ -25,6 +25,11 @@ object PlayResolver {
     /** Its address didn't play. */
     fun forget(episode: Episode) { found.remove(episode.url) }
 
+    /** The stream of an episode of a [ShowChannel] or of JOJ archív, to play or to download. */
+    suspend fun resolveShow(episode: Episode): String =
+        channelOf(episode.showName)?.resolve(episode.url)
+            ?: if (episode.url.contains("joj.sk")) JojScraper.resolvePlayableUrl(episode.url) else Ta3Channel.resolve(episode.url)
+
     suspend fun resolve(episode: Episode): String {
         return when {
             // a Prehraj.to series episode queued after the one picked: its search queries ride along in directUrl
@@ -42,10 +47,7 @@ object PlayResolver {
             // a JOJ24 episode known by its address only (a download's): its article names the video
             Joj24Scraper.isJoj24Url(episode.url) -> Joj24Scraper.resolvePlayUrl(Joj24Scraper.videoOf(episode.url, episode.showName))
             isYoutube(episode) -> YouTubeScraper.resolvePlayableUrl(episode.url)
-            STVR_SHOWS.any { it.name == episode.showName } -> StvScraper.resolveM3u8(episode.url)
-            TYZDEN_SHOWS.any { it.name == episode.showName } -> TyzdenScraper.resolveMp3Url(episode.url)
-            episode.url.contains("joj.sk") -> JojScraper.resolvePlayableUrl(episode.url)
-            else -> Scraper.resolveM3u8(episode.url)
+            else -> resolveShow(episode)
         }
     }
 }

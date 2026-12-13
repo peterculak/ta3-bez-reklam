@@ -12,29 +12,28 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
-data class UiState(
-    val selectedShow: Show = TA3_SHOWS[0],
+/** The show a channel has open (or had last), with its list. */
+data class OpenShow(
+    val show: Show,
     val episodes: List<Episode> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+    val query: String = ""
+) {
+    /** What the search on the show's page leaves. */
+    val found: List<Episode> get() = query.lowercase().let { q -> if (q.isEmpty()) episodes else episodes.filter { q in it.title.lowercase() || q in it.date } }
+}
+
+data class UiState(
+    // The channels made of shows ([SHOW_CHANNELS])
+    /** Each one's shows, in the user's order. */
+    val shows: Map<Tab, List<Show>> = SHOW_CHANNELS.associate { it.tab to it.shows },
+    val open: Map<Tab, OpenShow> = emptyMap(),
+    /** The newest episodes of all shows of a channel that has a [ShowChannel.feed]; no entry until they are known. */
+    val newest: Map<Tab, List<Episode>> = emptyMap(),
     val downloadedFiles: List<DownloadedFile> = emptyList(),
     val activeDownloads: Map<String, ActiveDownload> = emptyMap(),
-    val loadingEpisodes: Boolean = false,
-    val episodeLoadError: String? = null,
-    val searchQuery: String = "",
     val selectedTab: Tab = Tab.EPISODES,
-    // STVR
-    val selectedStvrShow: Show = STVR_SHOWS[0],
-    val stvrEpisodes: List<Episode> = emptyList(),
-    val stvrLoadingEpisodes: Boolean = false,
-    val stvrEpisodeLoadError: String? = null,
-    val stvrSearchQuery: String = "",
-    val stvrShowEnabledMap: Map<String, Boolean> = STVR_SHOWS.associate { it.name to true },
-    // Tyzden
-    val selectedTyzdenShow: Show = TYZDEN_SHOWS.firstOrNull() ?: Show("", "", ""),
-    val tyzdenEpisodes: List<Episode> = emptyList(),
-    val tyzdenLoadingEpisodes: Boolean = false,
-    val tyzdenEpisodeLoadError: String? = null,
-    val tyzdenSearchQuery: String = "",
-    val tyzdenShowEnabledMap: Map<String, Boolean> = TYZDEN_SHOWS.associate { it.name to true },
     // JOJ archive — poster-tile browse of joj.sk/relacie; play/download only, no auto-download
     val jojShows: List<JojShow> = emptyList(),
     val jojShowsLoading: Boolean = false,
@@ -60,7 +59,8 @@ data class UiState(
     val autoDeleteEnabled: Boolean = true,
     val autoDeleteDays: Int = 7,
     val keepYoutubeDownloads: Boolean = false,
-    val showEnabledMap: Map<String, Boolean> = TA3_SHOWS.associate { it.name to true },
+    /** Which shows are downloaded by themselves, by show name. */
+    val showEnabledMap: Map<String, Boolean> = emptyMap(),
     val prehrajEmail: String = "",
     val prehrajPassword: String = "",
     // Prehraj.to: the open film's files
@@ -109,12 +109,9 @@ data class UiState(
     val customChannelNameInput: String = "",
     val pendingSharedChannel: Pair<String, String>? = null,  // url to displayName
     // Ordering
-    val mainTabs: List<Tab> = listOf(Tab.EPISODES, Tab.JOJ24, Tab.JOJ, Tab.STVR, Tab.TYZDEN, Tab.YOUTUBE, Tab.PREHRAJ, Tab.DOWNLOADS, Tab.SETTINGS),
-    val sectionOrder: List<String> = listOf("tabs", "ta3", "tyzden", "stvr", "yt"),
-    val ta3Shows: List<Show> = TA3_SHOWS,
-    val stvrShows: List<Show> = STVR_SHOWS,
-    val tyzdenShows: List<Show> = TYZDEN_SHOWS,
-    val expandedSections: Set<String> = setOf("ta3", "stvr", "tyzden", "yt", "joj24", "tabs"),
+    val mainTabs: List<Tab> = emptyList(),
+    val sectionOrder: List<String> = emptyList(),
+    val expandedSections: Set<String> = SHOW_CHANNELS.map { it.key }.toSet() + setOf("yt", "joj24", "tabs"),
     val expandedItems: Set<String> = emptySet(),
     // Navigation (bottom bar): where the user is, which channel and whether a show page is open over it
     val dest: Dest = Dest.HOME,
@@ -161,7 +158,7 @@ enum class Dest { HOME, CHANNELS, DOWNLOADED, SEARCH, SETTINGS }
 /** One show of a channel, whatever the source: its key (Episode.showName) and its name on screen. */
 data class ShowRef(val channel: Tab, val name: String, val title: String)
 
-enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24 }
+enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24, MARKIZA, DOMA, DAJTO, KRIMI, KLASIK }
 
 /** Scroll positions of the Prehraj browse screens, kept here so they survive leaving/re-entering the composition. */
 class BrowseScroll {
@@ -187,6 +184,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settings = AppSettings(application)
     private val workManager = WorkManager.getInstance(application)
 
+    // before init, which loads the feeds
+    private val newestJobs = HashMap<String, kotlinx.coroutines.Job>()
     private val _state = MutableStateFlow(
         UiState(
             syncIntervalHours = settings.syncIntervalHours,
@@ -195,19 +194,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoDeleteEnabled = settings.autoDeleteEnabled,
             autoDeleteDays = settings.autoDeleteDays,
             keepYoutubeDownloads = settings.keepYoutubeDownloads,
-            showEnabledMap = TA3_SHOWS.associate { it.name to settings.isShowEnabled(it.name) },
-            stvrShowEnabledMap = STVR_SHOWS.associate { it.name to settings.isShowEnabled(it.name) },
-            tyzdenShowEnabledMap = TYZDEN_SHOWS.associate { it.name to settings.isShowEnabled(it.name) },
+            showEnabledMap = SHOW_CHANNELS.flatMap { it.shows }.associate { it.name to settings.isShowEnabled(it.name) },
             ytChannelEnabledMap = CustomChannelManager.getAllYouTubeChannels().associate { it.name to settings.isShowEnabled(it.name) },
             showMinDurationMap = CustomChannelManager.getAllYouTubeChannels().associate { it.name to settings.getMinDurationMinutes(it.name) },
             mainTabs = getSortedMainTabs(settings),
-            ta3Shows = getSortedTa3Shows(settings),
-            stvrShows = getSortedStvrShows(settings),
-            tyzdenShows = getSortedTyzdenShows(settings),
+            shows = SHOW_CHANNELS.associate { it.tab to sortedShows(settings, it) },
             allYtChannels = getSortedYtChannels(settings),
-            selectedShow = getSortedTa3Shows(settings).let { l -> l.firstOrNull { it.name == settings.selectedChip("ta3") } ?: l.firstOrNull() ?: TA3_SHOWS[0] },
-            selectedStvrShow = getSortedStvrShows(settings).let { l -> l.firstOrNull { it.name == settings.selectedChip("stvr") } ?: l.firstOrNull() ?: STVR_SHOWS[0] },
-            selectedTyzdenShow = getSortedTyzdenShows(settings).let { l -> l.firstOrNull { it.name == settings.selectedChip("tyzden") } ?: l.firstOrNull() ?: Show("", "", "") },
             selectedYtChannel = getSortedYtChannels(settings).let { l -> l.firstOrNull { it.name == settings.selectedChip("yt") } ?: l.firstOrNull() },
             sectionOrder = settings.sectionOrder,
             prehrajEmail = settings.prehrajEmail,
@@ -219,9 +211,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ).let { st ->
             // the open shows' lists as last loaded, until the fresh ones come
             fun last(show: String?) = show?.takeIf { it.isNotEmpty() }?.let { ShowLists.of(application, it) }.orEmpty()
+            val newest = FEEDS.mapNotNull { f -> ShowLists.of(application, newestKey(f))?.let { byChannel(f, it) } }.fold(emptyMap<Tab, List<Episode>>()) { all, l -> all + l }
             st.copy(
-                episodes = last(st.selectedShow.name), stvrEpisodes = last(st.selectedStvrShow.name),
-                tyzdenEpisodes = last(st.selectedTyzdenShow.name), ytEpisodes = last(st.selectedYtChannel?.name)
+                open = SHOW_CHANNELS.filter { it.picked }.mapNotNull { ch ->
+                    val shows = st.shows[ch.tab].orEmpty()
+                    val show = shows.firstOrNull { it.name == settings.selectedChip(ch.key) } ?: shows.firstOrNull() ?: return@mapNotNull null
+                    ch.tab to OpenShow(show, last(show.name))
+                }.toMap(),
+                newest = newest, shows = st.shows + newest.mapValues { showsIn(it.value) },
+                ytEpisodes = last(st.selectedYtChannel?.name)
             )
         }
     )
@@ -231,6 +229,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppLogger.init(getApplication())
         AppLogger.isEnabled = settings.loggingEnabled
         _state.update { st -> st.copy(showPictures = allShows(st).mapNotNull { r -> settings.showPicture(r.name)?.let { r.name to it } }.toMap() +
+            st.newest.values.fold(emptyMap<String, String>()) { all, l -> all + picturesIn(l) } +
             listOfNotNull(settings.showPicture(PREHRAJ_PICTURE)?.let { PREHRAJ_PICTURE to it })) }
         if (Tab.JOJ in _state.value.mainTabs) loadJojShows(FirstFrame.jojShows())
         refreshLogSize()
@@ -241,9 +240,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // a video that was played or downloaded shows its time in the open list
             BroadcastTimes.noted.collect { _state.update { it.copy(ytEpisodes = BroadcastTimes.known(getApplication(), it.ytEpisodes)) } }
         }
-        fetchEpisodes(_state.value.selectedShow)
-        fetchStvrEpisodes(_state.value.selectedStvrShow)
-        if (_state.value.tyzdenShows.isNotEmpty()) fetchTyzdenEpisodes(_state.value.selectedTyzdenShow)
+        loadChannels()
         _state.value.selectedYtChannel?.let { fetchYtEpisodes(it) }
         viewModelScope.launch { PrehrajLogin.state.collect { s -> _state.update { it.copy(prehrajLogin = s) } } }
         // at the start, so the first film needn't wait for it; should it fail, the first search tries again
@@ -267,9 +264,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppLogger.i("MainViewModel", "Foreground refresh of episode lists")
         loadRegistry()
         val st = _state.value
-        fetchEpisodes(st.selectedShow)
-        fetchStvrEpisodes(st.selectedStvrShow)
-        if (st.tyzdenShows.isNotEmpty()) fetchTyzdenEpisodes(st.selectedTyzdenShow)
+        loadChannels()
         st.selectedYtChannel?.let { fetchYtEpisodes(it) }
     }
 
@@ -336,12 +331,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         intoShow = true
         selectTab(ref.channel)
         val st = _state.value
+        val channel = channelAt(ref.channel)
         when (ref.channel) {
-            Tab.EPISODES -> st.ta3Shows.find { it.name == ref.name }?.let { if (it != st.selectedShow || st.episodes.isEmpty()) selectShow(it) }
-            Tab.STVR -> st.stvrShows.find { it.name == ref.name }?.let { if (it != st.selectedStvrShow || st.stvrEpisodes.isEmpty()) selectStvrShow(it) }
-            Tab.TYZDEN -> st.tyzdenShows.find { it.name == ref.name }?.let { if (it != st.selectedTyzdenShow || st.tyzdenEpisodes.isEmpty()) selectTyzdenShow(it) }
             Tab.YOUTUBE, Tab.JOJ24 -> st.allYtChannels.find { it.name == ref.name }?.let { if (it != st.selectedYtChannel || st.ytEpisodes.isEmpty()) selectYtChannel(it) }
-            else -> {}
+            else -> if (channel != null) st.shows[ref.channel]?.find { it.name == ref.name }?.let { show ->
+                val open = st.open[ref.channel]
+                if (show.name != open?.show?.name || open.episodes.isEmpty()) selectShow(channel, show)
+            }
         }
         _state.update { it.copy(dest = Dest.CHANNELS, openChannel = ref.channel, showOpen = true) }
     }
@@ -370,12 +366,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Shows of a channel, in the user's order; empty for channels that are not lists of shows (JOJ archív, Prehraj). */
     fun showsOf(tab: Tab, st: UiState = _state.value): List<ShowRef> = when (tab) {
-        Tab.EPISODES -> st.ta3Shows.map { ShowRef(tab, it.name, it.displayName) }
-        Tab.STVR -> st.stvrShows.map { ShowRef(tab, it.name, it.displayName) }
-        Tab.TYZDEN -> st.tyzdenShows.map { ShowRef(tab, it.name, it.displayName) }
         Tab.YOUTUBE -> st.allYtChannels.filter { !Joj24Scraper.handles(it) }.map { ShowRef(tab, it.name, it.displayName) }
         Tab.JOJ24 -> st.allYtChannels.filter { Joj24Scraper.handles(it) }.map { ShowRef(tab, it.name, it.displayName) }
-        else -> emptyList()
+        else -> st.shows[tab].orEmpty().map { ShowRef(tab, it.name, it.displayName) }
     }
 
     private fun allShows(st: UiState): List<ShowRef> = st.mainTabs.flatMap { showsOf(it, st) }
@@ -406,15 +399,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun fetchShow(ref: ShowRef): List<Episode> {
         val st = _state.value
         val list = when (ref.channel) {
-            Tab.EPISODES -> st.ta3Shows.find { it.name == ref.name }?.let { Scraper.fetchEpisodes(it) }
-            Tab.STVR -> st.stvrShows.find { it.name == ref.name }?.let { show ->
-                StvScraper.fetchEpisodes(show, maxPages = 1).let { l -> runCatching { StvScraper.withPosters(l, limit = 1) }.getOrDefault(l) }
-            }
-            Tab.TYZDEN -> st.tyzdenShows.find { it.name == ref.name }?.let { TyzdenScraper.fetchEpisodes(it, maxPages = 1) }
             Tab.YOUTUBE, Tab.JOJ24 -> st.allYtChannels.find { it.name == ref.name }?.let {
                 YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(it), settings.getMinDurationMinutes(it.name) * 60)
             }
-            else -> null
+            else -> channelAt(ref.channel)?.let { ch ->
+                st.shows[ch.tab]?.find { it.name == ref.name }?.let { ch.fetch(it, quick = true) }
+                    ?.let { l -> runCatching { ch.withPictures(l, limit = 1) }.getOrDefault(l) }
+            }
         } ?: emptyList()
         channelLists[ref.name] = list
         noteShowPicture(ref.name, list)
@@ -511,30 +502,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ─── Shows ─────────────────────────────────────────────────────────────────
 
-    fun selectShow(show: Show) {
-        settings.setSelectedChip("ta3", show.name)
-        _state.update { it.copy(selectedShow = show, episodes = ShowLists.of(getApplication(), show.name) ?: it.episodes) }
-        fetchEpisodes(show)
+    fun selectShow(channel: ShowChannel, show: Show) {
+        settings.setSelectedChip(channel.key, show.name)
+        _state.update { st ->
+            val before = st.open[channel.tab]
+            val known = st.newest[channel.tab]?.filter { it.showName == show.name }?.ifEmpty { null } ?: ShowLists.of(getApplication(), show.name)
+            st.copy(open = st.open + (channel.tab to OpenShow(show, known ?: before?.episodes.orEmpty(), query = before?.query.orEmpty())))
+        }
+        fetchEpisodes(channel)
+    }
+
+    /** What the channels have open and their newest episodes, afresh. */
+    private fun loadChannels() {
+        for (ch in SHOW_CHANNELS) if (ch.feed == null) fetchEpisodes(ch)
+        FEEDS.forEach(::loadNewest)
+    }
+
+    private fun isOpen(st: UiState, channel: ShowChannel, show: Show) = st.open[channel.tab]?.show?.name == show.name
+
+    /** Changes what [channel] has open, unless it is another show than [show] by now. */
+    private fun updateOpen(channel: ShowChannel, show: Show, change: (OpenShow) -> OpenShow) = _state.update { st ->
+        if (isOpen(st, channel, show)) st.copy(open = st.open + (channel.tab to change(st.open.getValue(channel.tab)))) else st
+    }
+
+    fun setShowQuery(channel: ShowChannel, q: String) {
+        val show = _state.value.open[channel.tab]?.show ?: return
+        updateOpen(channel, show) { it.copy(query = q) }
     }
 
     // ─── Episode Fetching ──────────────────────────────────────────────────────
 
-    fun fetchEpisodes(show: Show = _state.value.selectedShow) {
+    /** Loads the list of the show [channel] has open. */
+    fun fetchEpisodes(channel: ShowChannel) {
+        val show = _state.value.open[channel.tab]?.show ?: return
+        val app = getApplication<Application>()
         viewModelScope.launch {
-            _state.update { it.copy(loadingEpisodes = true, episodeLoadError = null) }
+            updateOpen(channel, show) { it.copy(loading = true, error = null) }
             try {
-                val episodes = ShowLists.keepKnown(Scraper.fetchEpisodes(show), ShowLists.of(getApplication(), show.name))
-                ShowLists.save(getApplication(), show.name, episodes)
-                _state.update { if (it.selectedShow.name == show.name) it.copy(episodes = episodes, loadingEpisodes = false) else it }
-                noteShowPicture(show.name, episodes)
-                backfillThumbnails(episodes)
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        loadingEpisodes = false,
-                        episodeLoadError = "Failed to load episodes: ${e.message}"
-                    )
+                val episodes = ShowLists.keepKnown(BroadcastTimes.known(app, channel.fetch(show)), ShowLists.of(app, show.name))
+                updateOpen(channel, show) { it.copy(episodes = episodes, loading = false) }
+                // pictures the list doesn't give arrive a moment later
+                val pictured = try { channel.withPictures(episodes) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    AppLogger.w("MainViewModel", "${channel.label} pictures failed: ${e.message}")
+                    episodes
                 }
+                updateOpen(channel, show) { it.copy(episodes = pictured) }
+                ShowLists.save(app, show.name, pictured)
+                noteShowPicture(show.name, pictured)
+                backfillThumbnails(pictured)
+                fillTimes(pictured, { isOpen(it, channel, show) }) { list -> copy(open = open + (channel.tab to open.getValue(channel.tab).copy(episodes = list))) }
+                    ?.let { ShowLists.save(app, show.name, it) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("MainViewModel", "${channel.label} ${show.name}: ${e.message}")
+                updateOpen(channel, show) { it.copy(loading = false, error = "Načítanie zlyhalo: ${e.message}") }
+            }
+        }
+    }
+
+    /**
+     * Loads [feed], and with it which shows its channels have. The list kept from last time stays until the fresh one
+     * is whole and in order, so nothing on the page moves twice.
+     */
+    private fun loadNewest(feed: NewestFeed) {
+        if (newestJobs[feed.key]?.isActive == true) return
+        val app = getApplication<Application>()
+        newestJobs[feed.key] = viewModelScope.launch {
+            val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }.ifEmpty { null }
+            suspend fun put(list: List<Episode>, done: Boolean) {
+                // the first ones' places in their day come from their times; the rest are in order already
+                val head = BroadcastTimes.fill(app, list.take(NEWEST_TIMED))
+                val ordered = inOrder(ShowLists.keepKnown(head + BroadcastTimes.known(app, list.drop(NEWEST_TIMED)), known))
+                val lists = byChannel(feed, ordered)
+                val pictures = picturesIn(ordered)
+                _state.update { it.copy(newest = it.newest + lists, shows = it.shows + lists.mapValues { l -> showsIn(l.value) }, showPictures = it.showPictures + pictures) }
+                if (done) ShowLists.save(app, newestKey(feed), ordered)
+                backfillThumbnails(ordered)
+            }
+            try {
+                put(feed.load(onFirst = { if (known == null) put(it, done = false) }), done = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w("MainViewModel", "${feed.title} failed: ${e.message}")
+                // nothing to show and nothing to wait for
+                _state.update { st -> st.copy(newest = feed.channels.associate { it.tab to emptyList<Episode>() } + st.newest) }
             }
         }
     }
@@ -1092,7 +1145,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ─── UI helpers ────────────────────────────────────────────────────────────
 
-    fun setSearchQuery(q: String) = _state.update { it.copy(searchQuery = q) }
     fun selectTab(tab: Tab) {
         _state.update { it.copy(selectedTab = tab) }
         if (tab == Tab.JOJ && _state.value.jojShows.isEmpty() && !_state.value.jojShowsLoading) loadJojShows()
@@ -1113,51 +1165,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         selectYtChannel(group.firstOrNull { it.name == settings.selectedChip(if (joj24) "yt24" else "yt") } ?: group.first())
     }
 
-    val filteredEpisodes: List<Episode>
-        get() {
-            val q = _state.value.searchQuery.lowercase()
-            return if (q.isEmpty()) _state.value.episodes
-            else _state.value.episodes.filter {
-                it.title.lowercase().contains(q) || it.date.contains(q)
-            }
-        }
-
-    // ─── STVR Shows ────────────────────────────────────────────────────────────
-
-    fun selectStvrShow(show: Show) {
-        settings.setSelectedChip("stvr", show.name)
-        _state.update { it.copy(selectedStvrShow = show, stvrEpisodes = ShowLists.of(getApplication(), show.name) ?: it.stvrEpisodes) }
-        fetchStvrEpisodes(show)
-    }
-
-    fun fetchStvrEpisodes(show: Show = _state.value.selectedStvrShow) {
-        viewModelScope.launch {
-            _state.update { it.copy(stvrLoadingEpisodes = true, stvrEpisodeLoadError = null) }
-            try {
-                val episodes = ShowLists.keepKnown(BroadcastTimes.known(getApplication(), StvScraper.fetchEpisodes(show, maxPages = 5)), ShowLists.of(getApplication(), show.name))
-                _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = episodes, stvrLoadingEpisodes = false) else it }
-                // Pictures arrive a moment later; skip them if the user already switched to another show
-                try {
-                    val withPictures = StvScraper.withPosters(episodes)
-                    _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = withPictures) else it }
-                    ShowLists.save(getApplication(), show.name, withPictures)
-                    noteShowPicture(show.name, withPictures)
-                    backfillThumbnails(withPictures)
-                    fillTimes(withPictures, { it.selectedStvrShow.name == show.name }) { copy(stvrEpisodes = it) }?.let { ShowLists.save(getApplication(), show.name, it) }
-                } catch (e: Exception) {
-                    AppLogger.w("MainViewModel", "STVR pictures failed: ${e.message}")
-                }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        stvrLoadingEpisodes = false,
-                        stvrEpisodeLoadError = "Failed to load STVR episodes: ${e.message}"
-                    )
-                }
-            }
-        }
-    }
-
     /**
      * The times of an open show's list arrive last, the newest episodes' first; stops when the user switched to
      * another show ([isOpen]). [show] puts the list on the page.
@@ -1174,25 +1181,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return list
     }
 
-    fun setStvrSearchQuery(q: String) = _state.update { it.copy(stvrSearchQuery = q) }
-
-    fun setStvrShowEnabled(showName: String, enabled: Boolean) {
-        settings.setShowEnabled(showName, enabled)
-        _state.update { it.copy(stvrShowEnabledMap = it.stvrShowEnabledMap + (showName to enabled)) }
-    }
-
-    val filteredStvrEpisodes: List<Episode>
-        get() {
-            val q = _state.value.stvrSearchQuery.lowercase()
-            return if (q.isEmpty()) _state.value.stvrEpisodes
-            else _state.value.stvrEpisodes.filter {
-                it.title.lowercase().contains(q) || it.date.contains(q)
-            }
-        }
-
     // ─── JOJ Archive ───────────────────────────────────────────────────────────
     // Poster-tile browse (joj.sk/relacie) — play/download only, never auto-downloaded (see
-    // AutoDownloadWorker/AppSettings.enabledShows(): JOJ shows aren't in any fixed show list).
+    // AutoDownloadWorker and [SHOW_CHANNELS]: JOJ shows aren't in any fixed show list).
 
     /**
      * Loads the shows grid — instantly from the on-disk cache if there is one (see
@@ -1341,51 +1332,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-
-    // ─── Tyzden Shows ──────────────────────────────────────────────────────────
-
-    fun selectTyzdenShow(show: Show) {
-        settings.setSelectedChip("tyzden", show.name)
-        _state.update { it.copy(selectedTyzdenShow = show, tyzdenEpisodes = ShowLists.of(getApplication(), show.name) ?: it.tyzdenEpisodes) }
-        fetchTyzdenEpisodes(show)
-    }
-
-    fun fetchTyzdenEpisodes(show: Show = _state.value.selectedTyzdenShow) {
-        viewModelScope.launch {
-            _state.update { it.copy(tyzdenLoadingEpisodes = true, tyzdenEpisodeLoadError = null) }
-            try {
-                val episodes = ShowLists.keepKnown(BroadcastTimes.known(getApplication(), TyzdenScraper.fetchEpisodes(show)), ShowLists.of(getApplication(), show.name))
-                ShowLists.save(getApplication(), show.name, episodes)
-                _state.update { if (it.selectedTyzdenShow.name == show.name) it.copy(tyzdenEpisodes = episodes, tyzdenLoadingEpisodes = false) else it }
-                noteShowPicture(show.name, episodes)
-                backfillThumbnails(episodes)
-                fillTimes(episodes, { it.selectedTyzdenShow.name == show.name }) { copy(tyzdenEpisodes = it) }?.let { ShowLists.save(getApplication(), show.name, it) }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        tyzdenLoadingEpisodes = false,
-                        tyzdenEpisodeLoadError = "Failed to load .týždeň episodes: ${e.message}"
-                    )
-                }
-            }
-        }
-    }
-
-    fun setTyzdenSearchQuery(q: String) = _state.update { it.copy(tyzdenSearchQuery = q) }
-
-    fun setTyzdenShowEnabled(showName: String, enabled: Boolean) {
-        settings.setShowEnabled(showName, enabled)
-        _state.update { it.copy(tyzdenShowEnabledMap = it.tyzdenShowEnabledMap + (showName to enabled)) }
-    }
-
-    val filteredTyzdenEpisodes: List<Episode>
-        get() {
-            val q = _state.value.tyzdenSearchQuery.lowercase()
-            return if (q.isEmpty()) _state.value.tyzdenEpisodes
-            else _state.value.tyzdenEpisodes.filter {
-                it.title.lowercase().contains(q) || it.date.contains(q)
-            }
-        }
 
     // ─── YouTube Channels ──────────────────────────────────────────────────────
 
@@ -1638,29 +1584,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(sectionOrder = sections, mainTabs = getSortedMainTabs(settings)) }
     }
 
-    fun moveTa3Show(fromIndex: Int, toIndex: Int) {
-        val shows = _state.value.ta3Shows.toMutableList()
-        val item = shows.removeAt(fromIndex)
-        shows.add(toIndex, item)
-        settings.ta3ShowOrder = shows.map { it.name }
-        _state.update { it.copy(ta3Shows = shows) }
-    }
-
-    fun moveStvrShow(fromIndex: Int, toIndex: Int) {
-        val shows = _state.value.stvrShows.toMutableList()
-        val item = shows.removeAt(fromIndex)
-        shows.add(toIndex, item)
-        settings.stvrShowOrder = shows.map { it.name }
-        _state.update { it.copy(stvrShows = shows) }
-    }
-
-    fun moveTyzdenShow(fromIndex: Int, toIndex: Int) {
-        val shows = _state.value.tyzdenShows.toMutableList()
-        val item = shows.removeAt(fromIndex)
-        shows.add(toIndex, item)
-        // reuse stvrShowOrder conceptually, but let's add tyzdenShowOrder to AppSettings later if needed.
-        // For now, if we don't have it in AppSettings, we just update state.
-        _state.update { it.copy(tyzdenShows = shows) }
+    fun moveShow(channel: ShowChannel, fromIndex: Int, toIndex: Int) {
+        val shows = _state.value.shows[channel.tab].orEmpty().toMutableList()
+        if (fromIndex !in shows.indices || toIndex !in shows.indices) return
+        shows.add(toIndex, shows.removeAt(fromIndex))
+        settings.setShowOrder(channel, shows.map { it.name })
+        _state.update { it.copy(shows = it.shows + (channel.tab to shows)) }
     }
 
     fun moveYtChannel(fromIndex: Int, toIndex: Int) {
@@ -1675,18 +1604,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         /** Prehraj.to's picture among [UiState.showPictures]. */
         const val PREHRAJ_PICTURE = "prehraj:top"
 
-        private fun getSortedTa3Shows(settings: AppSettings): List<Show> {
-            val order = settings.ta3ShowOrder
-            return TA3_SHOWS.sortedBy { order.indexOf(it.name).takeIf { idx -> idx >= 0 } ?: Int.MAX_VALUE }
-        }
+        /** How many of the newest episodes have their times looked up at once. */
+        private const val NEWEST_TIMED = 24
+        private fun newestKey(feed: NewestFeed) = "newest:${feed.key}"
+        private fun byChannel(feed: NewestFeed, episodes: List<Episode>): Map<Tab, List<Episode>> =
+            episodes.groupBy { channelOf(it.showName) }.let { by -> feed.channels.associate { it.tab to by[it].orEmpty() } }
+        /** The shows of a list of several shows' episodes, the one with the newest episode first. */
+        internal fun showsIn(episodes: List<Episode>): List<Show> =
+            episodes.map { it.showName }.distinct().mapNotNull { channelOf(it)?.show(it) }
+        /** Each show's picture: its newest episode's. */
+        private fun picturesIn(episodes: List<Episode>): Map<String, String> =
+            episodes.asReversed().mapNotNull { e -> e.thumbnailUrl?.let { e.showName to it } }.toMap()
 
-        private fun getSortedStvrShows(settings: AppSettings): List<Show> {
-            val order = settings.stvrShowOrder
-            return STVR_SHOWS.sortedBy { order.indexOf(it.name).takeIf { idx -> idx >= 0 } ?: Int.MAX_VALUE }
-        }
-
-        private fun getSortedTyzdenShows(settings: AppSettings): List<Show> {
-            return TYZDEN_SHOWS
+        private fun sortedShows(settings: AppSettings, channel: ShowChannel): List<Show> {
+            val order = settings.showOrder(channel)
+            return channel.shows.sortedBy { order.indexOf(it.name).takeIf { idx -> idx >= 0 } ?: Int.MAX_VALUE }
         }
 
         private fun getSortedYtChannels(settings: AppSettings): List<YouTubeChannel> {
@@ -1698,22 +1630,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private fun getSortedMainTabs(settings: AppSettings): List<Tab> = orderTabs(settings.sectionOrder)
 
         /**
-         * Top tab order: the user's saved order of the reorderable sections, with JOJ24 and JOJ archív (which have no
-         * place in that list: no per-show settings of their own to order) pinned right after TA3, then Downloads and
+         * Top tab order: the user's saved order of the reorderable sections, with Markíza and its sisters, JOJ24 and JOJ archív (which
+         * have no place in that list: no per-show settings of their own to order) pinned right after TA3, then Downloads and
          * Settings last.
          */
         internal fun orderTabs(sectionOrder: List<String>): List<Tab> {
             val tabs = sectionOrder.mapNotNull {
                 when (it) {
-                    "ta3" -> Tab.EPISODES
-                    "stvr" -> Tab.STVR
-                    "tyzden" -> Tab.TYZDEN
                     "yt" -> Tab.YOUTUBE
                     "prehraj" -> Tab.PREHRAJ
-                    else -> null
+                    else -> SHOW_CHANNELS.find { ch -> ch.key == it }?.tab
                 }
             }.toMutableList()
-            tabs.addAll(tabs.indexOf(Tab.EPISODES) + 1, listOf(Tab.JOJ24, Tab.JOJ)) // no TA3 -> index 0
+            tabs.addAll(tabs.indexOf(Tab.EPISODES) + 1, SHOW_CHANNELS.filter { !it.picked }.map { it.tab } + listOf(Tab.JOJ24, Tab.JOJ)) // no TA3 -> index 0
             return tabs + listOf(Tab.DOWNLOADS, Tab.SETTINGS)
         }
     }

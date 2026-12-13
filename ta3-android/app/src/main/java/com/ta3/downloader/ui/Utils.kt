@@ -13,9 +13,7 @@ fun playUrl(context: Context, url: String, title: String, referer: String? = "ht
 /** "TA3 • Kráľ na ťahu": channel and show of a download, for cards and the player. */
 fun channelLabel(showName: String): String = when {
     showName == "prehraj" -> "Prehraj.to"
-    com.ta3.downloader.TA3_SHOWS.any { it.name == showName } -> "TA3 • ${com.ta3.downloader.TA3_SHOWS.find { it.name == showName }?.displayName}"
-    com.ta3.downloader.STVR_SHOWS.any { it.name == showName } -> "STVR • ${com.ta3.downloader.STVR_SHOWS.find { it.name == showName }?.displayName}"
-    com.ta3.downloader.TYZDEN_SHOWS.any { it.name == showName } -> ".týždeň • ${com.ta3.downloader.TYZDEN_SHOWS.find { it.name == showName }?.displayName}"
+    com.ta3.downloader.channelOf(showName) != null -> com.ta3.downloader.channelOf(showName)!!.let { "${it.label} • ${it.show(showName)!!.displayName}" }
     showName.startsWith("joj24") -> "JOJ24 • ${com.ta3.downloader.YOUTUBE_CHANNELS.find { it.name == showName }?.displayName ?: showName}"
     com.ta3.downloader.YOUTUBE_CHANNELS.any { it.name == showName } -> "YouTube • ${com.ta3.downloader.YOUTUBE_CHANNELS.find { it.name == showName }?.displayName}"
     else -> showName

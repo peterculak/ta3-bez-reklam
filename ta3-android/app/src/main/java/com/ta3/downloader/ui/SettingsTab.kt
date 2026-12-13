@@ -46,7 +46,6 @@ fun SettingsTab(
     onManualCleanup: () -> Unit,
     onWifiOnlyToggle: (Boolean) -> Unit,
     onShowToggle: (String, Boolean) -> Unit,
-    onStvrShowToggle: (String, Boolean) -> Unit,
     onYtChannelToggle: (String, Boolean) -> Unit,
     onPrehrajEmailChange: (String) -> Unit,
     onPrehrajPasswordChange: (String) -> Unit,
@@ -56,14 +55,11 @@ fun SettingsTab(
     onRemoveCustomChannel: (String) -> Unit,
     onCustomChannelUrlChange: (String) -> Unit,
     onCustomChannelNameChange: (String) -> Unit,
-    onMoveTa3Show: (Int, Int) -> Unit,
-    onMoveStvrShow: (Int, Int) -> Unit,
-    onMoveTyzdenShow: (Int, Int) -> Unit,
+    onMoveShow: (ShowChannel, Int, Int) -> Unit,
     onMoveYtChannel: (Int, Int) -> Unit,
     onMoveSection: (Int, Int) -> Unit,
     onToggleSection: (String) -> Unit,
     onToggleItem: (String) -> Unit,
-    onTyzdenShowToggle: (String, Boolean) -> Unit,
     onToggleLogging: (Boolean) -> Unit,
     onClearLogs: () -> Unit,
     modifier: Modifier = Modifier
@@ -86,24 +82,6 @@ fun SettingsTab(
                         items.add(SettingsRow.PrehrajSettingsItem(state.expandedSections.contains("prehraj")))
                     }
                 }
-                "ta3" -> {
-                    items.add(SettingsRow.SectionHeader("ta3", "TA3", state.expandedSections.contains("ta3")))
-                    if (state.expandedSections.contains("ta3")) {
-                        state.ta3Shows.forEach { items.add(SettingsRow.Ta3ShowItem(it, state.expandedItems.contains("ta3_${it.name}"))) }
-                    }
-                }
-                "stvr" -> {
-                    items.add(SettingsRow.SectionHeader("stvr", "STVR", state.expandedSections.contains("stvr")))
-                    if (state.expandedSections.contains("stvr")) {
-                        state.stvrShows.forEach { items.add(SettingsRow.StvrShowItem(it, state.expandedItems.contains("stvr_${it.name}"))) }
-                    }
-                }
-                "tyzden" -> {
-                    items.add(SettingsRow.SectionHeader("tyzden", ".TÝŽDEŇ", state.expandedSections.contains("tyzden")))
-                    if (state.expandedSections.contains("tyzden")) {
-                        state.tyzdenShows.forEach { items.add(SettingsRow.TyzdenShowItem(it, state.expandedItems.contains("tyzden_${it.name}"))) }
-                    }
-                }
                 "yt" -> {
                     items.add(SettingsRow.SectionHeader("yt", "YOUTUBE", state.expandedSections.contains("yt")))
                     if (state.expandedSections.contains("yt")) {
@@ -116,6 +94,11 @@ fun SettingsTab(
                         state.allYtChannels.filter { Joj24Scraper.handles(it) }
                             .forEach { items.add(SettingsRow.YtChannelItem(it, state.expandedItems.contains("yt_${it.name}"))) }
                     }
+                }
+                else -> SHOW_CHANNELS.find { it.key == sectionId }?.let { ch ->
+                    val expanded = ch.key in state.expandedSections
+                    items.add(SettingsRow.SectionHeader(ch.key, ch.label, expanded))
+                    if (expanded) state.shows[ch.tab].orEmpty().forEach { items.add(SettingsRow.ShowItem(ch, it, "${ch.key}_${it.name}" in state.expandedItems)) }
                 }
             }
         }
@@ -151,20 +134,10 @@ fun SettingsTab(
                 if (fromIdx >= 0 && toIdx >= 0) onMoveSection(fromIdx, toIdx)
             }
 
-            is SettingsRow.Ta3ShowItem -> {
-                val fromIdx = state.ta3Shows.indexOf(fromItem.show)
-                val toIdx = state.ta3Shows.indexOf((toItem as SettingsRow.Ta3ShowItem).show)
-                if (fromIdx >= 0 && toIdx >= 0) onMoveTa3Show(fromIdx, toIdx)
-            }
-            is SettingsRow.StvrShowItem -> {
-                val fromIdx = state.stvrShows.indexOf(fromItem.show)
-                val toIdx = state.stvrShows.indexOf((toItem as SettingsRow.StvrShowItem).show)
-                if (fromIdx >= 0 && toIdx >= 0) onMoveStvrShow(fromIdx, toIdx)
-            }
-            is SettingsRow.TyzdenShowItem -> {
-                val fromIdx = state.tyzdenShows.indexOf(fromItem.show)
-                val toIdx = state.tyzdenShows.indexOf((toItem as SettingsRow.TyzdenShowItem).show)
-                if (fromIdx >= 0 && toIdx >= 0) onMoveTyzdenShow(fromIdx, toIdx)
+            is SettingsRow.ShowItem -> {
+                val to = toItem as SettingsRow.ShowItem
+                val shows = state.shows[fromItem.channel.tab].orEmpty()
+                if (to.channel == fromItem.channel) onMoveShow(fromItem.channel, shows.indexOf(fromItem.show), shows.indexOf(to.show))
             }
             is SettingsRow.YtChannelItem -> {
                 val fromIdx = state.allYtChannels.indexOf(fromItem.channel)
@@ -272,7 +245,7 @@ fun SettingsTab(
                             )
                         }
                     }
-                    is SettingsRow.Ta3ShowItem -> {
+                    is SettingsRow.ShowItem -> {
                         Box(modifier = modifierBase) {
                             Row(
                                 modifier = Modifier
@@ -293,78 +266,6 @@ fun SettingsTab(
                                         Switch(
                                             checked = state.showEnabledMap[row.show.name] ?: true,
                                             onCheckedChange = { onShowToggle(row.show.name, it) },
-                                            enabled = state.autoDownloadEnabled,
-                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MaterialTheme.colorScheme.primary)
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.DragHandle,
-                                            contentDescription = "Drag",
-                                            modifier = Modifier.draggableHandle(),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    is SettingsRow.StvrShowItem -> {
-                        Box(modifier = modifierBase) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onToggleItem(row.rowKey) }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(row.show.displayName, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                    if (row.isExpanded) {
-                                        Text(row.show.url, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (row.isExpanded) {
-                                        Switch(
-                                            checked = state.stvrShowEnabledMap[row.show.name] ?: true,
-                                            onCheckedChange = { onStvrShowToggle(row.show.name, it) },
-                                            enabled = state.autoDownloadEnabled,
-                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MaterialTheme.colorScheme.primary)
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.DragHandle,
-                                            contentDescription = "Drag",
-                                            modifier = Modifier.draggableHandle(),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    is SettingsRow.TyzdenShowItem -> {
-                        Box(modifier = modifierBase) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onToggleItem(row.rowKey) }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(row.show.displayName, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                    if (row.isExpanded) {
-                                        Text(row.show.url, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (row.isExpanded) {
-                                        Switch(
-                                            checked = state.tyzdenShowEnabledMap[row.show.name] ?: true,
-                                            onCheckedChange = { onTyzdenShowToggle(row.show.name, it) },
                                             enabled = state.autoDownloadEnabled,
                                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MaterialTheme.colorScheme.primary)
                                         )

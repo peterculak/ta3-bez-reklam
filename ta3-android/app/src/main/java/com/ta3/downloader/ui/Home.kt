@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,9 +54,14 @@ import androidx.compose.ui.unit.sp
 import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.MainViewModel
+import com.ta3.downloader.FEEDS
+import com.ta3.downloader.NewestFeed
+import com.ta3.downloader.channelOf
+import com.ta3.downloader.inOrder
 import com.ta3.downloader.ShowRef
 import com.ta3.downloader.Tab
 import com.ta3.downloader.UiState
+import com.ta3.downloader.channelAt
 import com.ta3.downloader.player.FoundHistory
 import com.ta3.downloader.player.Playback
 import com.ta3.downloader.player.PlaybackPositions
@@ -76,14 +82,16 @@ private class InProgress(
 
 /** Every episode list the app has loaded right now, each in play order (newest first). */
 internal fun loadedLists(state: UiState): List<List<Episode>> =
-    listOf(state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes, state.jojEpisodes)
+    // a channel's newest episodes by show, so that one of a series is followed by the others of it
+    (state.open.filterKeys { it !in state.newest }.values.map { it.episodes } + state.newest.values.flatMap { l -> l.groupBy { it.showName }.values } +
+        listOf(state.ytEpisodes, state.jojEpisodes))
         .filter { it.isNotEmpty() }.map { sortNewestFirst(it) }
 
 @Composable
 private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgress> {
     val context = LocalContext.current
     val changes by PlaybackPositions.changes.collectAsState()
-    return remember(changes, state.downloadedFiles, state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes, state.jojEpisodes) {
+    return remember(changes, state.downloadedFiles, state.open, state.newest, state.ytEpisodes, state.jojEpisodes) {
         fun fraction(id: String, knownSeconds: Int = 0): Float? {
             val total = knownSeconds.takeIf { it > 0 }?.let { it * 1000L } ?: PlaybackPositions.lengthOf(context, id)
             return if (total > 0) (PlaybackPositions.resumeAt(context, id).toFloat() / total).coerceIn(0f, 1f) else null
@@ -94,7 +102,7 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         val fileUrls = files.map { it.episodeUrl }.toSet()
         val online = loadedLists(state).flatMap { list ->
             list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && started(e.url)) Triple(e, list, i) else null }
-        }
+        }.distinctBy { it.first.url }  // one that was on two channels
         fun at(id: String) = PlaybackPositions.savedAt(context, id)
         // Prehraj.to films and series played online (a downloaded one is among the files above)
         val prehraj = PrehrajHistory.all(context).mapNotNull { entry ->
@@ -133,6 +141,7 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
 fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val inProgress = rememberInProgress(state, vm)
+    val feeds = FEEDS.map { it to rememberNewest(it, state) }
     val newest = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles).take(15) }
     val channels = channelsOf(state)
     // "Pokračovať" edit mode (hold a card): cards shake and show ✕; back, a tap elsewhere or an empty row ends it
@@ -194,9 +203,12 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                 }
             }
         }
+        feeds.forEach { (feed, episodes) -> newestRow(feed, episodes, state) }
         channels.forEach { tab ->
             val shows = vm.showsOf(tab, state)
             when {
+                // its newest episodes are above, and its shows on its page
+                channelAt(tab)?.feed != null -> {}
                 shows.isNotEmpty() -> {
                     item(key = "h:${tab.name}") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
                     item(key = "r:${tab.name}") {
@@ -224,6 +236,41 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** A feed's episodes, each once, in order; null until they are known. */
+@Composable
+private fun rememberNewest(feed: NewestFeed, state: UiState): List<Episode>? {
+    val lists = feed.channels.map { state.newest[it.tab] ?: return null }
+    return remember(lists) { inOrder(lists.flatten().distinctBy { it.url }) }
+}
+
+/** What was on TV on the channels of [feed], newest first. */
+private fun LazyListScope.newestRow(feed: NewestFeed, episodes: List<Episode>?, state: UiState) {
+    if (episodes?.isEmpty() == true) return
+    item(key = "h:new:${feed.key}") { RowHeading(feed.title) }
+    item(key = "r:new:${feed.key}") {
+        val context = LocalContext.current
+        // its place is kept while the list comes for the first time
+        if (episodes == null) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), userScrollEnabled = false) {
+            items(3) { MediaCard(null, "", "Načítavam…", null, 240.dp, pending = true) {} }
+        } else LazyRow(state = rememberRowFromStart(episodes.map { it.url }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(episodes, key = { it.url }) { e ->
+                val channel = channelOf(e.showName)
+                val show = channel?.show(e.showName)?.displayName.orEmpty()
+                // "Televízne noviny 12. 12. 2026" says no more than the show and the day do
+                val about = e.title.takeUnless { it.startsWith(show) }
+                MediaCard(
+                    e.thumbnailUrl, show, listOfNotNull(formatWhen(e.date, e.time), about).joinToString(" · "), null, 240.dp,
+                    length = e.durationSeconds.takeIf { it > 0 }?.let(::formatDuration), logo = channel?.logo
+                ) {
+                    // after it come the older ones of the same show
+                    val list = episodes.filter { it.showName == e.showName }
+                    Playback.playShow(context, list, state.downloadedFiles, list.indexOf(e))
                 }
             }
         }

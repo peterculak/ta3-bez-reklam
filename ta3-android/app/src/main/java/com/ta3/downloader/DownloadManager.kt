@@ -77,9 +77,6 @@ class DownloadManager(private val context: Context) {
         private val musicTagMutex = kotlinx.coroutines.sync.Mutex()
         private val timesMutex = kotlinx.coroutines.sync.Mutex()
 
-        const val ROOT_TA3 = "TA3"
-        const val ROOT_STVR = "STVR"
-        const val ROOT_TYZDEN = "Tyzden"
         const val ROOT_JOJ = "JOJ"
         const val ROOT_JOJ24 = "JOJ24"
         const val ROOT_YOUTUBE = "YouTube"
@@ -107,23 +104,9 @@ class DownloadManager(private val context: Context) {
     private val deletedUrlsFile: File
         get() = File(context.filesDir, "deleted_episode_urls.json")
 
-    /**
-     * Public Downloads folder:  /sdcard/Download/TA3/<showName>/
-     * Visible to any file manager or media app on the device.
-     */
-    private fun showDownloadDir(showName: String): File {
+    private fun showDownloadDir(channel: ShowChannel, showName: String): File {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "$ROOT_TA3/$showName").also { it.mkdirs() }
-    }
-
-    private fun stvrDownloadDir(showName: String): File {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "$ROOT_STVR/$showName").also { it.mkdirs() }
-    }
-
-    private fun tyzdenDownloadDir(showName: String): File {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(base, "$ROOT_TYZDEN/$showName").also { it.mkdirs() }
+        return File(base, channel.show(showName)?.let(channel::folderOf) ?: "${channel.folder}/$showName").also { it.mkdirs() }
     }
 
     private fun jojDownloadDir(showName: String): File {
@@ -198,9 +181,7 @@ class DownloadManager(private val context: Context) {
     private fun configuredFolder(showName: String): File? {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         return when {
-            TA3_SHOWS.any { it.name == showName } -> File(base, "$ROOT_TA3/$showName")
-            STVR_SHOWS.any { it.name == showName } -> File(base, "$ROOT_STVR/$showName")
-            TYZDEN_SHOWS.any { it.name == showName } -> File(base, "$ROOT_TYZDEN/$showName")
+            channelOf(showName) != null -> channelOf(showName)!!.let { File(base, it.folderOf(it.show(showName)!!)) }
             else -> CustomChannelManager.getAllYouTubeChannels().find { it.name == showName }?.let {
                 if (Joj24Scraper.handles(it)) File(base, ROOT_JOJ24) else File(base, "$ROOT_YOUTUBE/$showName")
             }
@@ -214,7 +195,7 @@ class DownloadManager(private val context: Context) {
      */
     private fun knownFolders(registry: List<DownloadedFile>): List<Pair<File, String?>> {
         val shows = LinkedHashMap<String, MutableSet<String>>()
-        val configured = TA3_SHOWS.map { it.name } + STVR_SHOWS.map { it.name } + TYZDEN_SHOWS.map { it.name } +
+        val configured = SHOW_CHANNELS.flatMap { it.shows }.map { it.name } +
             CustomChannelManager.getAllYouTubeChannels().map { it.name }
         for (name in configured) configuredFolder(name)?.let { shows.getOrPut(it.path) { mutableSetOf() }.add(name) }
         for (f in registry) File(f.localPath).parentFile?.let { shows.getOrPut(it.path) { mutableSetOf() }.add(f.showName) }
@@ -503,17 +484,9 @@ class DownloadManager(private val context: Context) {
             savePendingDownloadsInternal(emptyList())
 
             // Also aggressively clean up the physical directories in case of orphaned files
-            val ta3Base = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TA3")
-            if (ta3Base.exists()) {
-                ta3Base.walkBottomUp().forEach { if (it.isFile) deletePhysicalFile(it.absolutePath) }
-            }
-            val stvrBase = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "STVR")
-            if (stvrBase.exists()) {
-                stvrBase.walkBottomUp().forEach { if (it.isFile) deletePhysicalFile(it.absolutePath) }
-            }
-            val tyzdenBase = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Tyzden")
-            if (tyzdenBase.exists()) {
-                tyzdenBase.walkBottomUp().forEach { if (it.isFile) deletePhysicalFile(it.absolutePath) }
+            for (channel in SHOW_CHANNELS) {
+                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), channel.folder)
+                    .takeIf { it.exists() }?.walkBottomUp()?.forEach { if (it.isFile) deletePhysicalFile(it.absolutePath) }
             }
             val prehrajBase = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Prehraj")
             if (prehrajBase.exists()) {
@@ -635,43 +608,23 @@ class DownloadManager(private val context: Context) {
         val episode = timed(episode)
 
         val isJoj24 = directUrl != null && Joj24Scraper.isJoj24Url(episode.url)
-        val isStvr = STVR_SHOWS.any { it.name == episode.showName }
-        val isTyzden = TYZDEN_SHOWS.any { it.name == episode.showName }
-        val isJoj = episode.url.contains("joj.sk")
+        // JOJ archív's shows have no channel here: their name is their title already
+        val channel = if (isJoj24) null else channelOf(episode.showName) ?: Ta3Channel.takeUnless { episode.url.contains("joj.sk") }
 
         // 1. Resolve the m3u8 URL
         val m3u8Url = if (isJoj24) {
             // plain MP4 file; the smallest rendition is enough because only the audio track is kept (-vn below)
             Joj24Scraper.resolveDownloadUrl(directUrl!!)
-        } else if (isStvr) {
-            StvScraper.resolveM3u8(episode.url)
-        } else if (isTyzden) {
-            TyzdenScraper.resolveMp3Url(episode.url)
-        } else if (isJoj) {
-            JojScraper.resolvePlayableUrl(episode.url)
-        } else {
-            Scraper.resolveM3u8(episode.url)
-        }
+        } else PlayResolver.resolveShow(episode)
         onProgress(0.05f)
 
         // 2. Look up the display name for the show (e.g. "Tlačové besedy")
-        //    For JOJ, episode.showName already IS the display name (e.g. "Nevinní") — there's
-        //    no fixed show list to look it up in, see JojScraper/JojShow.
-        val showDisplayName = (if (isJoj24) {
-            YOUTUBE_CHANNELS.find { it.name == episode.showName }?.displayName
-        } else if (isStvr) {
-            STVR_SHOWS.find { it.name == episode.showName }?.displayName
-        } else if (isTyzden) {
-            TYZDEN_SHOWS.find { it.name == episode.showName }?.displayName
-        } else if (isJoj) {
-            episode.showName
-        } else {
-            TA3_SHOWS.find { it.name == episode.showName }?.displayName
-        }) ?: episode.showName
+        val showDisplayName = (if (isJoj24) YOUTUBE_CHANNELS.find { it.name == episode.showName }?.displayName
+            else channel?.show(episode.showName)?.displayName) ?: episode.showName
 
         // 3. Build output path — we don't need date/time in the filename anymore
         //    because it's properly embedded in the metadata for music apps to sort by.
-        val safeTitle = episode.title
+        val safeTitle = (channel?.fileTitle(episode) ?: episode.title)
             .replace(Regex("[^a-zA-Z0-9áäčďéíľĺňóôŕšťúýžÁÄČĎÉÍĽĹŇÓÔŔŠŤÚÝŽ ._-]"), "")
             .trim()
             .replace(" ", "_")
@@ -680,17 +633,9 @@ class DownloadManager(private val context: Context) {
         val ext = if (isMp3) "mp3" else "m4a"
         val fileName = "${safeTitle}.$ext"
         
-        val outFile = if (isJoj24) {
-            File(joj24DownloadDir(), fileName)
-        } else if (isStvr) {
-            File(stvrDownloadDir(episode.showName), fileName)
-        } else if (isTyzden) {
-            File(tyzdenDownloadDir(episode.showName), fileName)
-        } else if (isJoj) {
-            File(jojDownloadDir(episode.showName), fileName)
-        } else {
-            File(showDownloadDir(episode.showName), fileName)
-        }
+        val outFile = if (isJoj24) File(joj24DownloadDir(), fileName)
+            else if (channel != null) File(showDownloadDir(channel, episode.showName), fileName)
+            else File(jojDownloadDir(episode.showName), fileName)
 
         if (outFile.exists()) outFile.delete()
 

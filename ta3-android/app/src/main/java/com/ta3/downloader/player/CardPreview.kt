@@ -70,7 +70,7 @@ import com.ta3.downloader.AppLogger
 import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.PlayResolver
-import com.ta3.downloader.TYZDEN_SHOWS
+import com.ta3.downloader.channelOf
 import com.ta3.downloader.ui.LocalScreenShown
 import com.ta3.downloader.ui.Motion
 import com.ta3.downloader.ui.Picture
@@ -534,7 +534,7 @@ internal fun openCard(context: Context, video: CardVideo, episode: Episode, file
 }
 
 /** There is no video of it anywhere. */
-internal fun isPodcast(episode: Episode) = TYZDEN_SHOWS.any { it.name == episode.showName }
+internal fun isPodcast(episode: Episode) = channelOf(episode.showName)?.soundOnly == true
 
 /** Takes the picture up and lets go of it when the player shows its own. Goes over everything, the player's page too. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

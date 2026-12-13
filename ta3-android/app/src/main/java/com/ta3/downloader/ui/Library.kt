@@ -39,6 +39,7 @@ import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.ShowRef
 import com.ta3.downloader.Tab
 import com.ta3.downloader.UiState
+import com.ta3.downloader.channelAt
 import com.ta3.downloader.player.HeroVideo
 
 /*
@@ -50,21 +51,19 @@ import com.ta3.downloader.player.HeroVideo
 fun channelsOf(state: UiState): List<Tab> = state.mainTabs.filter { it != Tab.DOWNLOADS && it != Tab.SETTINGS }
 
 fun channelName(tab: Tab): String = when (tab) {
-    Tab.EPISODES -> "TA3"
-    Tab.STVR -> "STVR"
-    Tab.TYZDEN -> ".týždeň"
     Tab.YOUTUBE -> "YouTube"
     Tab.JOJ24 -> "JOJ24"
     Tab.JOJ -> "JOJ archív"
     Tab.PREHRAJ -> "Prehraj.to"
     Tab.DOWNLOADS -> "Stiahnuté"
     Tab.SETTINGS -> "Nastavenia"
+    else -> channelAt(tab)?.label.orEmpty()
 }
 
-/** The channel's logo, taken from its first show (so a new show source brings its own), or null. */
+/** The channel's logo, or null. */
 fun channelLogo(tab: Tab, vm: MainViewModel): Any? = when (tab) {
     Tab.PREHRAJ -> ChannelLogos.fixedLogo("prehraj")
-    else -> vm.showsOf(tab).firstOrNull()?.let { ChannelLogos.fixedLogo(it.name) }
+    else -> channelAt(tab)?.logo ?: vm.showsOf(tab).firstOrNull()?.let { ChannelLogos.fixedLogo(it.name) }
 }
 
 /** What's under a channel's name: "6 relácií", or what the channel is when it isn't a list of shows. */
