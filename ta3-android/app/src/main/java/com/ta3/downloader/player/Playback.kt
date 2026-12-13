@@ -109,14 +109,14 @@ object Playback {
     }
 
     /**
-     * Loads [files] into the player, paused, on [at] (a file's path) or else the first, where it was left: Stiahnuté's
-     * player opening on its list. Nothing changes when that list is loaded already.
+     * Loads [files] into the player on [at] (a file's path) or else the first, where it was left: Stiahnuté's player
+     * opening on its list. Paused, unless it is to [play]. Nothing changes when that list is loaded already.
      */
-    fun loadFiles(context: Context, files: List<DownloadedFile>, at: String? = null) {
+    fun loadFiles(context: Context, files: List<DownloadedFile>, at: String? = null, play: Boolean = false) {
         val queue = files.filter { File(it.localPath).exists() }
         if (queue.isEmpty()) return
         val items = queue.map(::itemFor)
-        start(context, items, items.indexOfFirst { it.mediaId == at }.coerceAtLeast(0), open = false, play = false, downloads = true)
+        start(context, items, items.indexOfFirst { it.mediaId == at }.coerceAtLeast(0), open = false, play = play, downloads = true)
     }
 
     private fun whenOf(item: MediaItem) = item.mediaMetadata.extras?.getString(EXTRA_WHEN).orEmpty()

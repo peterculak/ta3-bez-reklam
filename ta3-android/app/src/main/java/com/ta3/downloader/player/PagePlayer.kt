@@ -21,6 +21,8 @@ import java.io.File
 @Composable
 internal fun PagePlayer(
     files: List<DownloadedFile>, shown: Boolean, bottomInset: Dp, coming: String?, onSmall: () -> Unit,
+    /** Asked as the list is loaded: whether it plays at once. */
+    plays: () -> Boolean,
     content: @Composable (focused: Boolean, bottomPadding: Dp) -> Unit
 ) {
     val context = LocalContext.current
@@ -28,8 +30,9 @@ internal fun PagePlayer(
     PagePlayer(shown, bottomInset, loadKey = listed.takeIf { it.isNotEmpty() }, load = { c ->
         val queue = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
         val currentId = c.currentMediaItem?.mediaId
+        val play = plays() && Tv.device == null
         when {
-            queue == listed && c.playbackState != Player.STATE_IDLE -> {}
+            queue == listed && c.playbackState != Player.STATE_IDLE -> if (play) c.play()
             Tv.device != null && c.mediaItemCount > 0 -> {}   // a look at the list doesn't stop the TV
             // playing one of them: carry on, past any that were deleted
             currentId in listed && c.isPlaying ->
@@ -38,9 +41,9 @@ internal fun PagePlayer(
             currentId != null && gone(currentId) -> {
                 val i = c.currentMediaItemIndex
                 val next = queue.drop(i + 1).firstOrNull { it in listed } ?: queue.take(i).lastOrNull { it in listed }
-                Playback.loadFiles(context, files, at = next)
+                Playback.loadFiles(context, files, at = next, play = play)
             }
-            else -> Playback.loadFiles(context, files, at = currentId)
+            else -> Playback.loadFiles(context, files, at = currentId, play = play)
         }
     }, onSmall = onSmall, coming = coming) { _, _ -> content(focused, bottomPadding) }
 }

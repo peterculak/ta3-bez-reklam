@@ -898,6 +898,10 @@ fun DownloadsTab(
         marked?.takeIf { it != nowPlaying?.id && nowPlaying?.id?.let { com.ta3.downloader.player.gone(it) } != true }
             ?.let { path -> sortedDownloads.firstOrNull { java.io.File(it.localPath).absolutePath == path } }?.let(::downloadedThumbnail)
     }
+    // opening the page plays what is on top, once for each look: a changed pill or a deleted episode starts nothing
+    val opening = remember(look.count) { booleanArrayOf(true) }
+    val plays = { (opening[0] && com.ta3.downloader.player.OnlineVideo.previews).also { opening[0] = false } }
+    val playing by com.ta3.downloader.player.PlaybackService.playing.collectAsState()
     // the list for behind the picture is built once the page has settled, not in the middle of the swipe
     var behind by remember { mutableStateOf(false) }
     LaunchedEffect(shown) { if (shown) { kotlinx.coroutines.delay(600); behind = true } }
@@ -917,16 +921,16 @@ fun DownloadsTab(
             LibraryTitle("Stiahnuté")
             chips()
             tip()
-            DownloadsList(rows, marked, sortedDownloads.size, channel, look.count, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
+            DownloadsList(rows, marked, playing, sortedDownloads.size, channel, look.count, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
                 openRow, onOpenRow, onOpen = onOpen, onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true })
         }
     }
     if (playable) {
-        com.ta3.downloader.player.PagePlayer(sortedDownloads, shown && !small && !com.ta3.downloader.player.PlayerPage.open, bottomBar, coming, onSmall = { small = true }) { focused, bottomPadding ->
+        com.ta3.downloader.player.PagePlayer(sortedDownloads, shown && !small && !com.ta3.downloader.player.PlayerPage.open, bottomBar, coming, onSmall = { small = true }, plays = plays) { focused, bottomPadding ->
             Column {
                 chips()
                 tip()
-                DownloadsList(rows, marked, sortedDownloads.size, channel, look.count, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
+                DownloadsList(rows, marked, playing, sortedDownloads.size, channel, look.count, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
                     onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f) },
                     onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true })
             }
@@ -937,7 +941,7 @@ fun DownloadsTab(
 /** Stiahnuté's list: the count of finished ones ([finished]) and Vymazať všetko, then the rows. [look]: see [DownloadRows]. */
 @Composable
 private fun DownloadsList(
-    rows: List<DownloadRow>, marked: String?, finished: Int, channel: String?, look: Int, listState: androidx.compose.foundation.lazy.LazyListState,
+    rows: List<DownloadRow>, marked: String?, playing: Boolean, finished: Int, channel: String?, look: Int, listState: androidx.compose.foundation.lazy.LazyListState,
     padding: PaddingValues, scrollable: Boolean, openRow: String?, onOpenRow: (String?) -> Unit, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit,
     onCancel: (ActiveDownload) -> Unit, onRetry: (ActiveDownload) -> Unit, onClearAll: () -> Unit
 ) {
@@ -1002,7 +1006,7 @@ private fun DownloadsList(
                         label = if (active != null && active.status != DownloadStatus.FAILED) "Zrušiť" else "Vymazať",
                         icon = if (active != null && active.status != DownloadStatus.FAILED) Icons.Default.Close else Icons.Outlined.Delete
                     ) {
-                        DownloadedFileCard(file, active, current = active == null && marked == java.io.File(file.localPath).absolutePath,
+                        DownloadedFileCard(file, active, current = active == null && marked == java.io.File(file.localPath).absolutePath, playing = playing,
                             onCancel = { moved = true; active?.let(onCancel) },
                             onOpen = {
                                 when {
@@ -1025,6 +1029,8 @@ fun DownloadedFileCard(
     active: ActiveDownload?,
     /** Loaded in the player on top: marked as in the player's own episode list. */
     current: Boolean,
+    /** The player isn't paused. */
+    playing: Boolean,
     onCancel: () -> Unit,
     onOpen: (DownloadedFile) -> Unit
 ) {
@@ -1056,7 +1062,7 @@ fun DownloadedFileCard(
                 // as on the show pages: "Prehráva sa" takes the length's place, so the row keeps its height
                 else Text(
                     androidx.compose.ui.text.buildAnnotatedString {
-                        if (current) {
+                        if (current && playing) {
                             pushStyle(androidx.compose.ui.text.SpanStyle(color = accent)); append("Prehráva sa"); pop()
                         } else durationSec?.let { append(formatDuration(it)) }
                         if (length > 0) append(" · ")

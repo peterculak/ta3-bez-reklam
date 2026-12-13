@@ -37,6 +37,24 @@ class PlaybackService : MediaSessionService() {
     /** Online episodes whose stream is being looked up, by media id. */
     private val resolving = mutableSetOf<String>()
 
+    /** Keeps [playing] true to the player of the session (the phone's or the TV's). */
+    private fun notePlaying() {
+        val p = session?.player
+        val now = p != null && p.playWhenReady && p.mediaItemCount > 0 &&
+            (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING || resolving.isNotEmpty())
+        if (_playing.value && !now) stoppedMs = System.currentTimeMillis()
+        _playing.value = now
+    }
+
+    companion object {
+        private val _playing = kotlinx.coroutines.flow.MutableStateFlow(false)
+        /** Something plays (or is about to), here or on the TV. Can be read from any thread. */
+        val playing: kotlinx.coroutines.flow.StateFlow<Boolean> = _playing
+        /** When it last stopped or was paused. */
+        @Volatile var stoppedMs = 0L
+            private set
+    }
+
     private val saver = object : Runnable {
         override fun run() {
             session?.player?.let { if (it.isPlaying) save(it) }
@@ -73,6 +91,7 @@ class PlaybackService : MediaSessionService() {
     /** Keeps positions and looks up streams; the phone's player and the TV ([TvPlayer]) both report here. */
     private fun listenerFor(player: Player) = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) save(player) }
+        override fun onEvents(player: Player, events: Player.Events) = notePlaying()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // The previous episode played to its end: next time it starts from the beginning
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) currentId?.let { PlaybackPositions.markFinished(this@PlaybackService, it) }
@@ -127,6 +146,7 @@ class PlaybackService : MediaSessionService() {
             to.prepare()
         }
         session?.player = to
+        notePlaying()
     }
 
     /** Looks up the streams of the playing episode and the next one, if they are online placeholders. */
@@ -152,6 +172,7 @@ class PlaybackService : MediaSessionService() {
                 null
             }
             resolving.remove(item.mediaId)
+            handler.post(::notePlaying) // after what follows has been done with it
             // the queue may have changed meanwhile: find the item again
             val at = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == item.mediaId } ?: return@launch
             val isCurrent = at == player.currentMediaItemIndex
@@ -208,6 +229,7 @@ class PlaybackService : MediaSessionService() {
         tv = null
         phone = null
         session = null
+        notePlaying()
         super.onDestroy()
     }
 }

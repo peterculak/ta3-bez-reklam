@@ -122,7 +122,7 @@ object OnlineVideo {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
             )
             Choices(
-                "Ukážky videí", "Videá, ktoré nie sú stiahnuté, sa v zozname epizód a na stránke kanála prehrávajú samy. Cez mobilné dáta sa tým minie viac dát.",
+                "Ukážky videí", "Videá, ktoré nie sú stiahnuté, sa v zozname epizód a na stránke kanála prehrávajú samy. Stiahnuté sa spustia hneď po otvorení. Cez mobilné dáta sa tým minie viac dát.",
                 previewsOnWifi, { previewsOnWifi = it; s.previewsOnWifi = it; noticeDone(context) },
                 previewsOnMobile, { previewsOnMobile = it; s.previewsOnMobile = it; noticeDone(context) },
                 Modifier.drawBehind { if (lit.value > 0f) drawRect(light, alpha = 0.22f * lit.value) }
