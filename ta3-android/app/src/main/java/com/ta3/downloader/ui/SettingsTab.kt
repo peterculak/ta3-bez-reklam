@@ -73,6 +73,7 @@ fun SettingsTab(
     val list = remember(state) {
         val items = mutableListOf<SettingsRow>()
         items.add(SettingsRow.Static("system_settings"))
+        items.add(SettingsRow.Static("online_video"))
         items.add(SettingsRow.Static("storage_access"))
         items.add(SettingsRow.Static("storage_settings"))
         items.add(SettingsRow.Static("app_update"))
@@ -557,6 +558,7 @@ fun RenderStaticSection(
             }
         }
         "app_update" -> UpdateCard()
+        "online_video" -> com.ta3.downloader.player.OnlineVideo.SettingsCard()
         "storage_access" -> StorageAccessCard()
         "storage_settings" -> {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material3.Icon
@@ -601,6 +602,23 @@ internal fun PortraitPlayer(
             OnlinePictureView(picture, mini, playing)
             if (mini != null) card?.let { if (it.landed) TakeoverPicture(it) else Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else 1f }.background(Color.Black)) }   // still on its way
             TvLabel(Modifier.align(Alignment.BottomStart))
+            // a still picture says why it is one; not in the corner, where it couldn't be read
+            val tracks = c.currentTracks
+            val still = if (Tv.device != null || picture.showing || !loaded || card?.frame != null) null
+                else if (picture.loading) "Načítava sa video"
+                else if (!tracks.isEmpty && !tracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO)) "Iba zvuk" else null
+            var said by remember { mutableStateOf("") }
+            if (still != null && said != still) said = still
+            val saying by animateFloatAsState(if (still != null) 1f else 0f, com.ta3.downloader.ui.Motion.change(), label = "still")
+            if (saying > 0f) PictureLabel(
+                if (said == "Iba zvuk") Icons.Filled.Headphones else null, said,
+                Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = if (small() > 0f) 0f else saying }
+            )
+            // where the picture comes from: as it begins, and with the controls
+            var fresh by remember(c.currentMediaItem?.mediaId) { mutableStateOf(true) }
+            if (picture.showing) LaunchedEffect(c.currentMediaItem?.mediaId) { delay(3_000); fresh = false }
+            val online by animateFloatAsState(if (picture.showing && (fresh || controlsVisible)) 1f else 0f, com.ta3.downloader.ui.Motion.change(), label = "online")
+            if (online > 0f) OnlineLabel(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = if (small() > 0f) 0f else online })
             if (onPage) BoxWithConstraints(Modifier.fillMaxSize()) {
                 val half = constraints.maxWidth / 2f
                 Box(

@@ -14,7 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -251,7 +251,7 @@ private fun SheetRow(
                     if (picture != null) Picture(picture, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce)
                     else Icon(Icons.Outlined.Movie, null, tint = muted.copy(alpha = 0.5f), modifier = Modifier.align(Alignment.Center).size(28.dp))
                     if (playing) Icon(
-                        Icons.Filled.PlayArrow, null, tint = Color.White,
+                        Icons.Filled.GraphicEq, null, tint = Color.White,
                         modifier = Modifier.align(Alignment.Center).size(32.dp).clip(CircleShape).background(accent).padding(4.dp)
                     )
                     if (finished && !playing) Icon(

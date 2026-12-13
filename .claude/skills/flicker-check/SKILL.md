@@ -7,7 +7,9 @@ description: Record the Android app on the phone and find flicker, layout shifts
 
 1. Build and install a **release** build (debug is several times slower): `./gradlew assembleRelease` in `ta3-android`, then `adb install -r app/build/outputs/apk/release/app-arm64-v8a-release.apk`. Never uninstall: that deletes the user's downloads.
 2. Ask the user to leave the phone alone while it runs; if it is locked, ask them to unlock it.
-3. Run `.claude/skills/flicker-check/run.sh` (all scenarios, a few minutes: run it in the background) or name some: `run.sh tabs pills`. With `--compare <folder of an earlier run>` the earlier totals are printed below the new ones.
+3. Run **only what the change touches**: `run.sh cards`, one or two names, about half a minute each. `run.sh` without names lists them. For something no scenario covers: `run.sh --do 'K; sleep 1; t 258 552; sleep 2; E Relácie'` (helpers are explained in `scenarios.txt`). `run.sh all` takes minutes: only before a release or after a change to navigation or motion as a whole, in the background. With `--compare <folder of an earlier run>` the earlier totals are printed below the new ones.
+   Which one: show page cards `cards`, `cardsjoj`; a picture growing into its page `grow`, `growjoj`, `growback`, `growhome`; small player `mini`; Stiahnuté `pills`; tabs `tabs`, `fast`, `back`; loading `cold`, `first`, `browse`, `shows`, `channels`; Hľadať `search`.
+   `OFF COURSE` means that the taps missed: the numbers of that scenario mean nothing. Fix the steps and run it again.
 4. Look at the pictures in `shots/` of every change that is reported. The numbers only say where to look.
 
 ## Reading the report

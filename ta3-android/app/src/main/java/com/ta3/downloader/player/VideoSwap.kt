@@ -22,6 +22,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.session.MediaController
@@ -44,6 +45,15 @@ import kotlin.math.abs
 object VideoSwap {
     /** The listener asked for video; carries on to the next downloaded episode until switched back. */
     var wanted by mutableStateOf(false)
+    /** ... with the Video / Audio button; else it is the setting that did ([OnlineVideo]), which minds the network. */
+    var byHand by mutableStateOf(false)
+    /** Off while the phone is on a network the setting does not allow, and on again after. */
+    val on get() = wanted && (byHand || OnlineVideo.allowed)
+
+    /** Something else begins to play. [listening]: from Stiahnuté, where a download is for its sound. */
+    fun begin(listening: Boolean) {
+        if (!listening) { wanted = true; byHand = false } else if (!byHand) wanted = false
+    }
 
     /** A silent player that shows [episode] already, from [address]: a card's on the show's page ([CardPreview]). */
     internal class Handed(val episode: String, val address: String, val player: ExoPlayer)
@@ -60,13 +70,18 @@ class OnlinePicture(val player: ExoPlayer?, val showing: Boolean, val loading: B
 
 private const val TAG = "VideoSwap"
 
-/** A player for the picture alone, paused at [at]: the sound isn't even decoded. */
+internal val CARD_SOUND = androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+
+/** A player for the picture alone, paused at [at]: the sound isn't even decoded. [card]: only some seconds
+ * are loaded ahead, and the sound is there but off, so that it can be turned on without a halt. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun silentPlayer(context: android.content.Context, address: String, at: Long = 0): ExoPlayer = ExoPlayer.Builder(context)
+internal fun silentPlayer(context: android.content.Context, address: String, at: Long = 0, card: Boolean = false): ExoPlayer = ExoPlayer.Builder(context)
     .setMediaSourceFactory(Playback.mediaSourceFactory(context))
+    .apply { if (card) setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 10_000, 250, 1_000).build()) }
     .build().apply {
         volume = 0f
-        trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+        if (card) setAudioAttributes(CARD_SOUND, false)
+        else trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
         setSeekParameters(SeekParameters.EXACT)
         playWhenReady = false
         setMediaItem(MediaItem.fromUri(address), at)
@@ -82,10 +97,10 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
     val episode = remember(item?.mediaId, Tv.device) {
         if (Tv.device != null) null else Playback.onlineEpisodeOf(item) // a TV shows the video itself
     }
-    val want = VideoSwap.wanted && episode != null
+    var failed by remember(item?.mediaId) { mutableStateOf(false) }
+    val want = VideoSwap.on && episode != null && !failed
 
     var url by remember(item?.mediaId) { mutableStateOf(VideoSwap.handedFor(episode?.url)?.address) }
-    var failed by remember(item?.mediaId) { mutableStateOf(false) }
     LaunchedEffect(item?.mediaId, want) {
         if (!want || url != null || failed) return@LaunchedEffect
         url = try {
@@ -94,7 +109,7 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
             AppLogger.e(TAG, "No online video for ${episode?.url}: ${e.message}")
             failed = true
             android.widget.Toast.makeText(context, "Video sa nepodarilo načítať", android.widget.Toast.LENGTH_SHORT).show()
-            VideoSwap.wanted = false
+            if (VideoSwap.byHand) VideoSwap.wanted = false   // else the next episode tries again
             null
         }
     }
@@ -224,19 +239,19 @@ internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null
 @Composable
 internal fun VideoAudioButton(picture: OnlinePicture, touch: () -> Unit) {
     if (!picture.available) return
-    androidx.compose.material3.TextButton(onClick = { touch(); VideoSwap.wanted = !VideoSwap.wanted }) {
+    androidx.compose.material3.TextButton(onClick = { touch(); VideoSwap.wanted = !VideoSwap.on; VideoSwap.byHand = true }) {
         if (picture.loading) androidx.compose.material3.CircularProgressIndicator(
             color = androidx.compose.ui.graphics.Color.White, strokeWidth = androidx.compose.ui.unit.Dp(2f),
             modifier = androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(18f))
         ) else androidx.compose.material3.Icon(
-            if (VideoSwap.wanted) androidx.compose.material.icons.Icons.Filled.Headphones
+            if (VideoSwap.on) androidx.compose.material.icons.Icons.Filled.Headphones
             else androidx.compose.material.icons.Icons.Filled.Videocam,
             null, tint = androidx.compose.ui.graphics.Color.White,
             modifier = androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(20f))
         )
         androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(6f)))
         androidx.compose.material3.Text(
-            if (VideoSwap.wanted) "Audio" else "Video",
+            if (VideoSwap.on) "Audio" else "Video",
             color = androidx.compose.ui.graphics.Color.White, fontSize = androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp)
         )
     }

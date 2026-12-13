@@ -45,6 +45,10 @@ object Motion {
     /** A small thing changing in its place: a picture that has loaded, a ring, a bar. */
     fun <T> change(): FiniteAnimationSpec<T> = tween(SHORT4, easing = Standard)
     fun <T> pictureLoaded(): FiniteAnimationSpec<T> = tween(SHORT3, easing = Standard)
+    /** The ground under the card whose turn it is, coming and going: even, so that it is seen to grow rather than be there. */
+    fun <T> ground(): FiniteAnimationSpec<T> = tween(MEDIUM3, easing = Blend)
+    /** The answer to a finger: seen at once. */
+    fun <T> touched(): FiniteAnimationSpec<T> = tween(SHORT3, easing = StandardDecelerate)
     /** Rows and notices moving to another place. */
     fun <T> move(): FiniteAnimationSpec<T> = tween(MEDIUM1, easing = Standard)
     fun <T> enter(): FiniteAnimationSpec<T> = tween(MEDIUM1, easing = StandardDecelerate)

@@ -13,6 +13,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         com.ta3.downloader.ui.MediaDuration.init(this)
         FirstFrame.start(this)
         BroadcastTimes.init(this)
+        com.ta3.downloader.player.OnlineVideo.start(this)
         Thread { StaleTempCleaner.run(this); com.ta3.downloader.player.TvVideos.clear(this) }.start()
         Thread { CustomChannelManager.purgeRetiredChannels().let { if (it > 0) AppLogger.i("TA3App", "Removed $it retired channel(s) from the saved channel list") } }.start()
         AppLogger.isEnabled = AppSettings(this).loggingEnabled

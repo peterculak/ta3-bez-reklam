@@ -114,6 +114,14 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_WIFI_ONLY, true)
         set(v) = prefs.edit { putBoolean(KEY_WIFI_ONLY, v) }
 
+    /** An episode downloaded as sound is opened with its video from the internet. */
+    var onlineVideoOnWifi: Boolean
+        get() = prefs.getBoolean("online_video_wifi", true)
+        set(v) = prefs.edit { putBoolean("online_video_wifi", v) }
+    var onlineVideoOnMobile: Boolean
+        get() = prefs.getBoolean("online_video_mobile", false)
+        set(v) = prefs.edit { putBoolean("online_video_mobile", v) }
+
     // ─── Auto-delete ────────────────────────────────────────────────────────────
 
     var autoDeleteEnabled: Boolean

@@ -504,7 +504,9 @@ object Playback {
         withController(context) { c ->
             val sameQueue = at == null && c.mediaItemCount == items.size &&
                 items.indices.all { c.getMediaItemAt(it).mediaId == items[it].mediaId }
-            if (sameQueue && c.currentMediaItemIndex == i) {
+            val loaded = sameQueue && c.currentMediaItemIndex == i
+            if (play && !loaded) VideoSwap.begin(listening = downloads)
+            if (loaded) {
                 // already loaded: just carry on
                 if (c.playbackState == Player.STATE_IDLE) c.prepare()
             } else if (sameQueue) {
@@ -541,6 +543,7 @@ object Playback {
     /** Stops and clears the player (the bar's close button). */
     fun stop(context: Context) = withController(context) { c ->
         savePlace(context, c)
+        c.currentMediaItem?.let { CardPreview.close(listOf(it.mediaId, addressOf(it))) }
         c.pause()
         c.clearMediaItems()
         c.stop()

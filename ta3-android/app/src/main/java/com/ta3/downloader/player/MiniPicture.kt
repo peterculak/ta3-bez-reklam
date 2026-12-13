@@ -483,7 +483,7 @@ internal fun MiniPictureControls(mini: MiniPicture, c: MediaController, playing:
 
 /** 36 dp dark see-through circle, 6 dp from the edges; a touch area of 48 dp around it. */
 @Composable
-private fun MiniButton(icon: ImageVector, label: String, modifier: Modifier, sign: () -> Float, circle: () -> Float, onClick: () -> Unit) {
+internal fun MiniButton(icon: ImageVector, label: String, modifier: Modifier, sign: () -> Float, circle: () -> Float, onClick: () -> Unit) {
     Box(
         modifier.size(48.dp).clickable(interactionSource = null, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material3.Icon
@@ -483,7 +484,7 @@ internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPictur
             Row {
                 Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
                     com.ta3.downloader.ui.Picture(item.mediaMetadata.artworkUri, Modifier.fillMaxSize())
-                    if (playing) Icon(Icons.Filled.PlayArrow, null, tint = Color.White,
+                    if (playing) Icon(Icons.Filled.GraphicEq, null, tint = Color.White,
                         modifier = Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(accent).padding(4.dp))
                 }
                 Spacer(Modifier.width(12.dp))
@@ -588,7 +589,7 @@ private fun PanelCard(item: MediaItem, playing: Boolean, liveFraction: Float?, t
             Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     playing -> {
-                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp).clip(CircleShape).background(accent).padding(3.dp))
+                        Icon(Icons.Filled.GraphicEq, null, tint = Color.White, modifier = Modifier.size(30.dp).clip(CircleShape).background(accent).padding(3.dp))
                         if (!showPicture) { Spacer(Modifier.width(8.dp)); Text("Prehráva sa", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                     }
                     finished -> {

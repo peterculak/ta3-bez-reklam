@@ -271,12 +271,19 @@ private fun Choice(icon: ImageVector, text: String, onClick: () -> Unit) {
 @Composable
 internal fun TvLabel(modifier: Modifier) {
     val device = Tv.device ?: return
+    PictureLabel(Icons.Filled.CastConnected, Tv.status(device), modifier)
+}
+
+/** A few words on a picture about how it plays. No [icon]: something is on its way, and a ring turns. */
+@Composable
+internal fun PictureLabel(icon: androidx.compose.ui.graphics.vector.ImageVector?, text: String, modifier: Modifier) {
     Row(
         modifier.padding(12.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.CastConnected, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        if (icon != null) Icon(icon, null, tint = Color.White, modifier = Modifier.size(16.dp))
+        else androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
         Spacer(Modifier.width(8.dp))
-        Text(Tv.status(device), color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

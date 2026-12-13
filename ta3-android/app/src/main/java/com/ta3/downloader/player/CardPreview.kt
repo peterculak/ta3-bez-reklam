@@ -1,34 +1,52 @@
 package com.ta3.downloader.player
 
 import android.content.Context
-import android.net.ConnectivityManager
 import android.net.Uri
 import android.view.TextureView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -57,6 +75,7 @@ import com.ta3.downloader.TYZDEN_SHOWS
 import com.ta3.downloader.ui.LocalScreenShown
 import com.ta3.downloader.ui.Motion
 import com.ta3.downloader.ui.Picture
+import com.ta3.downloader.ui.PictureTint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -64,12 +83,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.math.abs
 
 /*
- * An episode's card on its show's page: the first one plays silently in its place, and a tap on any of them makes its
+ * An episode's card on its show's page: the one properly in view plays silently in its place, and a tap on any of them makes its
  * picture grow into the player on top ([PlayerStage]), which carries on from the same moment, with sound.
  *
- * The silent video has a player of its own, so whatever the app plays is left alone and no place is remembered for an
+ * The card whose turn it is has a coloured ground and a speaker, which turns the sound on for it and the ones after it.
+ *
+ * The video has a player of its own, so whatever the app plays is left alone and no place is remembered for an
  * episode nobody opened. After a tap its last frame flies up and stays until the app's player shows its own first one.
  */
 
@@ -106,6 +128,17 @@ internal object CardPreview {
     var takeover by mutableStateOf<Takeover?>(null)
         private set
 
+    /** Episodes the small player was closed on, until the app is started anew. Their cards play only when tapped. */
+    val closed = mutableStateMapOf<String, Unit>()
+    /** The cards of the page on the screen. */
+    val pages = mutableSetOf<PageCards>()
+
+    /** The small player is closed on the episode with these [ids]. */
+    fun close(ids: List<String>) {
+        ids.forEach { closed[it] = Unit }
+        pages.forEach { it.hush() }
+    }
+
     /** Starts the movement; before the player's page opens, which then comes with it. */
     fun begin(context: Context, t: Takeover) {
         takeover?.let(::end)
@@ -134,6 +167,8 @@ internal object CardPreview {
 private const val TAG = "CardPreview"
 /** The page has come to rest before its card starts. */
 private const val START_AFTER_MS = 450L
+/** The still picture is back over a video that stopped. */
+private const val FADE_MS = 300L
 /** Addresses of streams stop working after hours; one this old is looked up again. */
 private const val ADDRESS_GOOD_MS = 30 * 60_000L
 
@@ -143,67 +178,201 @@ internal class CardVideo {
     var showing by mutableStateOf(false)
     var view: TextureView? = null
     var at: LayoutCoordinates? = null
-    var seen by mutableStateOf(false)
     var address: String? = null
     var addressAt = 0L
-    /** Where it was when the card was scrolled away or the app left. */
+    /** Where it was when another card took over, this one was scrolled away or the app left. */
     var heldAt: Long? = null
     /** It can't be played here, or it has played to its end. */
     var over by mutableStateOf(false)
+    /** [player] has a picture. */
+    var drawn = false
+    /** It is this card's turn; else [player] only stands ready. */
+    var plays = false
+    /** There is no picture in it: a podcast. */
+    var soundOnly by mutableStateOf(false)
+    /** It starts, or has started, by itself; else a card whose turn it is waits for a tap. */
+    var goes by mutableStateOf(false)
+    /** The page shows that it is this card's turn. */
+    var marked by mutableStateOf(false)
+    /** A tap gives only the sound: there is nothing else, or the video isn't wanted on this network ([OnlineVideo]). */
+    var opensSound by mutableStateOf(false)
+    /** The download is the sound alone, so the picture comes from the internet. */
+    var online by mutableStateOf(false)
 
-    /** The small player was closed over it: whoever did that wants quiet, until they scroll on. */
-    var held by mutableStateOf(false)
-        private set
-    private var floated = false
-    private var y = 0f
-    private var heldY = 0f
-
-    fun floats(now: Boolean) {
-        if (floated && !now) { held = true; heldY = y }
-        floated = now
+    fun letGo() {
+        player?.let { heldAt = if (over) 0 else it.currentPosition; it.release() }
+        player = null; showing = false; drawn = false; plays = false; view = null
     }
-
-    fun movedTo(newY: Float, scrolled: Float) {
-        y = newY
-        if (held && kotlin.math.abs(y - heldY) > scrolled) held = false
-    }
-
-    fun letGo() { player?.release(); player = null; showing = false; view = null }
 }
 
-/** The file holds the picture too, not only the sound. */
-private fun DownloadedFile.isVideo() = localPath.endsWith(".mp4", ignoreCase = true) && File(localPath).exists()
+/**
+ * The picture cards of one page's [list], of which one plays at a time: the one properly in view. They are kept while
+ * the page is open, so a card scrolled away and back goes on from where it was.
+ */
+internal class PageCards(private val list: LazyListState) {
+    private val videos = mutableMapOf<String, CardVideo>()
+    /** The card properly in view, by its episode's address. It is the one that may play. */
+    var front by mutableStateOf<String?>(null)
+        private set
+    /** The ones above and below it, which come next. */
+    var beside by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** When the page was opened. */
+    var since = 0L
+    /** The card that was in view as the small player was closed: whoever closed it wants quiet, until they scroll to another. */
+    var quiet by mutableStateOf<String?>(null)
+        private set
+    var page: LayoutCoordinates? = null
+    /** What lies over the top of the list once it is scrolled, px. */
+    var covered = 0f
+
+    fun video(url: String) = videos.getOrPut(url) { CardVideo() }
+
+    fun hush() { quiet = front }
+
+    /** The card a finger landed on, until it lifts and the list it may have pushed stands. */
+    var touched by mutableStateOf<String?>(null)
+    var finger by mutableStateOf(false)
+
+    /** The speaker was tapped: cards play with sound until it is tapped again, or the page or the app is left. */
+    var sound by mutableStateOf(false)
+
+    /** The list stands: whoever scrolls is looking for something, not at a card. */
+    suspend fun settled() {
+        do {
+            snapshotFlow { list.isScrollInProgress }.first { !it }
+            delay(SETTLED_MS)
+        } while (list.isScrollInProgress)
+    }
+
+    /** After anything moved: the card nearest to where one looks, or at either end of the list the one at that end. */
+    fun choose() {
+        val area = page?.takeIf { it.isAttached }?.boundsInRoot() ?: return
+        val top = maxOf(area.top, covered)
+        val inView = videos.mapNotNull { (url, v) ->
+            val at = v.at?.takeIf { it.isAttached } ?: return@mapNotNull null
+            val y = at.positionInRoot().y
+            val h = at.size.height.toFloat()
+            val seen = minOf(y + h, area.bottom) - maxOf(y, top)
+            if (h > 0 && seen >= IN_VIEW * minOf(h, area.bottom - top)) Triple(url, y + h / 2, h) else null
+        }
+        front = when {
+            !list.canScrollBackward -> inView.minByOrNull { it.second }
+            !list.canScrollForward -> inView.maxByOrNull { it.second }
+            // two equally near don't take turns under a finger that trembles
+            else -> inView.minByOrNull { (url, middle, h) -> abs(middle - (top + (area.bottom - top) * LOOKED_AT)) - if (url == front) h * 0.1f else 0f }
+        }?.first
+        if (front != null && front != quiet) quiet = null
+        val inOrder = videos.entries.filter { it.value.at?.isAttached == true }.sortedBy { it.value.at!!.positionInRoot().y }.map { it.key }
+        val i = inOrder.indexOf(front)
+        // none yet, under a top picture: the first one comes next
+        beside = if (i >= 0) setOfNotNull(inOrder.getOrNull(i - 1), inOrder.getOrNull(i + 1)) else setOfNotNull(inOrder.firstOrNull())
+    }
+}
+
+/** So much of a card's picture is seen when it is properly in view. */
+private const val IN_VIEW = 0.9f
+/** Where one looks, from the top of the list to its bottom: the next card's turn comes when it is well up the screen. */
+private const val LOOKED_AT = 0.35f
+/** A card that only flies by isn't looked up. */
+private const val PASSING_MS = 150L
+/** The list has come to a stop, not only to a turn of the finger. */
+private const val SETTLED_MS = 120L
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun rememberPageCards(list: LazyListState): PageCards {
+    val cards = remember(list) { PageCards(list) }
+    val density = LocalDensity.current
+    cards.covered = WindowInsets.statusBarsIgnoringVisibility.getTop(density) + with(density) { 56.dp.toPx() }
+    val shown = LocalScreenShown.current
+    DisposableEffect(cards, shown) {
+        if (shown) { CardPreview.pages.add(cards); cards.since = System.currentTimeMillis() }
+        onDispose { CardPreview.pages.remove(cards); cards.sound = false }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(Lifecycle.Event.ON_STOP) { cards.sound = false }
+    LaunchedEffect(cards, cards.touched, cards.finger) { if (!cards.finger && cards.touched != null) { cards.settled(); cards.touched = null } }
+    return cards
+}
+
+/** On the list itself: where its cards can be seen. */
+internal fun Modifier.cardsPage(cards: PageCards) = onGloballyPositioned { cards.page = it; cards.choose() }
 
 /**
- * The card's video. [plays]: it starts by itself, silently, once it can be seen, unless something floats in the corner
- * already (one moving picture is enough), a TV is on, or the network is paid for by the megabyte.
+ * The card's video. It starts by itself, silently, once it is the one properly in view ([PageCards]), unless something
+ * floats in the corner already (one moving picture is enough), a TV is on, or the network is paid for by the megabyte.
+ * An episode closed in the corner never does: whoever closed it has had enough of it.
  */
 @Composable
-internal fun rememberCardVideo(episode: Episode, file: DownloadedFile?, plays: Boolean): CardVideo {
-    val video = remember(episode.url) { CardVideo() }
+internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: DownloadedFile?): CardVideo {
+    val video = remember(cards, episode.url) { cards.video(episode.url) }
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val now by Playback.nowPlaying.collectAsState()
     val ids = remember(episode, file) { Playback.idsOf(episode, file) }
-    val floats = PlayerStage.floats
-    video.floats(floats)   // before it is asked below, so that the card doesn't begin for a moment
-    val on = plays && !video.held && LocalScreenShown.current && video.seen && !video.over && lifecycle.isAtLeast(Lifecycle.State.STARTED) &&
+    val inFront by remember(cards, episode.url) { derivedStateOf { cards.front == episode.url } }
+    val beside by remember(cards, episode.url) { derivedStateOf { episode.url in cards.beside } }
+    val calm = LocalScreenShown.current && lifecycle.isAtLeast(Lifecycle.State.STARTED) &&
         !PlayerStage.pageShown && !PlayerPage.open && CardPreview.takeover == null && Tv.device == null &&
-        !floats && now?.id !in ids && TYZDEN_SHOWS.none { it.name == episode.showName }
-    DisposableEffect(video) { onDispose { video.letGo() } }
-    LaunchedEffect(video, on) {
-        if (!on) {
-            val p = video.player ?: return@LaunchedEffect
-            p.pause()
-            video.heldAt = p.currentPosition
-            delay(Motion.GROW + 150L)   // the last frame stays while the page moves away
+        !PlayerStage.floats && now?.id !in ids
+    if (!video.soundOnly && isPodcast(episode)) video.soundOnly = true
+    // online only where it is free, and for a download of the sound only if its video is wanted at all
+    val local = remember(file) { file?.takeIf { it.isVideo() } }
+    val denied = local == null && (OnlineVideo.metered || file != null && !OnlineVideo.allowed)
+    val may = calm && !denied && !video.over && !video.soundOnly && ids.none { it in CardPreview.closed }
+    val on = may && inFront && cards.quiet != episode.url
+    val ready = on || may && beside
+    val turn = calm && inFront
+    DisposableEffect(video) { onDispose { video.letGo(); video.at = null; video.marked = false } }
+    val player = video.player
+    LaunchedEffect(video, on, player) {
+        val p = player ?: return@LaunchedEffect
+        if (on) {
+            rest(cards)
+            cards.settled()
+            video.plays = true
+            video.showing = video.drawn
+            p.play()
+        } else {
+            video.plays = false
+            try { if (p.volume > 0f) p.fadeVolume(0f) } finally { if (video.player === p) { p.silence(); p.pause() } }
+            if (inFront) delay(Motion.GROW + 150L)   // the last frame stays while the page moves away
+            video.showing = false
+        }
+    }
+    LaunchedEffect(video, turn) {
+        if (turn) { rest(cards); cards.settled() }
+        video.marked = turn
+    }
+    androidx.compose.runtime.SideEffect {
+        if (turn) video.goes = on   // as it was, while it fades
+        video.online = file != null && local == null && !video.soundOnly
+        video.opensSound = video.soundOnly || file != null && local == null && !OnlineVideo.allowed
+    }
+    LaunchedEffect(video, on, player, cards.sound, video.showing) {
+        video.view?.keepScreenOn = on && cards.sound
+        val p = player ?: return@LaunchedEffect
+        if (!on) return@LaunchedEffect   // above
+        if (cards.sound) {
+            p.setAudioAttributes(CARD_SOUND, true)
+            p.setHandleAudioBecomingNoisy(true)
+            p.fadeVolume(1f)
+        } else if (p.volume > 0f) {
+            p.fadeVolume(0f)
+            p.silence()
+        }
+    }
+    // the cards beside the one that plays have theirs loaded, standing at its first picture, so that it goes at once
+    LaunchedEffect(video, ready) {
+        if (!ready) {
+            if (video.player == null) return@LaunchedEffect
+            delay((if (inFront) Motion.GROW + 150L else 0L) + FADE_MS)
             video.letGo()
             return@LaunchedEffect
         }
-        video.player?.let { it.play(); return@LaunchedEffect }
-        val local = file?.takeIf { it.isVideo() }
-        if (local == null && context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return@LaunchedEffect
+        if (video.player != null) return@LaunchedEffect
         val began = System.currentTimeMillis()
+        delay(PASSING_MS)
         val address = local?.let { Uri.fromFile(File(it.localPath)).toString() }
             ?: video.address?.takeIf { began - video.addressAt < ADDRESS_GOOD_MS }
             ?: try {
@@ -216,14 +385,18 @@ internal fun rememberCardVideo(episode: Episode, file: DownloadedFile?, plays: B
                 return@LaunchedEffect
             }
         if (address != video.address) { video.address = address; video.addressAt = began }
-        delay((START_AFTER_MS - (System.currentTimeMillis() - began)).coerceAtLeast(0))
-        val from = video.heldAt ?: ids.maxOf { PlaybackPositions.resumeAt(context, it) }
-        val p = silentPlayer(context, address, from)
+        val from = maxOf(video.heldAt ?: 0, ids.maxOf { PlaybackPositions.resumeAt(context, it) })
+        val p = silentPlayer(context, address, from, card = true)
         p.addListener(object : Player.Listener {
-            override fun onRenderedFirstFrame() { if (video.player === p) video.showing = true }
+            override fun onRenderedFirstFrame() { if (video.player === p) { video.drawn = true; if (video.plays) video.showing = true } }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 // a podcast: nothing to show, so nothing to load
-                if (video.player === p && !tracks.isEmpty && !tracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO)) video.over = true
+                if (video.player === p && !tracks.isEmpty && !tracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO)) video.soundOnly = true
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // a call, another app's sound, or the headphones pulled out: it goes on in silence
+                if (!playWhenReady && video.plays && video.player === p && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)) { cards.sound = false; p.silence(); p.play() }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED && video.player === p) { video.heldAt = 0; video.showing = false; video.over = true }
@@ -233,22 +406,91 @@ internal fun rememberCardVideo(episode: Episode, file: DownloadedFile?, plays: B
                 if (video.player === p) { video.showing = false; video.over = true }
             }
         })
-        p.playWhenReady = true
         video.player = p
     }
     return video
 }
 
-/** Tells [video] where its card's picture is, and hides the picture while it flies. */
-@Composable
-internal fun Modifier.cardPicture(video: CardVideo, ids: List<String>): Modifier {
-    val scrolled = with(LocalDensity.current) { 24.dp.toPx() }
-    return onGloballyPositioned {
-        video.at = it
-        video.movedTo(it.positionInRoot().y, scrolled)
-        video.seen = it.boundsInRoot().height >= it.size.height / 2f
-    }.graphicsLayer { alpha = if (CardPreview.takeover?.let { it.flying && !it.landed && it.ids == ids } == true) 0f else 1f }
+/** The page opening is over. */
+private suspend fun rest(cards: PageCards) = delay((START_AFTER_MS - (System.currentTimeMillis() - cards.since)).coerceAtLeast(0))
+
+private suspend fun ExoPlayer.fadeVolume(to: Float) =
+    androidx.compose.animation.core.animate(volume, to, animationSpec = tween(Motion.SHORT3)) { v, _ -> volume = v }
+
+/** No sound, and other apps may have theirs. */
+private fun ExoPlayer.silence() { volume = 0f; setAudioAttributes(CARD_SOUND, false); setHandleAudioBecomingNoisy(false) }
+
+/**
+ * Tells [cards] of a finger on the card of [url] from the moment it lands, also one that lands to stop the list. (A click's
+ * own pressed state waits 100 ms in a list, to see if it is a scroll.) Not for the buttons on the card. Goes inside the
+ * card's clickable.
+ */
+internal fun Modifier.underFinger(cards: PageCards, url: String): Modifier = pointerInput(cards, url) {
+    awaitEachGesture {
+        // the list takes the touch that stops it before it gets here, a button on the card after
+        val stopsList = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).isConsumed
+        if (awaitPointerEvent(PointerEventPass.Main).changes.any { it.isConsumed } && !stopsList) return@awaitEachGesture
+        cards.touched = url
+        cards.finger = true
+        try {
+            do { val e = awaitPointerEvent(PointerEventPass.Final) } while (e.changes.any { it.pressed })
+        } finally { cards.finger = false }
+    }
 }
+
+/** How strong the ground is; the same for every reason to be there. */
+private const val FAINT = 0.4f
+
+/**
+ * Lies under a whole card, in a colour of its [picture] ([PictureTint]), and spreads from it a little as it comes, as on
+ * YouTube's website: under the card whose turn it is and the one that was [chosen], from the moment a finger touches it
+ * and for as long as it plays. One look for all of them.
+ */
+@Composable
+internal fun Modifier.cardGround(video: CardVideo, picture: String?, chosen: Boolean): Modifier {
+    val context = LocalContext.current
+    var tint by remember(picture) { mutableStateOf(PictureTint.known(picture)) }
+    LaunchedEffect(picture) { if (picture != null && tint == null) tint = PictureTint.of(context, picture) }
+    val there = animateFloatAsState(if (chosen || video.marked) 1f else 0f, if (chosen) Motion.touched() else Motion.ground(), label = "ground")
+    val color = androidx.compose.animation.animateColorAsState(tint ?: PictureTint.plain, Motion.change(), label = "tint")
+    return drawBehind {
+        val a = there.value
+        if (a == 0f) return@drawBehind
+        val x = (16.dp - 10.dp * a).toPx()
+        val y = (10.dp - 8.dp * a).toPx()
+        drawRoundRect(color.value, Offset(x, y), Size(size.width - 2 * x, size.height - 2 * y), CornerRadius((8.dp + 8.dp * a).toPx()), alpha = a * FAINT)
+    }
+}
+
+/**
+ * What the card whose turn it is does: a speaker while its video plays by itself, a play sign when it waits for a tap
+ * (closed before, played to its end, or on a paid network). One that opens as sound alone says so always.
+ */
+@Composable
+internal fun androidx.compose.foundation.layout.BoxScope.CardSigns(cards: PageCards, video: CardVideo) {
+    if (video.opensSound) PictureLabel(Icons.Filled.Headphones, "Iba zvuk", Modifier.align(Alignment.BottomStart))
+    // only as it begins: news have their captions there
+    var fresh by remember(video) { mutableStateOf(true) }
+    LaunchedEffect(video.showing) { if (video.showing) { fresh = true; delay(3_000); fresh = false } }
+    val online by animateFloatAsState(if (fresh && video.online && video.showing && video.marked && video.goes) 1f else 0f, Motion.ground(), label = "online")
+    if (online > 0f) OnlineLabel(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = online })
+    val there by animateFloatAsState(if (video.marked && video.goes) 1f else 0f, Motion.ground(), label = "speaker")
+    val waits by animateFloatAsState(if (video.marked && !video.goes) 1f else 0f, Motion.ground(), label = "waits")
+    if (waits > 0f) androidx.compose.material3.Icon(
+        Icons.Filled.PlayArrow, null, tint = Color.White,
+        modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = waits }.size(52.dp)
+            .background(Color.Black.copy(alpha = 0.5f), androidx.compose.foundation.shape.CircleShape).padding(10.dp)
+    )
+    if (there > 0f) MiniButton(
+        if (cards.sound) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, if (cards.sound) "Vypnúť zvuk" else "Zapnúť zvuk",
+        Modifier.align(Alignment.TopEnd), { there }, { there }
+    ) { cards.sound = !cards.sound }
+}
+
+/** Tells [cards] where the picture of [video]'s card is, and hides the picture while it flies. */
+internal fun Modifier.cardPicture(cards: PageCards, video: CardVideo, ids: List<String>): Modifier =
+    onGloballyPositioned { video.at = it; cards.choose() }
+        .graphicsLayer { alpha = if (CardPreview.takeover?.let { it.flying && !it.landed && it.ids == ids } == true) 0f else 1f }
 
 /** The video over the card's still picture. */
 @Composable
@@ -264,10 +506,7 @@ internal fun openCard(context: Context, video: CardVideo, episode: Episode, file
     val ids = Playback.idsOf(episode, file)
     val at = video.at?.takeIf { it.isAttached }
     if (PlayerStage.floats) {
-        // it plays in the corner, or is there already and grows into its page by itself. A download has a picture there
-        // too if what was there had one
-        val sound = file != null && File(file.localPath).exists() && !file.isVideo()
-        if (sound && (Playback.controllerOrNull()?.videoSize?.width ?: 0) > 0) VideoSwap.wanted = true
+        // it plays in the corner, or is there already and grows into its page by itself
         play(null, null)
         return
     }
@@ -281,6 +520,7 @@ internal fun openCard(context: Context, video: CardVideo, episode: Episode, file
         return
     }
     p.pause()
+    p.silence()
     val position = p.currentPosition
     val address = video.address
     // a download's sound comes from its file, and the card's player goes on as its picture
@@ -293,6 +533,9 @@ internal fun openCard(context: Context, video: CardVideo, episode: Episode, file
     play(position, address)
     if (sound) Playback.withController(context) { VideoSwap.wanted = true }   // once the queue is in
 }
+
+/** There is no video of it anywhere. */
+internal fun isPodcast(episode: Episode) = TYZDEN_SHOWS.any { it.name == episode.showName }
 
 /** Takes the picture up and lets go of it when the player shows its own. Goes over everything, the player's page too. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -318,7 +561,8 @@ private fun TakeoverFlight(t: Takeover, statusTop: Int, width: Int) {
             }
             // a still picture is the one the player shows itself until it has a video
             if (t.frame != null) withTimeoutOrNull(12_000) {
-                snapshotFlow { t.playing && !VideoSwap.wanted || t.online }.first { it }
+                // (a stream brings its own picture)
+                snapshotFlow { t.playing && (!VideoSwap.on || Playback.onlineEpisodeOf(Playback.controllerOrNull()?.currentMediaItem) == null) || t.online }.first { it }
                 if (t.online) delay(300)   // it fades in
             }
             flight.join()

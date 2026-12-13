@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Download
@@ -41,7 +42,14 @@ import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.UiState
 import com.ta3.downloader.player.Playback
+import com.ta3.downloader.player.CardSigns
+import com.ta3.downloader.player.cardGround
+import com.ta3.downloader.player.underFinger
+import com.ta3.downloader.player.PageCards
+import com.ta3.downloader.player.isVideo
 import com.ta3.downloader.player.cardPicture
+import com.ta3.downloader.player.cardsPage
+import com.ta3.downloader.player.rememberPageCards
 import com.ta3.downloader.player.PlaybackPositions
 import com.ta3.downloader.player.Pictures
 
@@ -88,6 +96,7 @@ fun ShowPage(
     val undecided = known == null && (loading || episodes.isNotEmpty())
     val showPictures = known ?: false
     val listState = LocalScroll.current.list(listKey)
+    val cards = rememberPageCards(listState)
     Box(modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         chips()
@@ -95,7 +104,7 @@ fun ShowPage(
         if (onBack != null && (showPictures || undecided)) LibraryTitle("", onBack = onBack)
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().cardsPage(cards),
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
             // with picture cards the first card is the newest picture already, so no hero repeating it above
@@ -133,7 +142,7 @@ fun ShowPage(
                     }
                 }
                 else -> showEpisodes(
-                    sorted, state, showPictures, showTitle = title,
+                    sorted, state, showPictures, cards, showTitle = title,
                     onDownload = onDownload, onCancelDownload = onCancelDownload,
                     opensInto = showPictures, standIn = state.showPictures[showName],
                     search = EpisodeSearch(query, onQuery)
@@ -158,13 +167,15 @@ fun episodeCount(n: Int): String = "$n " + when (n) { 1 -> "epizóda"; in 2..4 -
  * The play button, the "Epizódy" heading and the episode rows of a show, for any list that shows one (tabs, JOJ show
  * page). [episodes] must already be in play order (newest first). [showTitle] is dropped from the front of titles.
  * [afterLoading]: it takes the place of [episodesLoading], whose loaders the first pictures carry on.
+ * [cards]: the page's, with [showPictures]; the one properly in view plays silently.
  * [opensInto]: the show's tile grows into the first episode's picture, there being none on top; the tile's ([standIn])
  * stays in it until its own has loaded.
  */
-fun LazyListScope.showEpisodes(
+internal fun LazyListScope.showEpisodes(
     episodes: List<Episode>,
     state: UiState,
     showPictures: Boolean,
+    cards: PageCards,
     showTitle: String,
     onDownload: ((Episode) -> Unit)?,
     onCancelDownload: (String) -> Unit,
@@ -201,7 +212,7 @@ fun LazyListScope.showEpisodes(
             title = remember(episode.title, showTitle) { episodeTitle(episode.title, showTitle) },
             file = state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url },
             active = state.activeDownloads[episode.url],
-            showPicture = showPictures,
+            cards = cards.takeIf { showPictures },
             loaderAtOnce = afterLoading && i < 2,
             opensInto = opensInto && i == 0, standIn = standIn.takeIf { i == 0 },
             onPlay = { at, address ->
@@ -450,7 +461,7 @@ private fun ShowEpisodeRow(
     title: String,
     file: DownloadedFile?,
     active: ActiveDownload?,
-    showPicture: Boolean,
+    cards: PageCards?,
     loaderAtOnce: Boolean,
     opensInto: Boolean,
     standIn: String?,
@@ -508,24 +519,31 @@ private fun ShowEpisodeRow(
             leftText != null -> Text(leftText, fontSize = MetaSize, lineHeight = MetaLine, color = muted, maxLines = 1)
         }
     }
-    val video = if (showPicture) com.ta3.downloader.player.rememberCardVideo(episode, file, plays = opensInto) else null
+    // a card says it on its picture; a row without one, here, if it opens as sound alone
+    val soundFile = remember(file) { file != null && !file.isVideo() }
+    val kind = if (cards == null && soundFile && (com.ta3.downloader.player.isPodcast(episode) || !com.ta3.downloader.player.OnlineVideo.allowed)) "zvuk" else null
+    val video = cards?.let { com.ta3.downloader.player.rememberCardVideo(it, episode, file) }
+    val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val rowModifier = Modifier.fillMaxWidth()
-        .combinedClickable(onClick = { if (video != null) com.ta3.downloader.player.openCard(context, video, episode, file, onPlay) else onPlay(null, null) }, onLongClick = onLongPress)
-        .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
+        .combinedClickable(interactionSource = touch, indication = if (video != null) null else androidx.compose.foundation.LocalIndication.current, onClick = { if (video != null) com.ta3.downloader.player.openCard(context, video, episode, file, onPlay) else onPlay(null, null) }, onLongClick = onLongPress)
+        .background(if (playing && video == null) accent.copy(alpha = 0.10f) else Color.Transparent)
 
-    if (showPicture) {
+    if (cards != null && video != null) {
         // Prime's episode card: the picture full width, then title, "length · date" and the download button beside them
-        Column(rowModifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).cardPicture(video!!, ids).clip(RoundedCornerShape(8.dp))
+        val touched by remember(cards, episode.url) { derivedStateOf { cards.touched == episode.url } }
+        val chosen = touched || playing || com.ta3.downloader.player.CardPreview.takeover?.ids == ids
+        Column(Modifier.cardGround(video, episode.thumbnailUrl, chosen).then(rowModifier).underFinger(cards, episode.url).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).clip(RoundedCornerShape(8.dp))
                 .then(if (opensInto) Modifier.pagePicture(8.dp) else Modifier).background(MaterialTheme.colorScheme.surface)) {
                 Picture(episode.thumbnailUrl, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce, standIn = standIn)
                 com.ta3.downloader.player.CardVideoView(video)
                 // news pictures carry captions, so only the playing one gets a mark on it
                 if (playing) Icon(
-                    Icons.Filled.PlayArrow, null, tint = Color.White,
+                    Icons.Filled.GraphicEq, null, tint = Color.White,
                     modifier = Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(accent).padding(6.dp)
                 )
                 if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
+                CardSigns(cards, video)
             }
             Spacer(Modifier.height(10.dp))
             Row {
@@ -539,7 +557,7 @@ private fun ShowEpisodeRow(
                         status()
                     }
                 }
-                Box(Modifier.offset(x = 10.dp)) { DownloadState(file != null, active, onDownload, onCancel) }
+                Box(Modifier.offset(x = 10.dp)) { DownloadState(file != null, active, onDownload, onCancel, kind = kind) }
             }
         }
     } else {
@@ -559,7 +577,7 @@ private fun ShowEpisodeRow(
                     ProgressLine(progress, Modifier.fillMaxWidth(0.5f))
                 }
             }
-            DownloadState(file != null, active, onDownload, onCancel)
+            DownloadState(file != null, active, onDownload, onCancel, kind = kind)
         }
     }
 }
@@ -579,7 +597,9 @@ internal fun ProgressLine(fraction: Float, modifier: Modifier, onPicture: Boolea
 @Composable
 internal fun DownloadState(
     downloaded: Boolean, active: ActiveDownload?, onDownload: (() -> Unit)?, onCancel: () -> Unit,
-    onPicture: Boolean = false
+    onPicture: Boolean = false,
+    /** Said under the tick. */
+    kind: String? = null
 ) {
     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
         when {
@@ -595,7 +615,10 @@ internal fun DownloadState(
                         tint = if (onPicture) Color.White else LocalContentColor.current)
                 }
             downloaded || active?.status == DownloadStatus.DONE ->
-                Icon(Icons.Filled.DownloadDone, "Stiahnuté", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))  // a tick over a line: done, not a button
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.DownloadDone, "Stiahnuté", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))  // a tick over a line: done, not a button
+                    if (kind != null) Text(kind, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.primary)
+                }
             onDownload != null ->
                 IconButton(onClick = onDownload) {
                     Icon(Icons.Outlined.Download, "Stiahnuť", modifier = Modifier.size(22.dp),

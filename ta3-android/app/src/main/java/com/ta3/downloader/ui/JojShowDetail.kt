@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ta3.downloader.player.cardsPage
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.UiState
 import kotlinx.coroutines.launch
@@ -35,6 +36,7 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
     val context = LocalContext.current
     val bg = MaterialTheme.colorScheme.background
     val listState = rememberLazyListState()
+    val cards = com.ta3.downloader.player.rememberPageCards(listState)
     val detail = state.jojShowDetail
     val sortedEpisodes = remember(state.jojEpisodes) { sortNewestFirst(state.jojEpisodes) }
     val pictures = rememberPicturesDiffer("joj:${show.id}", sortedEpisodes.mapNotNull { it.thumbnailUrl }, some = sortedEpisodes.isNotEmpty(), assume = true)
@@ -46,7 +48,7 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
     if (listLoading && !waited) waited = true
 
     Box(modifier.fillMaxSize().background(bg)) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().cardsPage(cards), contentPadding = PaddingValues(bottom = 120.dp)) {
             // keyed on the show so the previous show's picture never lingers while the next loads
             item(key = "hero:${show.id}") {
                 ShowHero(picture = detail?.backdropUrl ?: state.showPictures["joj:${show.id}"], logoFor = "joj", pending = !state.jojDetailDone, standIn = show.posterUrl)
@@ -79,7 +81,7 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
                 listLoading -> episodesLoading(showPictures)
                 else -> {
                     showEpisodes(
-                        sortedEpisodes, state, showPictures, showTitle = show.title, afterLoading = waited,
+                        sortedEpisodes, state, showPictures, cards, showTitle = show.title, afterLoading = waited,
                         onDownload = { viewModel.startDownload(it) },
                         onCancelDownload = { viewModel.cancelDownload(it) },
                         onShare = { viewModel.shareEpisode(context, it) }
