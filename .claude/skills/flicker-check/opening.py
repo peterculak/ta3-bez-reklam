@@ -28,5 +28,5 @@ def show(name,setup,tap):
         m=[st.median(c) for c in zip(*v)]
         print(f'{n:16} all done {m[0]:4.0f} ms  longest frame {m[1]:3.0f}  longest wait between frames {m[2]:3.0f}  late {m[3]:.0f} of {m[4]:.0f}')
 home='input tap 324 2230; sleep 0.3; input tap 324 2230; sleep 1;'
-show('TA3 show',home+'input tap 258 552; sleep 2','input tap 282 1164')
-show('JOJ show',home+'input tap 258 1040; sleep 2','input tap 800 900')
+show('TA3 show',home+'input tap 258 552; sleep 2','input tap 282 1437')
+show('JOJ show',home+'input tap 258 1040; sleep 2','input tap 800 1400')

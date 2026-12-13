@@ -98,7 +98,9 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
         if (Tv.device != null) null else Playback.onlineEpisodeOf(item) // a TV shows the video itself
     }
     var failed by remember(item?.mediaId) { mutableStateOf(false) }
-    val want = VideoSwap.on && episode != null && !failed
+    /** What is online is sound alone: its empty picture would lie black over the still one. */
+    var soundOnly by remember(item?.mediaId) { mutableStateOf(false) }
+    val want = VideoSwap.on && episode != null && !failed && !soundOnly
 
     var url by remember(item?.mediaId) { mutableStateOf(VideoSwap.handedFor(episode?.url)?.address) }
     LaunchedEffect(item?.mediaId, want) {
@@ -125,6 +127,9 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
         val l = object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 AppLogger.e(TAG, "Online video failed: ${error.message}")
+            }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (!tracks.isEmpty && !tracks.containsType(C.TRACK_TYPE_VIDEO)) soundOnly = true
             }
         }
         player?.addListener(l)
@@ -192,7 +197,7 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
 
     @Suppress("UNUSED_EXPRESSION") tick
     val showing = player != null && running
-    return OnlinePicture(player, showing, loading = want && !showing, available = episode != null)
+    return OnlinePicture(player, showing, loading = want && !showing, available = episode != null && !soundOnly)
 }
 
 private enum class Mode { SEEK, WAIT, RUN, PAUSED }

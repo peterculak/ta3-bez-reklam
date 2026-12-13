@@ -25,6 +25,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.util.lerp
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -55,8 +59,8 @@ import com.ta3.downloader.player.Pictures
 
 /*
  * Show page, Prime Video style:
- *   picture (no text on it) · show name · one grey line · Play button that says what it plays ·
- *   "Epizódy" with a search icon · episode rows (with pictures when they differ, else compact).
+ *   (JOJ archív: picture, no text on it) · show name · one grey line · Play button that says what it plays ·
+ *   "Epizódy" with a search icon · episode cards, the same for every show.
  * Sizes are chosen for a large system font scale and long Slovak news titles.
  */
 
@@ -82,56 +86,34 @@ fun ShowPage(
     onDownload: (Episode) -> Unit,
     onCancelDownload: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null,
-    /** The channel's, beside the name on a page without a top picture, as on the channel's page. */
-    logo: Any? = null,
-    chips: @Composable () -> Unit = {}
+    onBack: () -> Unit = {},
+    /** The channel's, beside the name, as on the channel's page. */
+    logo: Any? = null
 ) {
     // while another show's list is still loading, the old show's episodes are still in the state: don't show them
     @Suppress("NAME_SHADOWING")
     val episodes = if (loading && episodes.firstOrNull()?.let { it.showName != showName } == true) emptyList() else episodes
     val sorted = remember(episodes) { sortNewestFirst(episodes) }
-    val known = rememberPicturesDiffer(showName, if (query.isEmpty()) sorted.mapNotNull { it.thumbnailUrl } else emptyList(), some = episodes.isNotEmpty())
-    // the list waits until it is known how it looks (only the first time a show is opened)
-    val undecided = known == null && (loading || episodes.isNotEmpty())
-    val showPictures = known ?: false
     val listState = LocalScroll.current.list(listKey)
     val cards = rememberPageCards(listState)
+    var waited by remember(showName) { mutableStateOf(false) }
+    if (loading && episodes.isEmpty() && !waited) waited = true
+    // the tile's picture; a newer one that comes with the list waits for the next visit
+    val kept = remember(showName) { mutableStateOf<String?>(null) }
+    val picture = kept.value ?: (state.showPictures[showName] ?: sorted.firstNotNullOfOrNull { it.thumbnailUrl })?.also { kept.value = it }
     Box(modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
-        chips()
-        // without a top picture the arrow stays in its row, as on the channel's page, and the list scrolls under it
-        if (onBack != null && (showPictures || undecided)) LibraryTitle("", onBack = onBack)
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().cardsPage(cards),
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
-            // with picture cards the first card is the newest picture already, so no hero repeating it above
-            if (undecided) {
-                item(key = "undecided") {
-                    Box(Modifier.fillMaxWidth().padding(top = 160.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                return@LazyColumn
-            }
-            if (!showPictures) item(key = "hero") {
-                ShowHero(
-                    picture = sorted.firstNotNullOfOrNull { it.thumbnailUrl } ?: state.showPictures[showName],
-                    logoFor = showName, onBack = onBack
-                )
-            } else if (onBack == null) item(key = "top") { Spacer(Modifier.height(8.dp)) }
+            item(key = "hero") { ShowHero(picture, logoFor = showName, pending = loading && episodes.isEmpty()) }
             item(key = "head") {
                 val meta = listOfNotNull(channel.takeIf { it.isNotBlank() }, if (loading && episodes.isEmpty()) null else episodeCount(episodes.size)).joinToString(" · ")
-                if (showPictures) Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(logo, title, meta) } else ShowHeading(title, meta)
+                Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(logo, title, meta) }
             }
             when {
-                loading && episodes.isEmpty() -> item(key = "loading") {
-                    Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+                loading && episodes.isEmpty() -> episodesLoading()
                 error != null && episodes.isEmpty() -> item(key = "error") {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(36.dp))
@@ -142,18 +124,14 @@ fun ShowPage(
                     }
                 }
                 else -> showEpisodes(
-                    sorted, state, showPictures, cards, showTitle = title,
+                    sorted, state, cards, showTitle = title, afterLoading = waited,
                     onDownload = onDownload, onCancelDownload = onCancelDownload,
-                    opensInto = showPictures, standIn = state.showPictures[showName],
                     search = EpisodeSearch(query, onQuery)
                 )
             }
         }
-    }
-    if (onBack != null) {
         val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-        ScrolledTopBar(scrolled, title, onBack)
-    }
+        BackOnPicture(scrolled, title, onBack)
     }
 }
 
@@ -167,14 +145,11 @@ fun episodeCount(n: Int): String = "$n " + when (n) { 1 -> "epizóda"; in 2..4 -
  * The play button, the "Epizódy" heading and the episode rows of a show, for any list that shows one (tabs, JOJ show
  * page). [episodes] must already be in play order (newest first). [showTitle] is dropped from the front of titles.
  * [afterLoading]: it takes the place of [episodesLoading], whose loaders the first pictures carry on.
- * [cards]: the page's, with [showPictures]; the one properly in view plays silently.
- * [opensInto]: the show's tile grows into the first episode's picture, there being none on top; the tile's ([standIn])
- * stays in it until its own has loaded.
+ * [cards]: the page's; the one properly in view plays silently.
  */
 internal fun LazyListScope.showEpisodes(
     episodes: List<Episode>,
     state: UiState,
-    showPictures: Boolean,
     cards: PageCards,
     showTitle: String,
     onDownload: ((Episode) -> Unit)?,
@@ -182,8 +157,6 @@ internal fun LazyListScope.showEpisodes(
     onShare: ((Episode) -> Unit)? = null,
     search: EpisodeSearch? = null,
     afterLoading: Boolean = false,
-    opensInto: Boolean = false,
-    standIn: String? = null,
     belowPlay: LazyListScope.() -> Unit = {}
 ) {
     // while searching, the list is the matches; the play button still plays the show from its newest
@@ -194,9 +167,9 @@ internal fun LazyListScope.showEpisodes(
         }
         return
     }
-    if (episodes.isNotEmpty() && search?.query.isNullOrEmpty()) item(key = "play") { PlayNewest(episodes, state, likeChannel = opensInto) }
+    if (episodes.isNotEmpty() && search?.query.isNullOrEmpty()) item(key = "play") { PlayNewest(episodes, state) }
     belowPlay()
-    item(key = "rows-header") { EpisodesHeading(search, likeChannel = opensInto) }
+    item(key = "rows-header") { EpisodesHeading(search) }
     if (episodes.isEmpty()) {
         item(key = "no-match") {
             Text("Nič sa nenašlo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
@@ -206,15 +179,13 @@ internal fun LazyListScope.showEpisodes(
     }
     itemsIndexed(episodes, key = { _, e -> e.url }) { i, episode ->
         val context = LocalContext.current
-        if (i > 0 && !showPictures) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
         ShowEpisodeRow(
             episode = episode,
             title = remember(episode.title, showTitle) { episodeTitle(episode.title, showTitle) },
             file = state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url },
             active = state.activeDownloads[episode.url],
-            cards = cards.takeIf { showPictures },
+            cards = cards,
             loaderAtOnce = afterLoading && i < 2,
-            opensInto = opensInto && i == 0, standIn = standIn.takeIf { i == 0 },
             onPlay = { at, address ->
                 // with a small player in the corner the episode plays in it, and the page stays; the one in it already gets big
                 val file = state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }
@@ -267,10 +238,10 @@ private val picturesDifferCache = java.util.concurrent.ConcurrentHashMap<String,
  * Edge-to-edge 16:9 picture with a soft fade into the page and nothing written on it (news pictures carry their own
  * captions). Without a picture, the channel's logo, or a loader while its address is still looked up ([pending]). A
  * round back button sits on it when [onBack] is given. [standIn]: the picture of the tile that grew into it, which stays
- * until this one is there.
+ * until this one is there. [video]: lies on it.
  */
 @Composable
-fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, aspect: Float = 16f / 9f, pending: Boolean = false, standIn: String? = null) {
+fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, aspect: Float = 16f / 9f, pending: Boolean = false, standIn: String? = null, video: @Composable () -> Unit = {}) {
     val bg = MaterialTheme.colorScheme.background
     val waited = remember { pending && picture == null }
     Box(Modifier.fillMaxWidth().aspectRatio(aspect)) {
@@ -291,6 +262,7 @@ fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, as
                 }
             }
         }
+        video()
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.8f to Color.Transparent, 1f to bg)))
         }
         if (onBack != null) {
@@ -303,25 +275,27 @@ fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, as
 }
 
 /**
- * Show name, one grey line under it, and optionally a short description. [pending]: the description is still on its way;
- * its three lines are kept for it, so it pushes nothing down when it comes.
+ * A show's short description, three lines of it until it is tapped. [pending]: it is still on its way; its three lines
+ * are kept for it, so it pushes nothing down when it comes.
  */
 @Composable
-fun ShowHeading(title: String, meta: String, description: String? = null, pending: Boolean = false) {
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp)) {
-        Text(title, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-        if (meta.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(meta, fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+fun ShowDescription(description: String?, pending: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         val kept = remember { pending }
         if (kept || !description.isNullOrBlank()) {
             var open by remember(description) { mutableStateOf(false) }
-            Spacer(Modifier.height(8.dp))
-            Box {
+            val way by animateFloatAsState(if (open) 1f else 0f, Motion.move(), label = "description")
+            val whole by remember { derivedStateOf { way > 0f } }   // until it is closed, else its end would be gone at once
+            val closed = remember { intArrayOf(0) }
+            Box(Modifier.padding(bottom = 12.dp).clipToBounds().layout { m, c ->
+                val p = m.measure(c)
+                val shut = !open && !whole
+                if (shut) closed[0] = p.height   // as it really is: worked out from the line height it comes out a little off
+                layout(p.width, if (shut) p.height else lerp(minOf(closed[0], p.height), p.height, way)) { p.place(0, 0) }
+            }) {
                 Text(
                     description.orEmpty(), fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    minLines = if (kept) 3 else 1, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                    minLines = if (kept) 3 else 1, maxLines = if (open || whole) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(enabled = !description.isNullOrBlank()) { open = !open }
                 )
                 if (pending && description.isNullOrBlank()) Column { GhostLine(20.sp, 0.95f); GhostLine(20.sp, 0.9f); GhostLine(20.sp, 0.6f) }
@@ -343,15 +317,20 @@ internal fun GhostLine(line: androidx.compose.ui.unit.TextUnit, width: Float) {
  * Stands in for [showEpisodes] while the list loads: the same button, heading and rows in the same places, each
  * picture's place kept with a loader in it.
  */
-fun LazyListScope.episodesLoading(showPictures: Boolean) {
-    item(key = "play") { Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) { PlayButton("Prehrať najnovšiu", enabled = false) {} } }
+fun LazyListScope.episodesLoading() {
+    item(key = "play") {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            PlayButton("Prehrať najnovšiu", enabled = false) {}
+            UnderPlay { GhostLine(12.sp, 0.5f) }
+        }
+    }
     item(key = "rows-header") { EpisodesHeading(null) }
-    items(if (showPictures) 2 else 5, key = { "ghost$it" }) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (showPictures) 10.dp else 12.dp, bottom = if (showPictures) 14.dp else 12.dp)) {
-            if (showPictures) {
-                PictureLoader(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface))
-                Spacer(Modifier.height(10.dp))
+    items(2, key = { "ghost$it" }) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
+                PictureLoader(Modifier.fillMaxSize())
             }
+            Spacer(Modifier.height(10.dp))
             Spacer(Modifier.height(2.dp))
             GhostLine(TitleLine, 0.7f)
             Spacer(Modifier.height(4.dp))
@@ -379,11 +358,10 @@ private fun PlayButton(label: String, enabled: Boolean = true, onClick: () -> Un
 
 /**
  * Prime's Play: a white full-width button ("Prehrať najnovšiu" / "Pokračovať"), and when part-watched a progress bar
- * with the time left under it. Plays the newest episode and carries on into older ones. [likeChannel]: what is under
- * the button is as tall as on the channel's page, with a progress bar or without.
+ * with the time left under it. Plays the newest episode and carries on into older ones.
  */
 @Composable
-private fun PlayNewest(episodes: List<Episode>, state: UiState, likeChannel: Boolean) {
+private fun PlayNewest(episodes: List<Episode>, state: UiState) {
     val context = LocalContext.current
     val changes by PlaybackPositions.changes.collectAsState()
     val newest = episodes.first()
@@ -395,7 +373,7 @@ private fun PlayNewest(episodes: List<Episode>, state: UiState, likeChannel: Boo
     }
     val resuming = resumeMs > 0
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = if (likeChannel) 0.dp else 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         PlayButton(if (resuming) "Pokračovať" else "Prehrať najnovšiu") { Playback.playShow(context, episodes, state.downloadedFiles, 0) }
         val left: (@Composable RowScope.() -> Unit)? = if (resuming && totalMs > resumeMs) ({
             ProgressLine(resumeMs.toFloat() / totalMs, Modifier.weight(1f), white = true)
@@ -403,23 +381,20 @@ private fun PlayNewest(episodes: List<Episode>, state: UiState, likeChannel: Boo
             Text("zostáva ${formatDuration(((totalMs - resumeMs) / 1000).toInt())}", fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onBackground)
         }) else null
-        if (likeChannel) UnderPlay(left ?: {
+        // always there, so that nothing moves when the newest one begins to be watched
+        UnderPlay(left ?: {
             Text(listOf("Najnovšia", formatWhen(newest.date, newest.time)).filter { it.isNotBlank() }.joinToString(" · "),
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         })
-        else if (left != null) {
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, content = left)
-        }
     }
 }
 
 /** "Epizódy" with a search icon on the right; the icon opens a search field in place. */
 @Composable
-private fun EpisodesHeading(search: EpisodeSearch?, likeChannel: Boolean = false) {
+private fun EpisodesHeading(search: EpisodeSearch?) {
     var open by remember { mutableStateOf(!search?.query.isNullOrEmpty()) }
     // the first row brings 10 dp of its own
-    Column(Modifier.fillMaxWidth().padding(bottom = if (likeChannel) UnderListHeading - 10.dp else 0.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = UnderListHeading - 10.dp)) {
         ListHeading("Epizódy", Modifier.padding(horizontal = 16.dp)) {
             if (search != null) {
                 IconButton(onClick = { if (open) search.onQuery(""); open = !open }) {
@@ -463,8 +438,6 @@ private fun ShowEpisodeRow(
     active: ActiveDownload?,
     cards: PageCards?,
     loaderAtOnce: Boolean,
-    opensInto: Boolean,
-    standIn: String?,
     onPlay: (at: Long?, address: String?) -> Unit,
     onDownload: (() -> Unit)?,
     onCancel: () -> Unit,
@@ -507,16 +480,20 @@ private fun ShowEpisodeRow(
             color = if (playing) accent else MaterialTheme.colorScheme.onBackground
         )
     }
-    // status words: playing / watched / time left, in one short piece
-    val status: @Composable () -> Unit = {
-        when {
-            playing -> Text("Prehráva sa", fontSize = MetaSize, lineHeight = MetaLine, color = accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            finished -> Row(verticalAlignment = Alignment.CenterVertically) {
+    // one line whatever there is to say, so that the card keeps its height as it starts playing or has been watched:
+    // how it stands (playing / watched / time left) takes the place of the length, then the date
+    val facts: @Composable () -> Unit = {
+        val say: @Composable (String, Color, Modifier) -> Unit = { text, color, modifier ->
+            Text(text, modifier, fontSize = MetaSize, lineHeight = MetaLine, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val first = if (playing) "Prehráva sa" else if (finished) "Pozreté" else leftText ?: lengthText
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (finished && !playing) {
                 Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(3.dp))
-                Text("Pozreté", fontSize = MetaSize, lineHeight = MetaLine, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
             }
-            leftText != null -> Text(leftText, fontSize = MetaSize, lineHeight = MetaLine, color = muted, maxLines = 1)
+            if (first != null) say(first, if (playing) accent else if (finished) MaterialTheme.colorScheme.secondary else muted, Modifier)
+            say(if (first != null && whenText.isNotBlank()) " · $whenText" else whenText.ifBlank { "\u200B" }, muted, Modifier.weight(1f, fill = false))
         }
     }
     // a card says it on its picture; a row without one, here, if it opens as sound alone
@@ -533,9 +510,8 @@ private fun ShowEpisodeRow(
         val touched by remember(cards, episode.url) { derivedStateOf { cards.touched == episode.url } }
         val chosen = touched || playing || com.ta3.downloader.player.CardPreview.takeover?.ids == ids
         Column(Modifier.cardGround(video, episode.thumbnailUrl, chosen).then(rowModifier).underFinger(cards, episode.url).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).clip(RoundedCornerShape(8.dp))
-                .then(if (opensInto) Modifier.pagePicture(8.dp) else Modifier).background(MaterialTheme.colorScheme.surface)) {
-                Picture(episode.thumbnailUrl, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce, standIn = standIn)
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
+                Picture(episode.thumbnailUrl, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce)
                 com.ta3.downloader.player.CardVideoView(video)
                 // news pictures carry captions, so only the playing one gets a mark on it
                 if (playing) Icon(
@@ -550,12 +526,7 @@ private fun ShowEpisodeRow(
                 Column(Modifier.weight(1f).padding(top = 2.dp)) {
                     titleText()
                     Spacer(Modifier.height(4.dp))
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val facts = listOfNotNull(lengthText, whenText.takeIf { it.isNotBlank() }).joinToString(" · ")
-                        if (facts.isNotEmpty()) Text(facts, fontSize = MetaSize, lineHeight = MetaLine, color = muted, maxLines = 1)
-                        status()
-                    }
+                    facts()
                 }
                 Box(Modifier.offset(x = 10.dp)) { DownloadState(file != null, active, onDownload, onCancel, kind = kind) }
             }
@@ -565,13 +536,7 @@ private fun ShowEpisodeRow(
             Column(Modifier.weight(1f).padding(top = 2.dp)) {
                 titleText()
                 Spacer(Modifier.height(4.dp))
-                // date and length on one line; the status follows when it fits, else wraps whole onto the next
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val facts = listOfNotNull(whenText.takeIf { it.isNotBlank() }, lengthText).joinToString(" · ")
-                    if (facts.isNotEmpty()) Text(facts, fontSize = MetaSize, lineHeight = MetaLine, color = muted, maxLines = 1)
-                    status()
-                }
+                facts()
                 if (progress != null) {
                     Spacer(Modifier.height(6.dp))
                     ProgressLine(progress, Modifier.fillMaxWidth(0.5f))
@@ -632,6 +597,16 @@ internal fun DownloadState(
 private fun formatClock(ms: Long): String {
     val s = (ms / 1000).toInt()
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/** The back arrow of a page with a picture on top: round on the picture, and once that is [scrolled] away in [ScrolledTopBar]. */
+@Composable
+fun BoxScope.BackOnPicture(scrolled: Boolean, title: String, onBack: () -> Unit) {
+    if (!scrolled) IconButton(
+        onClick = onBack,
+        modifier = Modifier.statusBarsPadding().padding(8.dp).overPagePicture().clip(CircleShape).background(Color(0x99000000))
+    ) { Icon(Icons.Default.ArrowBack, "Späť", tint = Color.White) }
+    ScrolledTopBar(scrolled, title, onBack)
 }
 
 /** Solid bar with back and the show's name, shown once the hero has scrolled away (Prime's detail page does this). */

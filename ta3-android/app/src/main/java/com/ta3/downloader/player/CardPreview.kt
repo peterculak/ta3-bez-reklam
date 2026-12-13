@@ -31,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
@@ -128,16 +127,11 @@ internal object CardPreview {
     var takeover by mutableStateOf<Takeover?>(null)
         private set
 
-    /** Episodes the small player was closed on, until the app is started anew. Their cards play only when tapped. */
-    val closed = mutableStateMapOf<String, Unit>()
     /** The cards of the page on the screen. */
     val pages = mutableSetOf<PageCards>()
 
-    /** The small player is closed on the episode with these [ids]. */
-    fun close(ids: List<String>) {
-        ids.forEach { closed[it] = Unit }
-        pages.forEach { it.hush() }
-    }
+    /** The small player is closed: the page stays quiet, until another card is scrolled to or the page is opened again. */
+    fun close() = pages.forEach { it.hush() }
 
     /** Starts the movement; before the player's page opens, which then comes with it. */
     fun begin(context: Context, t: Takeover) {
@@ -301,7 +295,7 @@ internal fun Modifier.cardsPage(cards: PageCards) = onGloballyPositioned { cards
 /**
  * The card's video. It starts by itself, silently, once it is the one properly in view ([PageCards]), unless something
  * floats in the corner already (one moving picture is enough), a TV is on, or the network is paid for by the megabyte.
- * An episode closed in the corner never does: whoever closed it has had enough of it.
+ * Once the one in the corner is closed, the page stays quiet ([PageCards.quiet]).
  */
 @Composable
 internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: DownloadedFile?): CardVideo {
@@ -319,7 +313,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
     // online only where it is free, and for a download of the sound only if its video is wanted at all
     val local = remember(file) { file?.takeIf { it.isVideo() } }
     val denied = local == null && (OnlineVideo.metered || file != null && !OnlineVideo.allowed)
-    val may = calm && !denied && !video.over && !video.soundOnly && ids.none { it in CardPreview.closed }
+    val may = calm && !denied && !video.over && !video.soundOnly
     val on = may && inFront && cards.quiet != episode.url
     val ready = on || may && beside
     val turn = calm && inFront
@@ -464,7 +458,7 @@ internal fun Modifier.cardGround(video: CardVideo, picture: String?, chosen: Boo
 
 /**
  * What the card whose turn it is does: a speaker while its video plays by itself, a play sign when it waits for a tap
- * (closed before, played to its end, or on a paid network). One that opens as sound alone says so always.
+ * (the small player was just closed, played to its end, or on a paid network). One that opens as sound alone says so always.
  */
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.CardSigns(cards: PageCards, video: CardVideo) {

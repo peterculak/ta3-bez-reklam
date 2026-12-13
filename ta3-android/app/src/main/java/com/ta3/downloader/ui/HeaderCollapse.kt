@@ -29,6 +29,10 @@ class HeaderCollapse : NestedScrollConnection {
 
     fun reset() { offset = 0f }
 
+    companion object {
+        val Saver = androidx.compose.runtime.saveable.Saver<HeaderCollapse, Float>({ it.offset }, { o -> HeaderCollapse().apply { offset = o } })
+    }
+
     // Scrolling content up (finger up) hides the header straight away. Scrolling back down does NOT
     // bring it back — dragging down on the sticky search/chips bar does (see revealHeaderOnDrag), and so does
     // dragging down once the content is already at its top (onPostScroll).
@@ -50,6 +54,11 @@ class HeaderCollapse : NestedScrollConnection {
         return Offset(0f, used)
     }
 
+    /** Slide the header out of the way. */
+    suspend fun hide() {
+        if (enabled && height > 0f) animate(offset, -height, animationSpec = Motion.move()) { v, _ -> offset = v }
+    }
+
     /** Slide the header fully back in. */
     suspend fun reveal() {
         if (offset != 0f) animate(offset, 0f) { v, _ -> offset = v }
@@ -69,13 +78,14 @@ class HeaderCollapse : NestedScrollConnection {
     }
 }
 
-/** Lays the content out at full height but only reserves the part not yet scrolled away. */
-fun Modifier.collapsibleHeader(c: HeaderCollapse): Modifier = this
+/** Lays the content out at full height but only reserves the part not yet scrolled away, and always [keep] px. */
+fun Modifier.collapsibleHeader(c: HeaderCollapse, keep: Int = 0): Modifier = this
     .clipToBounds()
     .layout { measurable, constraints ->
         val p = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
-        c.height = p.height.toFloat()
-        val off = c.offset.roundToInt().coerceIn(-p.height, 0)
+        val way = (p.height - keep).coerceAtLeast(0)
+        c.height = way.toFloat()
+        val off = c.offset.roundToInt().coerceIn(-way, 0)
         layout(p.width, p.height + off) { p.placeRelative(0, off) }
     }
 

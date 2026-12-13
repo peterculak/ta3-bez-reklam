@@ -122,22 +122,17 @@ object Scraper {
         // 1. Fetch episode detail page
         val detailHtml = get(episodeUrl)
 
-        // Check for Transistor podcast embed
-        val transistorMatch = Regex("""src=["'](https://share\.transistor\.fm/e/[^"']+)["']""").find(detailHtml)
-        if (transistorMatch != null) {
-            val embedUrl = transistorMatch.groupValues[1]
-            val embedHtml = get(embedUrl)
-            val mp3Match = Regex("""(https?://[a-zA-Z0-9./\\_-]+\.mp3)""").find(embedHtml)
-            if (mp3Match != null) {
-                return@withContext mp3Match.groupValues[1].replace("\\/", "/")
-            }
-        }
+        // 2. The video; some pages offer the same episode as a podcast too, which has no picture
+        val videoId = (Regex(""""videoId"\s*:\s*"([^"]+)"""").find(detailHtml)
+            ?: Regex("""videoId\s*:\s*'([^']+)'""").find(detailHtml))?.groupValues?.get(1)
 
-        // 2. Extract videoId
-        val videoIdMatch = Regex(""""videoId"\s*:\s*"([^"]+)"""").find(detailHtml)
-            ?: Regex("""videoId\s*:\s*'([^']+)'""").find(detailHtml)
-            ?: throw NoVideoException(episodeUrl)
-        val videoId = videoIdMatch.groupValues[1]
+        if (videoId == null) {
+            // only a podcast (Transistor)
+            val embedUrl = Regex("""src=["'](https://share\.transistor\.fm/e/[^"']+)["']""").find(detailHtml)?.groupValues?.get(1)
+            val mp3 = embedUrl?.let { Regex("""(https?://[a-zA-Z0-9./\\_-]+\.mp3)""").find(get(it)) }
+                ?: throw NoVideoException(episodeUrl)
+            return@withContext mp3.groupValues[1].replace("\\/", "/")
+        }
 
         // 3. Fetch the livebox vod-source.js to get fresh auth token
         val jsSource = get("https://embed.livebox.cz/ta3_v2_test/vod-source.js")

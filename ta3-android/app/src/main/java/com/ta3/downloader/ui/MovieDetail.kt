@@ -90,13 +90,14 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
         ) { _, _ ->
             Column {
                 Heading(item, state)
+                val pills = rememberPills()
                 // with the episodes, not before them: they would push them down
                 if (item.isTv && state.browseSeasons.size > 1 && state.browseEpisodes.isNotEmpty()) LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                 ) {
                     items(state.browseSeasons, key = { it.number }) { sn ->
-                        Pill("Séria ${sn.number}", state.browseSelectedSeason == sn.number, { viewModel.selectBrowseSeason(sn.number) })
+                        Pill("Séria ${sn.number}", state.browseSelectedSeason == sn.number, { viewModel.selectBrowseSeason(sn.number) }, pills)
                     }
                 }
                 // like the player's episode list: the loaded row comes into view once it is 4th or further down

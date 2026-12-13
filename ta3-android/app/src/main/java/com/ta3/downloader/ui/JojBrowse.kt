@@ -5,7 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -27,17 +27,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.JojShow
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.launch
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.UiState
 
 /** The JOJ archive tab: a searchable poster grid of shows; tapping one opens its full-screen detail page. */
 @Composable
 fun JojTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
-    JojShowsGrid(state, viewModel, modifier)
+    ChannelWithBar(
+        com.ta3.downloader.Tab.JOJ, state, viewModel, modifier, word = "JOJ",
+        video = { com.ta3.downloader.player.HeroVideo(com.ta3.downloader.Tab.JOJ) { viewModel.newestOf(com.ta3.downloader.Tab.JOJ) } }
+    ) { JojShowsGrid(state, viewModel) }
 }
 
 @Composable
 private fun JojShowsGrid(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier) {
+    val header = LocalHeaderCollapse.current
+    val scope = rememberCoroutineScope()
     Column(modifier = modifier.fillMaxSize()) {
         // Search bar
         Box(
@@ -59,7 +66,7 @@ private fun JojShowsGrid(state: UiState, viewModel: MainViewModel, modifier: Mod
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) scope.launch { header.hide() } },   // room for what is found
                     decorationBox = { inner ->
                         if (state.jojShowSearchQuery.isEmpty()) {
                             Text("Hľadať relácie...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
@@ -112,7 +119,7 @@ private fun JojShowsGrid(state: UiState, viewModel: MainViewModel, modifier: Mod
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            itemsIndexed(shown, key = { _, s -> s.id }) { _, show ->
+                            items(shown, key = { it.id }) { show ->
                                 JojShowCard(show, Modifier.fillMaxWidth()) { viewModel.selectJojShow(show) }
                             }
                         }

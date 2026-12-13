@@ -23,6 +23,7 @@ description: Record the Android app on the phone and find flicker, layout shifts
 
 - `GROWS`: the picture of a tile growing into its page or back (intended). Each frame is then measured against that movement: `way` is how far it is, 0 = in the tile, 1 = on the page. `JUMP` (too far in one frame), `BACK AND FORTH` and `EMPTY` (nothing in the box) are faults. The tiles' places are the `@tile` lines in `scenarios.txt`.
 - **What the numbers can't see:** two pages that have the same kind of thing (title, logo, button, back arrow) in slightly different places. Every frame is then a clean mix, and it still looks like a shift. Compare the first and last picture of each change for that.
+- **False alarms:** a channel's top picture plays highlights about a second after the page opens, and its picture is also its first show's. Both can be taken for a picture growing (`JUMP`, `EMPTY`, `BACK AND FORTH` in `grow`): look at the frames.
 - `opening.py` measures how long opening a show and going back take; run it before and after.
 
 ## Fixing

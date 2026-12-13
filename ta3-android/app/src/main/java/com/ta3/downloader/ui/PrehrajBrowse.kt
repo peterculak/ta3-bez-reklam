@@ -53,6 +53,8 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
     Column(modifier = modifier.fillMaxSize()) {
         // Films / series switch, then the genres, in one row
         val genres = state.browseGenres[type].orEmpty()
+        val types = rememberPills()
+        val pills = rememberPills()
         LazyRow(
             state = actions.scroll.list("chips"),
             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -60,14 +62,13 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
         ) {
-            item { Pill("Filmy", type == "movie", { actions.onType("movie") }) }
-            item { Pill("Seriály", type == "tv", { actions.onType("tv") }) }
-            if (genres.isNotEmpty()) {
-                item { Box(Modifier.padding(horizontal = 4.dp).size(1.dp, 20.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))) }
-                item { Pill("Všetko", state.browseGenre == null, { actions.onGenre(null) }) }
-                items(TmdbGenre.LISTS, key = { it.id }) { l -> Pill(l.name, state.browseGenre == l, { actions.onGenre(l) }) }
-                items(genres, key = { it.id }) { g -> Pill(g.name, state.browseGenre?.id == g.id, { actions.onGenre(g) }) }
-            }
+            item { Pill("Filmy", type == "movie", { actions.onType("movie") }, types) }
+            item { Pill("Seriály", type == "tv", { actions.onType("tv") }, types) }
+            // these are the same for both and always there; the genres join them at the end once loaded
+            item { Box(Modifier.padding(horizontal = 4.dp).size(1.dp, 20.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))) }
+            item { Pill("Všetko", state.browseGenre == null, { actions.onGenre(null) }, pills) }
+            items(TmdbGenre.LISTS, key = { it.id }) { l -> Pill(l.name, state.browseGenre == l, { actions.onGenre(l) }, pills) }
+            items(genres, key = { it.id }) { g -> Pill(g.name, state.browseGenre?.id == g.id, { actions.onGenre(g) }, pills) }
         }
 
         state.browseError?.let {

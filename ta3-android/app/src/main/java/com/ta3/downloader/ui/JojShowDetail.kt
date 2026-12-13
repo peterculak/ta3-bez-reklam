@@ -39,8 +39,6 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
     val cards = com.ta3.downloader.player.rememberPageCards(listState)
     val detail = state.jojShowDetail
     val sortedEpisodes = remember(state.jojEpisodes) { sortNewestFirst(state.jojEpisodes) }
-    val pictures = rememberPicturesDiffer("joj:${show.id}", sortedEpisodes.mapNotNull { it.thumbnailUrl }, some = sortedEpisodes.isNotEmpty(), assume = true)
-    val showPictures = pictures ?: true
     // Usually all of it is on the phone already ([com.ta3.downloader.JojPages]). What isn't has its place kept: the
     // description, and the episodes with their pictures; the seasons come with the episodes
     val listLoading = state.jojEpisodes.isEmpty() && (state.jojEpisodesPage == 0 || state.jojLoadingEpisodes)
@@ -54,17 +52,21 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
                 ShowHero(picture = detail?.backdropUrl ?: state.showPictures["joj:${show.id}"], logoFor = "joj", pending = !state.jojDetailDone, standIn = show.posterUrl)
             }
             item(key = "head") {
-                ShowHeading(show.title, "JOJ", detail?.description, pending = !state.jojDetailDone)
+                Column {
+                    Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(null, show.title, "JOJ", word = "JOJ") }
+                    ShowDescription(detail?.description, pending = !state.jojDetailDone)
+                }
             }
             if (state.jojSeasons.size > 1) {
                 item(key = "seasons") {
+                    val pills = rememberPills()
                     LazyRow(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(state.jojSeasons.indices.toList(), key = { it }) { index ->
-                            Pill(state.jojSeasons[index].label, state.jojSeasonIndex == index, { viewModel.selectJojSeason(index) })
+                            Pill(state.jojSeasons[index].label, state.jojSeasonIndex == index, { viewModel.selectJojSeason(index) }, pills)
                         }
                     }
                 }
@@ -78,10 +80,10 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
                         Button(onClick = { viewModel.loadMoreJojEpisodes() }) { Text("Opakovať") }
                     }
                 }
-                listLoading -> episodesLoading(showPictures)
+                listLoading -> episodesLoading()
                 else -> {
                     showEpisodes(
-                        sortedEpisodes, state, showPictures, cards, showTitle = show.title, afterLoading = waited,
+                        sortedEpisodes, state, cards, showTitle = show.title, afterLoading = waited,
                         onDownload = { viewModel.startDownload(it) },
                         onCancelDownload = { viewModel.cancelDownload(it) },
                         onShare = { viewModel.shareEpisode(context, it) }
@@ -117,10 +119,6 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
 
         // back stays put; once the picture is gone it sits in a solid bar with the show's name
         val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-        if (!scrolled) IconButton(
-            onClick = { viewModel.backToJojShows() },
-            modifier = Modifier.statusBarsPadding().padding(8.dp).overPagePicture().clip(CircleShape).background(Color(0x99000000))
-        ) { Icon(Icons.Default.ArrowBack, "Späť", tint = Color.White) }
-        ScrolledTopBar(scrolled, show.title) { viewModel.backToJojShows() }
+        BackOnPicture(scrolled, show.title) { viewModel.backToJojShows() }
     }
 }

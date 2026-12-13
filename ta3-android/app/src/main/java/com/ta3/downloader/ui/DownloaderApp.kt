@@ -218,6 +218,10 @@ fun DownloaderApp(viewModel: MainViewModel) {
 private data class Screen(val dest: Dest, val channel: Tab?, val show: Boolean, val page: String?) {
     /** The show whose page this is, as its tiles know it. */
     val showKey get() = if (channel != null && page != null) showKey(channel, page) else null
+    /** A channel's own page, not one of its shows'. */
+    val ofChannel get() = channel != null && page == null && !show
+    /** The tile this was opened from. */
+    val tileKey get() = showKey ?: channel?.takeIf { ofChannel }?.let(::channelKey)
 }
 
 private fun screenOf(st: UiState): Screen {
@@ -257,12 +261,18 @@ private class Layer(val screen: Screen, var frame: Frame, shown: Float, z: Float
     val pictures = FlyingPictures()
     /** It comes with a picture growing (or shrinking) into it from the screen below. */
     var flight by mutableStateOf<Flight?>(null)
-    val alpha get() = if (flight != null) (shown / Motion.PAGE_IN_AT).coerceAtMost(1f) else shown
+    /** A channel opening or closing: its page has a white button, so it comes evenly instead of mostly in the first frames. */
+    var evenly = false
+    private var even by mutableFloatStateOf(0f)
+    val alpha get() = if (flight == null) shown else if (evenly) even else (shown / Motion.PAGE_IN_AT).coerceAtMost(1f)
+
+    fun fly(f: Flight, evenly: Boolean) { even = shown; this.evenly = evenly; flight = f }
 
     /** Takes it to [to] from wherever it is, the first step in the very next frame. */
     suspend fun go(to: Float, opening: Boolean = true) {
         val from = shown
         if (from == to) return
+        val evenFrom = even
         val full = if (flight == null) Motion.BLEND else if (opening) Motion.GROW else Motion.SHRINK
         // turned round on the way: shorter, as there is less of it to go
         val ms = maxOf(full * kotlin.math.abs(to - from), minOf(full, Motion.BLEND).toFloat()) *
@@ -274,6 +284,7 @@ private class Layer(val screen: Screen, var frame: Frame, shown: Float, z: Float
                 if (start == 0L) start = now - FRAME_NS
                 val t = if (ms <= 0f) 1f else ((now - start) / 1e6f / ms).coerceAtMost(1f)
                 shown = if (t == 1f) to else from + (to - from) * easing.transform(t)
+                even = if (t == 1f) to else evenFrom + (to - evenFrom) * Motion.Blend.transform(t)
                 t == 1f
             }
         } while (!done)
@@ -295,6 +306,7 @@ val LocalBottomBar = compositionLocalOf { 0.dp }
  * - Each bottom-bar tab's screen stays alive once visited, so a tab switch blends two finished screens at once.
  * - Opening something or going back builds the new page first, unseen, while the old one stays on show.
  * - A show's page grows out of its tile and shrinks back into it ([Flight]) while the rest blends, when both can be seen.
+ *   A channel's tile grows into its page's top picture in the same way.
  * - A page with the player on top is blended in and out by the player ([PlayerStage]), which covers it.
  */
 @Composable
@@ -327,8 +339,11 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
         for (l in layers) if (l !== top && l.shown == 0f) l.placed = false
         if (top === target && layers.none { it !== top && it.shown > 0f } && top.shown == 1f) { settle(top); return@LaunchedEffect }
         // into a show from its tile, or back out of it; a tab is only blended, whatever is on it
-        val opens = screen.page != null && viewModel.intoShow
-        val closes = screen.page == null && before.screen.page != null && screen.dest == before.screen.dest && screen.channel == before.screen.channel
+        val sameTab = screen.dest == before.screen.dest
+        val opensChannel = sameTab && screen.ofChannel && before.screen.channel == null
+        val closesChannel = sameTab && screen.channel == null && before.screen.ofChannel
+        val opens = screen.page != null && viewModel.intoShow || opensChannel
+        val closes = screen.page == null && before.screen.page != null && sameTab && screen.channel == before.screen.channel || closesChannel
         val fresh = top == null
         if (top == null) {
             top = Layer(screen, Frame(latest, viewModel), 0f, layers.maxOf { it.z } + 1f)
@@ -341,11 +356,14 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
             if (!fresh && blended.pictures.page?.seen != true) return@withFrameNanos
             val (page, list) = if (opens) blended to before else before to blended
             val picture = page.pictures.page?.takeIf { it.seen }
-            val tile = page.screen.showKey?.let { list.pictures.tiles[it] }?.takeIf { it.seen }
+            val tile = page.screen.tileKey?.let { list.pictures.tiles[it] }?.takeIf { it.seen }
             if (picture != null && tile != null) {
                 val air = before.flight?.takeIf { it.flying && before.shown < 1f }?.box?.takeIf { closes }
-                blended.flight = if (opens) Flight(graphics, tile, picture, page.pictures.over, true)
-                    else Flight(graphics, picture, tile, page.pictures.over, false, air)
+                blended.fly(
+                    if (opens) Flight(graphics, tile, picture, page.pictures.over, true)
+                    else Flight(graphics, picture, tile, page.pictures.over, false, air),
+                    evenly = opensChannel || closesChannel
+                )
             }
         }
         target = blended
@@ -389,9 +407,8 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                 CompositionLocalProvider(LocalScreenShown provides active, LocalFlyingPictures provides layer.pictures) {
                     saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }
                 }
-                // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
-                val withPicture = layer.screen.show || layer.screen.channel == Tab.JOJ && layer.screen.page != null
-                if (!withPicture) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
+                // dark band behind the status bar so scrolled content never runs under the clock (channels' and shows' pages have a picture there)
+                if (layer.screen.channel == null) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
             }
             layer.flight?.let { f -> key(f) { FlightHost(f, Modifier.zIndex(layer.z + 0.5f), way = { layer.shown }, fade = { layer.alpha }) } }
         }
@@ -413,9 +430,8 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             when {
                 tab == null -> ChannelsScreen(state, viewModel, pad)
                 tab == Tab.JOJ && state.jojSelectedShow != null -> JojShowDetailScreen(state = state, viewModel = viewModel, modifier = pad)
-                tab == Tab.JOJ -> Column(pad) { LibraryTitle(channelName(tab), onBack = { viewModel.back() }); JojTab(state, viewModel) }
-                tab == Tab.PREHRAJ -> Column(pad) {
-                    LibraryTitle(channelName(tab), onBack = { viewModel.back() })
+                tab == Tab.JOJ -> JojTab(state, viewModel, pad)
+                tab == Tab.PREHRAJ -> ChannelWithBar(tab, state, viewModel, pad) {
                     PrehrajBrowse(
                         state,
                         BrowseActions(
@@ -543,7 +559,7 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
 // ─── Episodes Tab ──────────────────────────────────────────────────────────────
 
 @Composable
-fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
+fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     val show = state.selectedShow
     ShowPage(
         listKey = "ta3:${show.name}", showName = show.name, title = show.displayName, channel = "TA3",
@@ -557,7 +573,7 @@ fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = M
 }
 
 @Composable
-fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
+fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     val show = state.selectedStvrShow
     ShowPage(
         listKey = "stvr:${show.name}", showName = show.name, title = show.displayName, channel = "STVR",
@@ -571,7 +587,7 @@ fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modif
 }
 
 @Composable
-fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
+fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     val show = state.selectedTyzdenShow
     ShowPage(
         listKey = "tyzden:${show.name}", showName = show.name, title = show.displayName, channel = ".týždeň",
@@ -585,7 +601,7 @@ fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mod
 }
 
 @Composable
-fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, joj24: Boolean = false, onBack: (() -> Unit)? = null) {
+fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, joj24: Boolean = false, onBack: () -> Unit = {}) {
     // This tab shows either the JOJ24 channels or all the other YouTube channels (see MainViewModel.ensureYtGroupSelection)
     val channels = remember(state.allYtChannels, joj24) { state.allYtChannels.filter { Joj24Scraper.handles(it) == joj24 } }
     LaunchedEffect(joj24, state.allYtChannels) { viewModel.ensureYtGroupSelection(joj24) }
@@ -835,12 +851,13 @@ fun DownloadsTab(
         onRevealed()
     }
     val chips: @Composable () -> Unit = {
+        val pills = rememberPills()
         if (channels.size > 1) LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
         ) {
-            item { Pill("Všetko", channel == null, { onChannel(null) }) }
-            items(channels) { c -> Pill(c, channel == c, { onChannel(c) }) }
+            item { Pill("Všetko", channel == null, { onChannel(null) }, pills) }
+            items(channels) { c -> Pill(c, channel == c, { onChannel(c) }, pills) }
         }
     }
     // Like a series page: the show player's own player on top, playing the list right here; the channel pills

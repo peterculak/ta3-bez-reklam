@@ -232,7 +232,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         AppLogger.init(getApplication())
         AppLogger.isEnabled = settings.loggingEnabled
-        _state.update { st -> st.copy(showPictures = allShows(st).mapNotNull { r -> settings.showPicture(r.name)?.let { r.name to it } }.toMap()) }
+        _state.update { st -> st.copy(showPictures = allShows(st).mapNotNull { r -> settings.showPicture(r.name)?.let { r.name to it } }.toMap() +
+            listOfNotNull(settings.showPicture(PREHRAJ_PICTURE)?.let { PREHRAJ_PICTURE to it })) }
         if (Tab.JOJ in _state.value.mainTabs) loadJojShows(FirstFrame.jojShows())
         refreshLogSize()
         loadRegistry()
@@ -289,6 +290,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false)
             else it.copy(dest = dest)
         }
+        if (dest == Dest.CHANNELS) loadJojPicture()
         if (dest == Dest.CHANNELS && TmdbApi.isConfigured) loadBrowse()   // Prehraj.to's first page, ready before it is opened
     }
 
@@ -423,6 +425,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } finally { gate.release() }
             }
         }.flatMap { it.await() }
+    }
+
+    /** The newest episode of the show whose picture a channel has ([com.ta3.downloader.ui.channelPicture]): its highlights play there. */
+    suspend fun newestOf(tab: Tab): Episode? {
+        val st = _state.value
+        val list = if (tab == Tab.JOJ) {
+            val show = st.jojShows.firstOrNull() ?: return null
+            JojPages.of(getApplication(), show).episodes.ifEmpty { JojScraper.fetchEpisodes(show) }
+        } else {
+            val shows = showsOf(tab, st)
+            val ref = shows.firstOrNull { st.showPictures[it.name] != null } ?: shows.firstOrNull() ?: return null
+            channelLists[ref.name] ?: fetchShow(ref)
+        }
+        return list.maxWithOrNull(compareBy<Episode> { it.date }.thenBy { it.time })
+    }
+
+    /** The wide picture of the first JOJ show, for JOJ archív's tile and page; its poster is cut badly there. */
+    private fun loadJojPicture() {
+        val show = _state.value.jojShows.firstOrNull() ?: return
+        val key = "joj:${show.id}"
+        if (_state.value.showPictures[key] != null) return
+        val known = settings.showPicture(key) ?: JojPages.of(getApplication(), show).detail?.backdropUrl
+        fun have(pic: String) = _state.update { it.copy(showPictures = it.showPictures + (key to pic)) }
+        if (known != null) { have(known); return }
+        viewModelScope.launch {
+            runCatching { JojScraper.fetchShowDetail(show).backdropUrl }.getOrNull()?.let { settings.setShowPicture(key, it); have(it) }
+        }
     }
 
     /** Loads the pictures of a channel's shows that have none yet (and keeps the lists for Play all). */
@@ -686,6 +715,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rows.associate { (cat, d) -> "$type:${cat.path}" to d.await() } to genres.await()
                 }
                 _state.update { it.copy(browseRows = it.browseRows + loaded, browseGenres = it.browseGenres + (type to g), browseLoading = false) }
+                if (type == "movie") loaded["movie:${TmdbApi.Category.TRENDING.path}"]?.firstOrNull { it.backdropPath != null }?.heroUrl?.let { pic ->
+                    settings.setShowPicture(PREHRAJ_PICTURE, pic)
+                    _state.update { it.copy(showPictures = it.showPictures + (PREHRAJ_PICTURE to pic)) }
+                }
                 com.ta3.downloader.ui.preloadPictures(getApplication(), loaded.values.take(3).flatMap { row -> row.take(4).mapNotNull { it.posterUrl } })
             } catch (e: Exception) {
                 AppLogger.e("MainViewModel", "TMDB browse load failed: ${e.message}")
@@ -1641,6 +1674,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        /** Prehraj.to's picture among [UiState.showPictures]. */
+        const val PREHRAJ_PICTURE = "prehraj:top"
+
         private fun getSortedTa3Shows(settings: AppSettings): List<Show> {
             val order = settings.ta3ShowOrder
             return TA3_SHOWS.sortedBy { order.indexOf(it.name).takeIf { idx -> idx >= 0 } ?: Int.MAX_VALUE }

@@ -133,13 +133,14 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
 
         val filters = Filter.entries.filter { it != Filter.PREHRAJ || withPrehraj }
         val pills = rememberLazyListState()
+        val white = rememberPills()
         LaunchedEffect(filter) { pills.animateScrollToItem((filters.indexOf(filter) - 1).coerceAtLeast(0)) } // the chosen one whole
         LazyRow(
             state = pills, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
         ) {
             items(filters, key = { it.name }) { f ->
-                Pill(f.label, filter == f, { filter = f; keyboard?.hide() })
+                Pill(f.label, filter == f, { filter = f; keyboard?.hide() }, white)
             }
         }
 

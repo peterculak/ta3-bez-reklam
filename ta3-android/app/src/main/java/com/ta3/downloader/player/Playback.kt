@@ -543,7 +543,7 @@ object Playback {
     /** Stops and clears the player (the bar's close button). */
     fun stop(context: Context) = withController(context) { c ->
         savePlace(context, c)
-        c.currentMediaItem?.let { CardPreview.close(listOf(it.mediaId, addressOf(it))) }
+        CardPreview.close()
         c.pause()
         c.clearMediaItems()
         c.stop()

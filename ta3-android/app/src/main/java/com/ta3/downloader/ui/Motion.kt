@@ -39,6 +39,8 @@ object Motion {
     /** What was tapped growing into its page, and shrinking back into its place. */
     const val GROW = MEDIUM3
     const val SHRINK = MEDIUM2
+    /** A grid becoming a list, and back. */
+    const val MORPH = MEDIUM2
     /** The page is all there at this part of the way, while its picture still grows: its text can be read early. */
     const val PAGE_IN_AT = 0.75f
 

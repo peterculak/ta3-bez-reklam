@@ -52,7 +52,7 @@ class FlyingPicture internal constructor(internal val corner: Float) {
     internal val seen get() = at?.let { it.isAttached && !it.boundsInRoot().isEmpty } == true
 }
 
-/** The pictures of one screen that can fly: of its tiles by show ([showKey]), or the one of the show whose page it is. */
+/** The pictures of one screen that can fly: of its tiles by show ([showKey]), or the one its page opens into. */
 class FlyingPictures {
     internal val tiles = HashMap<String, FlyingPicture>()
     internal var page: FlyingPicture? = null
@@ -64,6 +64,9 @@ val LocalFlyingPictures = compositionLocalOf<FlyingPictures?> { null }
 
 fun showKey(channel: com.ta3.downloader.Tab, show: String) = "${channel.name}:$show"
 
+/** A channel's tile on Kanály, whose picture grows into the one on top of the channel's page. */
+fun channelKey(channel: com.ta3.downloader.Tab) = "channel:${channel.name}"
+
 /**
  * The picture of the tile of [show] ([showKey]), which grows into its page. Goes inside the clip with [corner], so that
  * the corners aren't in the picture.
@@ -72,7 +75,7 @@ fun showKey(channel: com.ta3.downloader.Tab, show: String) = "${channel.name}:$s
 fun Modifier.tilePicture(show: String?, corner: Dp): Modifier =
     if (show == null) this else flies(show, corner, { p -> tiles[show] = p }, { p -> if (tiles[show] === p) tiles.remove(show) })
 
-/** The picture a show's page opens into: its top one, or its first episode's. */
+/** The picture on top of a page, into which its tile grows. */
 @Composable
 fun Modifier.pagePicture(corner: Dp = 0.dp): Modifier = flies(Unit, corner, { page = it }, { if (page === it) page = null })
 
