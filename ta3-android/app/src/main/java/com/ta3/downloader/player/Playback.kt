@@ -505,7 +505,7 @@ object Playback {
             val sameQueue = at == null && c.mediaItemCount == items.size &&
                 items.indices.all { c.getMediaItemAt(it).mediaId == items[it].mediaId }
             val loaded = sameQueue && c.currentMediaItemIndex == i
-            if (play && !loaded) VideoSwap.begin(listening = downloads)
+            if (play && !loaded) VideoSwap.begin(fromDownloads = downloads)
             if (loaded) {
                 // already loaded: just carry on
                 if (c.playbackState == Player.STATE_IDLE) c.prepare()

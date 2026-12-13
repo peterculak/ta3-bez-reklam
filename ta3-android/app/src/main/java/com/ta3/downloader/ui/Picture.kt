@@ -24,6 +24,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
+import com.ta3.downloader.player.OnlineVideo
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 
 /** The app's pictures come from saved copies without asking their server again: an episode's picture never changes. */
 fun pictureLoader(context: Context): coil.ImageLoader = coil.ImageLoader.Builder(context).respectCacheHeaders(false).build()
@@ -64,22 +68,41 @@ fun Picture(
             }
         }
         var waiting by remember { mutableStateOf(false) }
+        // without a connection just then (the phone changes networks as the app opens) it is asked for again
+        var attempt by remember { mutableStateOf(0) }
+        var unreached by remember { mutableStateOf(false) }
+        if (unreached) LaunchedEffect(attempt) {
+            kotlinx.coroutines.withTimeoutOrNull(RETRY_MS shl attempt.coerceAtMost(5)) {
+                // at once when the connection is back
+                snapshotFlow { OnlineVideo.connected }.dropWhile { it }.first { it }
+            }
+            unreached = false
+            attempt++
+        }
         var late by remember { mutableStateOf(loaderAtOnce) }
         if (waiting) LaunchedEffect(Unit) { kotlinx.coroutines.delay(LOADER_AFTER_MS); late = true }
         Box(modifier) {
             val shown = if (late) animateFloatAsState(if (waiting) 0f else 1f, Motion.pictureLoaded(), label = "picture") else null
-            coil.compose.AsyncImage(
-                model = model, contentDescription = contentDescription, contentScale = contentScale,
-                onState = { waiting = loader && it is AsyncImagePainter.State.Loading && it.painter == null },
+            key(attempt) { coil.compose.AsyncImage(
+                model = if (attempt == 0) model else remember { model?.newBuilder()?.crossfade(Motion.SHORT3)?.build() }, contentDescription = contentDescription, contentScale = contentScale,
+                onState = {
+                    waiting = loader && attempt == 0 && it is AsyncImagePainter.State.Loading && it.painter == null
+                    if (it is AsyncImagePainter.State.Error && notReached(it.result.throwable)) unreached = true
+                },
                 modifier = Modifier.fillMaxSize().then(if (shown != null) Modifier.graphicsLayer { alpha = shown.value } else Modifier)
-            )
+            ) }
             if (late && waiting) LoaderRing(Modifier.align(Alignment.Center))
         }
     }
 }
 
+/** No connection, or the server has trouble: not that there is no such picture. Coil says 504 itself when the phone is offline. */
+private fun notReached(e: Throwable) = e is java.io.IOException || e is coil.network.HttpException && e.response.code >= 500
+
 /** A picture saved on the phone is there sooner than this: a loader for it would only flash. */
 private const val LOADER_AFTER_MS = 150L
+/** How soon a picture that couldn't be reached is asked for again; twice as long each time, up to a minute. */
+private const val RETRY_MS = 2_000L
 
 /** Fills the place kept for a picture whose address isn't known yet; looks like a [Picture] that is loading. */
 @Composable

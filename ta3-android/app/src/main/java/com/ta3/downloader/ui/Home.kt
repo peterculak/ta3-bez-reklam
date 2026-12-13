@@ -70,6 +70,7 @@ private class InProgress(
     val title: String, val subtitle: String, val picture: String?, val fraction: Float?,
     /** When it was last watched (epoch ms, 0 = unknown), for the row's order. */
     val at: Long,
+    val logo: Any? = null,
     val play: (android.content.Context) -> Unit,
 )
 
@@ -120,7 +121,7 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         (files.map { f ->
             val path = java.io.File(f.localPath).absolutePath
             val id = path.takeIf { started(it) } ?: f.episodeUrl
-            InProgress("file:$path", listOf(path, f.episodeUrl), downloadTitle(f), channelLabel(f).replace(" • ", " · "), downloadedThumbnail(f), fraction(id), at(id)) { ctx -> vm.openDownloaded(ctx, f) }
+            InProgress("file:$path", listOf(path, f.episodeUrl), downloadTitle(f), channelLabel(f).replace(" • ", " · "), downloadedThumbnail(f), fraction(id), at(id), com.ta3.downloader.ChannelLogos.fixedLogo(f.showName)) { ctx -> vm.openDownloaded(ctx, f) }
         } + online.map { (e, list, i) ->
             InProgress("ep:${e.url}", listOf(e.url), e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
         } + prehraj + found).sortedByDescending { it.at }
@@ -171,7 +172,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                     itemsIndexed(inProgress, key = { _, p -> p.key }) { i, p ->
                         MediaCard(
                             // poster cards like Prehraj.to's browse rows (120 dp, 2:3)
-                            p.picture, p.title, p.subtitle, p.fraction, 120.dp, poster = true,
+                            p.picture, p.title, p.subtitle, p.fraction, 120.dp, poster = true, logo = p.logo,
                             modifier = Modifier.animateItem(),
                             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); editing = true },
                             jiggle = if (editing) i else null,
@@ -186,7 +187,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             item {
                 LazyRow(state = rememberRowFromStart(newest.map { it.episodeUrl }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(newest, key = { it.episodeUrl }) { f ->
-                        MediaCard(downloadedThumbnail(f), downloadTitle(f), channelLabel(f).replace(" • ", " · "), null, 240.dp) {
+                        MediaCard(downloadedThumbnail(f), downloadTitle(f), channelLabel(f).replace(" • ", " · "), null, 240.dp, logo = com.ta3.downloader.ChannelLogos.fixedLogo(f.showName)) {
                             vm.openDownloaded(context, f)
                         }
                     }
@@ -259,6 +260,8 @@ fun MediaCard(
     length: String? = null,
     /** Keeps a card's place while the row is looked up, with a loader in it. */
     pending: Boolean = false,
+    /** Stands in for a picture that isn't known, as in [PictureTile]. */
+    logo: Any? = null,
     onClick: () -> Unit,
 ) {
     val angle = if (jiggle != null) {
@@ -275,7 +278,7 @@ fun MediaCard(
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f).clip(RoundedCornerShape(if (poster) 10.dp else 8.dp))
             .background(MaterialTheme.colorScheme.surface)) {
-            if (pending) PictureLoader(Modifier.fillMaxSize()) else Picture(picture, Modifier.fillMaxSize())
+            if (pending) PictureLoader(Modifier.fillMaxSize()) else if (picture == null && logo != null) Logo(logo, 40.dp, Modifier.align(Alignment.Center)) else Picture(picture, Modifier.fillMaxSize())
             if (fraction != null) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.55f)))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))

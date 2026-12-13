@@ -43,16 +43,16 @@ import kotlin.math.abs
  * whole broadcast with the picture left out (nothing cut), so a moment in the file is the same moment online.
  */
 object VideoSwap {
-    /** The listener asked for video; carries on to the next downloaded episode until switched back. */
-    var wanted by mutableStateOf(false)
+    /** Video is to go with the sound; carries on to the next downloaded episode until switched back. */
+    var wanted by mutableStateOf(true)
     /** ... with the Video / Audio button; else it is the setting that did ([OnlineVideo]), which minds the network. */
     var byHand by mutableStateOf(false)
     /** Off while the phone is on a network the setting does not allow, and on again after. */
     val on get() = wanted && (byHand || OnlineVideo.allowed)
 
-    /** Something else begins to play. [listening]: from Stiahnuté, where a download is for its sound. */
-    fun begin(listening: Boolean) {
-        if (!listening) { wanted = true; byHand = false } else if (!byHand) wanted = false
+    /** Something else begins to play: with video, but what the button chose holds on for the next one in Stiahnuté. */
+    fun begin(fromDownloads: Boolean) {
+        if (!fromDownloads || !byHand) { wanted = true; byHand = false }
     }
 
     /** A silent player that shows [episode] already, from [address]: a card's on the show's page ([CardPreview]). */
@@ -65,8 +65,8 @@ object VideoSwap {
     internal fun dropHanded() { handed?.player?.release(); handed = null }
 }
 
-/** The online picture's state for the screen. */
-class OnlinePicture(val player: ExoPlayer?, val showing: Boolean, val loading: Boolean, val available: Boolean)
+/** The online picture's state for the screen. [comes]: it will, once what is laid ready is played. */
+class OnlinePicture(val player: ExoPlayer?, val showing: Boolean, val loading: Boolean, val available: Boolean, val comes: Boolean = false)
 
 private const val TAG = "VideoSwap"
 
@@ -100,7 +100,8 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
     var failed by remember(item?.mediaId) { mutableStateOf(false) }
     /** What is online is sound alone: its empty picture would lie black over the still one. */
     var soundOnly by remember(item?.mediaId) { mutableStateOf(false) }
-    val want = VideoSwap.on && episode != null && !failed && !soundOnly
+    // laid ready by a page and not played yet: the still picture will do, nothing is fetched
+    val want = VideoSwap.on && Playback.started && episode != null && !failed && !soundOnly
 
     var url by remember(item?.mediaId) { mutableStateOf(VideoSwap.handedFor(episode?.url)?.address) }
     LaunchedEffect(item?.mediaId, want) {
@@ -197,7 +198,8 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
 
     @Suppress("UNUSED_EXPRESSION") tick
     val showing = player != null && running
-    return OnlinePicture(player, showing, loading = want && !showing, available = episode != null && !soundOnly)
+    return OnlinePicture(player, showing, loading = want && !showing, available = episode != null && !soundOnly,
+        comes = episode != null && !soundOnly && !failed && VideoSwap.on && !Playback.started)
 }
 
 private enum class Mode { SEEK, WAIT, RUN, PAUSED }

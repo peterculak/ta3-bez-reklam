@@ -1053,10 +1053,17 @@ fun DownloadedFileCard(
                 if (whenText.isNotBlank()) Text(whenText, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
                 if (active != null) Text(progressText(active), fontSize = 12.sp, lineHeight = 16.sp,
                     color = if (active.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else accent, maxLines = 2)
-                else Text(listOfNotNull(durationSec?.let { formatDuration(it) }, formatFileSize(file.fileSizeBytes)).joinToString(" · "),
+                // as on the show pages: "Prehráva sa" takes the length's place, so the row keeps its height
+                else Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        if (current) {
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = accent)); append("Prehráva sa"); pop()
+                        } else durationSec?.let { append(formatDuration(it)) }
+                        if (length > 0) append(" · ")
+                        append(formatFileSize(file.fileSizeBytes))
+                    },
                     fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 2)
                 if (isYouTube && file.source == "manual") Text("Stiahnuté ručne", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
-                if (current) Text("Prehráva sa", fontSize = 12.sp, lineHeight = 16.sp, color = accent, maxLines = 1)
             }
         }
         Spacer(Modifier.height(8.dp))

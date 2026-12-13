@@ -46,6 +46,9 @@ object OnlineVideo {
     /** The network now is paid for by the megabyte. */
     var metered by mutableStateOf(false)
         private set
+    /** The network now reaches the internet. */
+    var connected by mutableStateOf(true)
+        private set
     private var onWifi by mutableStateOf(true)
     private var onMobile by mutableStateOf(false)
     private var previewsOnWifi by mutableStateOf(true)
@@ -75,10 +78,13 @@ object OnlineVideo {
         notice = s.previewsNoticeShown < NOTICE_TIMES
         val m = context.getSystemService(ConnectivityManager::class.java)
         metered = m.isActiveNetworkMetered
+        connected = m.activeNetwork != null
         m.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, c: NetworkCapabilities) {
                 metered = !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                connected = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             }
+            override fun onLost(network: Network) { connected = false }
         })
     }
 
@@ -123,7 +129,7 @@ object OnlineVideo {
             )
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
             Choices(
-                "Video k stiahnutému zvuku", "Epizóda stiahnutá ako zvuk sa prehrá s videom z internetu. V Stiahnutých hrá len zvuk.",
+                "Video k stiahnutému zvuku", "Epizóda stiahnutá ako zvuk sa prehrá s videom z internetu, aj v Stiahnutých.",
                 onWifi, { onWifi = it; s.onlineVideoOnWifi = it },
                 onMobile, { onMobile = it; s.onlineVideoOnMobile = it }
             )
