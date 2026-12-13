@@ -6,6 +6,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -37,11 +41,13 @@ object BroadcastTimes {
 
     /**
      * How an episode's page is asked for its time: "" when the page has none for the episode's date; throws when the
-     * page can't be read. Null for sources whose lists give the time, or that have none.
+     * page can't be read. Null for sources whose lists give the time, or that have none. YouTube answers with the day
+     * too ("2026-12-11 12:54"): the day in its lists comes from "3 days ago" and can be another one from list to list.
      */
     private fun sourceOf(episodeUrl: String): (suspend (Episode) -> String)? = when {
         StvScraper.isEpisodeUrl(episodeUrl) -> StvScraper::fetchTime
         TyzdenScraper.isEpisodeUrl(episodeUrl) -> TyzdenScraper::fetchTime
+        YouTubeScraper.isVideoUrl(episodeUrl) -> YouTubeScraper::fetchUploaded
         else -> null
     }
 
@@ -60,17 +66,40 @@ object BroadcastTimes {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** The answer already there: a time, "" for none, or null when its page wasn't asked yet. */
-    private fun answer(context: Context, url: String): String? =
-        prefs(context).getString(url, null) ?: "".takeIf { url in without }
+    /** The answer already there: a time, "" for none on the episode's date, or null when its page wasn't asked yet. */
+    private fun answer(context: Context, episode: Episode): String? =
+        prefs(context).getString(episode.url, null)?.let { timeOn(it, episode.date) } ?: "".takeIf { episode.url in without }
+
+    /** The time in a kept answer, "" when the answer names another day than [date]. */
+    internal fun timeOn(answer: String, date: String): String =
+        if (' ' !in answer) answer else if (answer.substringBefore(' ') == date) answer.substringAfter(' ') else ""
+
+    @Volatile private var app: Context? = null
+    fun init(context: Context) { app = context.applicationContext }
+
+    private val _noted = MutableStateFlow(0)
+    /** Changes whenever a video that was looked up for its streams told its time. */
+    val noted: StateFlow<Int> = _noted.asStateFlow()
+
+    /** Keeps the day and time ("2026-12-11 12:54") that came along with something else asked about [url]. */
+    internal fun note(url: String, uploaded: String) {
+        val prefs = prefs(app ?: return)
+        if (prefs.getString(url, null) == uploaded) return
+        prefs.edit().putString(url, uploaded).apply()
+        _noted.update { it + 1 }
+    }
+
+    /** The time already known for the episode [url] of [date], or "". */
+    fun knownTime(url: String, date: String): String =
+        app?.let { answer(it, Episode(title = "", date = date, url = url, showName = "")) } ?: ""
 
     /** Whether [episode]'s page is still to be asked. */
     fun isMissing(context: Context, episode: Episode): Boolean =
-        episode.time.isBlank() && episode.date.isNotBlank() && sourceOf(episode.url) != null && answer(context, episode.url) == null
+        episode.time.isBlank() && episode.date.isNotBlank() && sourceOf(episode.url) != null && answer(context, episode) == null
 
     /** [episodes] with the times already known; asks nothing. */
     fun known(context: Context, episodes: List<Episode>): List<Episode> = episodes.map { e ->
-        if (e.time.isNotBlank()) e else answer(context, e.url)?.takeIf { it.isNotEmpty() }?.let { e.copy(time = it) } ?: e
+        if (e.time.isNotBlank()) e else answer(context, e)?.takeIf { it.isNotEmpty() }?.let { e.copy(time = it) } ?: e
     }
 
     /** [episodes] with their times, asking the pages of those not known yet. One that can't be read stays without. */
@@ -83,7 +112,7 @@ object BroadcastTimes {
     suspend fun ask(context: Context, episode: Episode): Boolean = withContext(Dispatchers.IO) {
         val source = sourceOf(episode.url) ?: return@withContext true
         asking.computeIfAbsent(episode.url) { Mutex() }.withLock {
-            if (answer(context, episode.url) != null) return@withLock true
+            if (answer(context, episode) != null) return@withLock true
             try {
                 val time = pages.withPermit { source(episode) }
                 if (time.isEmpty()) without.add(episode.url)

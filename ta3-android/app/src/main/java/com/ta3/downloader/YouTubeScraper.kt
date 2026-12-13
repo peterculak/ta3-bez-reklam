@@ -401,7 +401,38 @@ object YouTubeScraper {
     private fun lookUp(videoUrl: String): StreamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl).also { info ->
         info.uploadDate?.offsetDateTime()?.let {
             published[videoUrl] = it.atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            // a broadcast still on gives the moment it was set up
+            if (info.streamType == StreamType.VIDEO_STREAM || info.streamType == StreamType.AUDIO_STREAM) BroadcastTimes.note(videoUrl, slovak(it))
         }
+    }
+
+    private val BRATISLAVA = java.time.ZoneId.of("Europe/Bratislava")
+    private val DAY_AND_TIME = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.US)
+    private fun slovak(at: java.time.OffsetDateTime): String = at.atZoneSameInstant(BRATISLAVA).format(DAY_AND_TIME)
+
+    private val VIDEO_URL = Regex("""https?://(?:(?:www\.|m\.)?youtube\.com/(?:watch\?v=|live/|shorts/)|youtu\.be/)[\w-]{11}.*""")
+    internal fun isVideoUrl(url: String): Boolean = VIDEO_URL.matches(url)
+
+    /**
+     * When a video came out, from its page: "2026-12-11 12:54" in Slovak time, "" when the page doesn't say. A live
+     * broadcast comes out when its recording does; until then the page gives the moment it was set up, which is left out.
+     */
+    internal fun parseUploaded(videoHtml: String): String {
+        fun moment(name: String): java.time.OffsetDateTime? =
+            Regex("<meta itemprop=\"$name\" content=\"([^\"]+)\"").find(videoHtml)
+                ?.let { runCatching { java.time.OffsetDateTime.parse(it.groupValues[1]) }.getOrNull() }
+        val uploaded = moment("uploadDate") ?: return ""
+        if (moment("startDate") != null && moment("endDate")?.isAfter(uploaded) != false) return ""
+        return slovak(uploaded)
+    }
+
+    /** For [BroadcastTimes]: downloads whose video isn't looked up any more. */
+    internal suspend fun fetchUploaded(episode: Episode): String {
+        val html = BroadcastTimes.page(client, episode.url, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36") ?: return ""
+        val uploaded = parseUploaded(html)
+        // a consent page, or "confirm you're not a bot": not an answer, ask another time
+        if (uploaded.isEmpty() && ("\"playabilityStatus\"" !in html || "not a bot" in html)) throw Exception("not the video's page")
+        return uploaded
     }
 
     /** Searches all of YouTube for videos. Nothing found is an empty page. */

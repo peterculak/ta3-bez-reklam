@@ -155,10 +155,14 @@ class DownloadManager(private val context: Context) {
         return if (taken) File(dir, "${name}_${youtubeId(episode.url)}.$extension") else file
     }
 
-    /** A video found in Hľadať comes without its date; looking its streams up has told it. */
-    private fun dated(e: Episode): Episode =
-        if (e.date.isNotBlank()) e
-        else e.copy(date = YouTubeScraper.publishedOn(e.url) ?: java.time.LocalDate.now().toString()).also { DownloadStateTracker.whenFound(it) }
+    /**
+     * A video with what looking its streams up has told: its time, and its date when it has none (one found in
+     * Hľadať). Asks nothing.
+     */
+    private fun dated(e: Episode): Episode {
+        val day = if (e.date.isNotBlank()) e else e.copy(date = YouTubeScraper.publishedOn(e.url) ?: java.time.LocalDate.now().toString())
+        return BroadcastTimes.known(context, listOf(day)).single().also { if (it != e) DownloadStateTracker.whenFound(it) }
+    }
 
     /** An episode whose list gave no broadcast time gets it from its page; without one it downloads all the same. */
     private suspend fun timed(e: Episode): Episode =
@@ -346,14 +350,15 @@ class DownloadManager(private val context: Context) {
     suspend fun backfillThumbnails(episodes: List<Episode>): Int = withContext(Dispatchers.IO) {
         val thumbs = episodes.mapNotNull { e -> e.thumbnailUrl?.let { e.url to it } }.toMap()
         // broadcast times too: downloads saved before times were stored get theirs from the episode list
-        val times = episodes.mapNotNull { e -> e.time.takeIf { it.isNotBlank() }?.let { e.url to it } }.toMap()
+        // (of the same date: a YouTube list can put a video on another day than the download has)
+        val times = episodes.mapNotNull { e -> e.time.takeIf { it.isNotBlank() }?.let { (e.url to e.date) to it } }.toMap()
         if (thumbs.isEmpty() && times.isEmpty()) return@withContext 0
         registryMutex.withLock {
             val registry = loadRegistryInternal()
             var changed = 0
             val updated = registry.map { f ->
                 val t = if (f.thumbnailUrl == null) thumbs[f.episodeUrl] else null
-                val time = if (f.time == null) times[f.episodeUrl] else null
+                val time = if (f.time == null) times[f.episodeUrl to f.date] else null
                 if (t != null || time != null) {
                     changed++
                     f.copy(thumbnailUrl = t ?: f.thumbnailUrl, time = time ?: f.time)

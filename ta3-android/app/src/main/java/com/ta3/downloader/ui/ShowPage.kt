@@ -188,9 +188,14 @@ fun LazyListScope.showEpisodes(
     }
 }
 
-/** Newest broadcast first: date, then time where the source gives one; same-day entries keep the source's order. */
-fun sortNewestFirst(episodes: List<Episode>): List<Episode> =
-    episodes.sortedWith(compareByDescending<Episode> { it.date }.thenByDescending { it.time })
+/**
+ * Newest broadcast first: date, then time. A day on which some time is missing (YouTube gives one only to videos
+ * played or downloaded) keeps the source's order.
+ */
+fun sortNewestFirst(episodes: List<Episode>): List<Episode> {
+    val partly = episodes.filter { it.time.isBlank() }.map { it.date }.toSet()
+    return episodes.sortedWith(compareByDescending<Episode> { it.date }.thenByDescending { if (it.date in partly) "" else it.time })
+}
 
 /** Whether the episodes' pictures differ (else they are one show template and only take space). Cached per list. */
 @Composable
@@ -375,7 +380,7 @@ private fun ShowEpisodeRow(
 
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val whenText = formatWhen(episode.date, episode.time.ifBlank { file?.time ?: "" })
+    val whenText = formatWhen(episode.date, episode.time.ifBlank { file?.takeIf { it.date == episode.date }?.time ?: "" })
     val lengthText = seconds?.let { formatDuration(it) }
     // time left when the length is known, else where it stopped (JOJ archív gives no length)
     val leftText = when {

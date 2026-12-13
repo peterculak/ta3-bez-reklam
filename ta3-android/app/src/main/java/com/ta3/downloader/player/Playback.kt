@@ -428,14 +428,20 @@ object Playback {
         )
     }
 
-    /** [item] with the stream it resolved to. */
+    /** [item] with the stream it resolved to, and its time if that is known by now. */
     fun resolved(item: MediaItem, url: String): MediaItem = item.also {
         if (it.mediaMetadata.extras?.getString(EXTRA_SHOW) == PREHRAJ) rememberPrehrajHost(url)
     }.buildUpon()
         .setUri(url)
         .setMimeType(mimeOf(url))
         .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(
-            android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply { remove(EXTRA_PENDING) }
+            android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply {
+                remove(EXTRA_PENDING)
+                // looking a YouTube video up has told its time
+                val day = getString(EXTRA_WHEN).orEmpty()
+                if (day.isNotEmpty() && ' ' !in day) com.ta3.downloader.BroadcastTimes.knownTime(item.mediaId, day)
+                    .takeIf { it.isNotEmpty() }?.let { putString(EXTRA_WHEN, "$day $it") }
+            }
         ).build())
         .build()
 

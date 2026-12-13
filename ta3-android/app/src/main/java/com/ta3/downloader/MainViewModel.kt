@@ -223,6 +223,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshLogSize()
         loadRegistry()
         observeActiveDownloads()
+        viewModelScope.launch {
+            // a video that was played or downloaded shows its time in the open list
+            BroadcastTimes.noted.collect { _state.update { it.copy(ytEpisodes = BroadcastTimes.known(getApplication(), it.ytEpisodes)) } }
+        }
         fetchEpisodes(_state.value.selectedShow)
         fetchStvrEpisodes(_state.value.selectedStvrShow)
         if (_state.value.tyzdenShows.isNotEmpty()) fetchTyzdenEpisodes(_state.value.selectedTyzdenShow)
@@ -400,7 +404,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val list = fetchChannel(tab, onlyMissing = true).distinctBy { it.url }
                 // only episodes of the same day need their times to be put in order
-                val sameDay = list.groupBy { it.date }.values.filter { it.size > 1 }.flatten()
+                // (YouTube's lists put whole months on one day, so its videos aren't asked)
+                val sameDay = list.groupBy { it.date }.values.filter { it.size > 1 }.flatten().filterNot { YouTubeScraper.isVideoUrl(it.url) }
                 BroadcastTimes.fill(getApplication(), sameDay)
                 val all = BroadcastTimes.known(getApplication(), list)
                     .sortedWith(compareByDescending<Episode> { it.date }.thenByDescending { it.time })
@@ -1279,7 +1284,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(ytLoadingEpisodes = true, ytEpisodeLoadError = null) }
             try {
                 val minSeconds = settings.getMinDurationMinutes(channel.name) * 60
-                val episodes = YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(channel), minSeconds)
+                val episodes = BroadcastTimes.known(getApplication(), YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(channel), minSeconds))
                 _state.update { it.copy(ytEpisodes = episodes, ytLoadingEpisodes = false) }
                 noteShowPicture(channel.name, episodes)
                 backfillThumbnails(episodes)

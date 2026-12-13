@@ -36,7 +36,7 @@ fun downloadedThumbnail(file: DownloadedFile): String? =
 
 /**
  * Downloaded list order: newest broadcast first, by date and then broadcast time where the source gives one.
- * Without a broadcast time (JOJ archív, YouTube give only a date) the download time stands in;
+ * Without a broadcast time (JOJ archív gives only a date) the download time stands in;
  * entries without a broadcast date (e.g. Prehraj.to) go by the day they were downloaded.
  */
 fun sortByBroadcast(files: List<DownloadedFile>): List<DownloadedFile> {
