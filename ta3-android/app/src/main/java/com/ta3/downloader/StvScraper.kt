@@ -105,18 +105,9 @@ object StvScraper {
         return if (hour.toInt() < 24 && minute.toInt() < 60) "${hour.padStart(2, '0')}:$minute" else ""
     }
 
-    /** A download waits for this page, so it gets less time than the others. */
-    private val timeClient by lazy { client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build() }
-
     /** For [BroadcastTimes]. The embedded player page that names the picture has no time, so this is a page of its own. */
-    internal suspend fun fetchTime(episode: Episode): String = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(episode.url).header("User-Agent", UA).build()
-        timeClient.newCall(req).execute().use { resp ->
-            if (resp.code == 404 || resp.code == 410) return@use ""   // taken down: there is nothing to ask again
-            if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
-            parseTime(resp.body?.string() ?: "", episode.date)
-        }
-    }
+    internal suspend fun fetchTime(episode: Episode): String =
+        BroadcastTimes.page(client, episode.url, UA)?.let { parseTime(it, episode.date) } ?: ""
 
     suspend fun fetchEpisodes(show: Show, maxPages: Int = 5): List<Episode> = withContext(Dispatchers.IO) {
         val showId = show.url.substringAfterLast("/")

@@ -9,6 +9,10 @@ import okhttp3.Request
 import org.jsoup.Jsoup
 import java.util.concurrent.TimeUnit
 import java.text.SimpleDateFormat
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Locale
 
 object TyzdenScraper {
@@ -88,6 +92,23 @@ object TyzdenScraper {
             else -> null
         }
     }
+
+    private val EPISODE_URL = Regex("""https?://www\.tyzden\.sk/[^/]+/\d+/.*""")
+    internal fun isEpisodeUrl(url: String): Boolean = EPISODE_URL.matches(url)
+
+    private val BRATISLAVA = ZoneId.of("Europe/Bratislava")
+
+    /** The time of publishing on an episode's page (Slovak time), "" when it has none for [date] (yyyy-MM-dd). */
+    internal fun parseTime(articleHtml: String, date: String): String {
+        val published = Jsoup.parse(articleHtml).selectFirst("meta[property=article:published_time]")?.attr("content")?.trim()
+        val at = try { OffsetDateTime.parse(published ?: return "") } catch (e: DateTimeParseException) { return "" }
+        val local = at.atZoneSameInstant(BRATISLAVA)
+        return if (local.toLocalDate().toString() == date) local.format(DateTimeFormatter.ofPattern("HH:mm", Locale.US)) else ""
+    }
+
+    /** For [BroadcastTimes]. */
+    internal suspend fun fetchTime(episode: Episode): String =
+        BroadcastTimes.page(client, episode.url, UA)?.let { parseTime(it, episode.date) } ?: ""
 
     suspend fun resolveMp3Url(episodeUrl: String): String = withContext(Dispatchers.IO) {
         val html = get(episodeUrl)

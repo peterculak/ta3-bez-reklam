@@ -15,6 +15,7 @@ fun channelLabel(showName: String): String = when {
     showName == "prehraj" -> "Prehraj.to"
     com.ta3.downloader.TA3_SHOWS.any { it.name == showName } -> "TA3 • ${com.ta3.downloader.TA3_SHOWS.find { it.name == showName }?.displayName}"
     com.ta3.downloader.STVR_SHOWS.any { it.name == showName } -> "STVR • ${com.ta3.downloader.STVR_SHOWS.find { it.name == showName }?.displayName}"
+    com.ta3.downloader.TYZDEN_SHOWS.any { it.name == showName } -> ".týždeň • ${com.ta3.downloader.TYZDEN_SHOWS.find { it.name == showName }?.displayName}"
     showName.startsWith("joj24") -> "JOJ24 • ${com.ta3.downloader.YOUTUBE_CHANNELS.find { it.name == showName }?.displayName ?: showName}"
     com.ta3.downloader.YOUTUBE_CHANNELS.any { it.name == showName } -> "YouTube • ${com.ta3.downloader.YOUTUBE_CHANNELS.find { it.name == showName }?.displayName}"
     else -> showName
@@ -35,7 +36,7 @@ fun downloadedThumbnail(file: DownloadedFile): String? =
 
 /**
  * Downloaded list order: newest broadcast first, by date and then broadcast time where the source gives one.
- * Without a broadcast time (JOJ archív, .týždeň, YouTube give only a date) the download time stands in;
+ * Without a broadcast time (JOJ archív, YouTube give only a date) the download time stands in;
  * entries without a broadcast date (e.g. Prehraj.to) go by the day they were downloaded.
  */
 fun sortByBroadcast(files: List<DownloadedFile>): List<DownloadedFile> {

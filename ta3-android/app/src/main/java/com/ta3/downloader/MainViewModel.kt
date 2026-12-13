@@ -1060,7 +1060,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = withPictures) else it }
                     noteShowPicture(show.name, withPictures)
                     backfillThumbnails(withPictures)
-                    fillStvrTimes(show, withPictures)
+                    fillTimes(withPictures, { it.selectedStvrShow.name == show.name }) { copy(stvrEpisodes = it) }
                 } catch (e: Exception) {
                     AppLogger.w("MainViewModel", "STVR pictures failed: ${e.message}")
                 }
@@ -1075,14 +1075,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** The times arrive last, the newest episodes' first; stops when the user switched to another show. */
-    private suspend fun fillStvrTimes(show: Show, episodes: List<Episode>) {
+    /**
+     * The times of an open show's list arrive last, the newest episodes' first; stops when the user switched to
+     * another show ([isOpen]). [show] puts the list on the page.
+     */
+    private suspend fun fillTimes(episodes: List<Episode>, isOpen: (UiState) -> Boolean, show: UiState.(List<Episode>) -> UiState) {
         if (episodes.none { BroadcastTimes.isMissing(getApplication(), it) }) return
         var list = episodes
         for (count in listOf(12, episodes.size)) {
-            if (_state.value.selectedStvrShow.name != show.name) return
+            if (!isOpen(_state.value)) return
             list = BroadcastTimes.fill(getApplication(), list.take(count)) + list.drop(count)
-            _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = list) else it }
+            _state.update { if (isOpen(it)) it.show(list) else it }
         }
         backfillThumbnails(list)
     }
@@ -1230,10 +1233,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(tyzdenLoadingEpisodes = true, tyzdenEpisodeLoadError = null) }
             try {
-                val episodes = TyzdenScraper.fetchEpisodes(show)
+                val episodes = BroadcastTimes.known(getApplication(), TyzdenScraper.fetchEpisodes(show))
                 _state.update { it.copy(tyzdenEpisodes = episodes, tyzdenLoadingEpisodes = false) }
                 noteShowPicture(show.name, episodes)
                 backfillThumbnails(episodes)
+                fillTimes(episodes, { it.selectedTyzdenShow.name == show.name }) { copy(tyzdenEpisodes = it) }
             } catch (e: Exception) {
                 _state.update {
                     it.copy(

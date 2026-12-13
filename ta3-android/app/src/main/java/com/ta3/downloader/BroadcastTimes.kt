@@ -11,8 +11,11 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * Broadcast times ("HH:MM", Slovak time) that a source's episode list doesn't give and that have to be read from each
@@ -38,7 +41,21 @@ object BroadcastTimes {
      */
     private fun sourceOf(episodeUrl: String): (suspend (Episode) -> String)? = when {
         StvScraper.isEpisodeUrl(episodeUrl) -> StvScraper::fetchTime
+        TyzdenScraper.isEpisodeUrl(episodeUrl) -> TyzdenScraper::fetchTime
         else -> null
+    }
+
+    /**
+     * An episode's page for its time; null when it was taken down, so there is nothing to ask again. A download waits
+     * for it, so it gets less time than [client]'s other pages.
+     */
+    internal suspend fun page(client: OkHttpClient, url: String, userAgent: String): String? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url).header("User-Agent", userAgent).build()
+        client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build().newCall(req).execute().use { resp ->
+            if (resp.code == 404 || resp.code == 410) return@use null
+            if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
+            resp.body?.string() ?: ""
+        }
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
