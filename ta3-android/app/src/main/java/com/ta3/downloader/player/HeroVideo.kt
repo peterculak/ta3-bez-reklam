@@ -22,6 +22,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import com.ta3.downloader.AppLogger
+import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.PlayResolver
 import com.ta3.downloader.ui.LocalScreenShown
@@ -50,11 +51,12 @@ private class Clip(val player: ExoPlayer) {
 }
 
 /**
- * The highlights of [episode] over a channel's top picture: some short pieces of it, silent, once; then the picture is
- * back. Under the same conditions as the cards' videos ([rememberCardVideo]), and only while most of it is seen.
+ * The highlights of [episode] over the top picture of a channel or a show: some short pieces of it, silent, once; then the
+ * picture is back. Under the same conditions as the cards' videos ([rememberCardVideo]), and only while most of it is seen.
+ * [cards]: the page's, which stay still meanwhile. [file]: the episode's download.
  */
 @Composable
-internal fun HeroVideo(of: Any, episode: suspend () -> Episode?) {
+internal fun HeroVideo(of: Any, cards: PageCards? = null, file: DownloadedFile? = null, episode: suspend () -> Episode?) {
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val now by Playback.nowPlaying.collectAsState()
@@ -62,16 +64,26 @@ internal fun HeroVideo(of: Any, episode: suspend () -> Episode?) {
     var done by remember(of) { mutableStateOf(false) }
     var clip by remember { mutableStateOf<Clip?>(null) }
     val on = seen && !done && LocalScreenShown.current && lifecycle.isAtLeast(Lifecycle.State.STARTED) && now == null &&
-        !PlayerStage.pageShown && !PlayerPage.open && !PlayerStage.floats && CardPreview.takeover == null && Tv.device == null && OnlineVideo.previews
+        !PlayerStage.pageShown && !PlayerPage.open && !PlayerStage.floats && CardPreview.takeover == null && Tv.device == null && OnlineVideo.mayShow(file)
+    if (cards != null) {
+        androidx.compose.runtime.SideEffect {
+            cards.topSeen = seen && OnlineVideo.mayShow(file)
+            cards.topGoes = done || clip?.showing == true
+        }
+        androidx.compose.runtime.DisposableEffect(cards) { onDispose { cards.topSeen = false } }
+    }
     // closed in the corner on this page: whoever did it wants quiet here
     LaunchedEffect(of, now != null) { if (now != null) done = true }
     LaunchedEffect(of, on) {
         if (!on) return@LaunchedEffect
         delay(HERO_AFTER_MS)
+        var played: Episode? = null
         val address = try {
             val e = episode()?.takeUnless(::isPodcast)
             if (e == null) { done = true; return@LaunchedEffect }
-            withContext(Dispatchers.IO) { PlayResolver.resolve(e) }
+            played = e
+            file?.takeIf { it.isVideo() }?.let { android.net.Uri.fromFile(java.io.File(it.localPath)).toString() }
+                ?: withContext(Dispatchers.IO) { PlayResolver.resolveShared(e) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -81,7 +93,7 @@ internal fun HeroVideo(of: Any, episode: suspend () -> Episode?) {
         }
         val mine = Clip(silentPlayer(context, address, card = true))
         mine.player.addListener(object : Player.Listener {
-            override fun onPlayerError(error: PlaybackException) { AppLogger.e(TAG, "Highlights failed: ${error.message}"); mine.failed = true }
+            override fun onPlayerError(error: PlaybackException) { AppLogger.e(TAG, "Highlights failed: ${error.message}"); played?.let(PlayResolver::forget); mine.failed = true }
         })
         clip = mine
         try {

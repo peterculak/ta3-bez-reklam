@@ -56,6 +56,9 @@ object OnlineVideo {
     /** Videos that aren't downloaded play by themselves, in the cards and on top of a channel. */
     val previews get() = if (metered) previewsOnMobile else previewsOnWifi
 
+    /** Whether the video of an episode, with its download if it has one, may play or be looked into without being asked for. */
+    internal fun mayShow(file: DownloadedFile?) = file?.isVideo() == true || previews && (file == null || allowed)
+
     /** The app still has to tell that they do, and where to change it. */
     var notice by mutableStateOf(false)
         private set

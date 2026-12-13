@@ -98,7 +98,9 @@ import kotlin.math.abs
 internal class Takeover(
     val ids: List<String>, val frame: ImageBitmap?, val picture: String?, val from: Rect,
     /** The card's player, let go when the movement is over (doing it costs a frame). */
-    val spare: ExoPlayer?
+    val spare: ExoPlayer?,
+    /** [picture] is from inside the video, not the one the player shows until it has a video. */
+    val fromVideo: Boolean = false
 ) {
     val way = Animatable(0f)
     val alpha = Animatable(1f)
@@ -163,8 +165,6 @@ private const val TAG = "CardPreview"
 private const val START_AFTER_MS = 450L
 /** The still picture is back over a video that stopped. */
 private const val FADE_MS = 300L
-/** Addresses of streams stop working after hours; one this old is looked up again. */
-private const val ADDRESS_GOOD_MS = 30 * 60_000L
 
 /** What a card knows of its picture and of the video in it. */
 internal class CardVideo {
@@ -173,7 +173,6 @@ internal class CardVideo {
     var view: TextureView? = null
     var at: LayoutCoordinates? = null
     var address: String? = null
-    var addressAt = 0L
     /** Where it was when another card took over, this one was scrolled away or the app left. */
     var heldAt: Long? = null
     /** It can't be played here, or it has played to its end. */
@@ -211,6 +210,12 @@ internal class PageCards(private val list: LazyListState) {
     /** The ones above and below it, which come next. */
     var beside by mutableStateOf<Set<String>>(emptySet())
         private set
+    /** The picture on top of the page. */
+    var topPicture by mutableStateOf<String?>(null)
+    /** It is in view and has a video to play ([HeroVideo]): the cards stay still. */
+    var topSeen by mutableStateOf(false)
+    /** Its video goes, or is over. */
+    var topGoes by mutableStateOf(false)
     /** When the page was opened. */
     var since = 0L
     /** The card that was in view as the small player was closed: whoever closed it wants quiet, until they scroll to another. */
@@ -293,7 +298,8 @@ internal fun rememberPageCards(list: LazyListState): PageCards {
 internal fun Modifier.cardsPage(cards: PageCards) = onGloballyPositioned { cards.page = it; cards.choose() }
 
 /**
- * The card's video. It starts by itself, silently, once it is the one properly in view ([PageCards]), unless something
+ * The card's video. It starts by itself, silently, once it is the one properly in view ([PageCards]) and the page is
+ * scrolled past the picture on top, which plays first ([HeroVideo]), unless something
  * floats in the corner already (one moving picture is enough), a TV is on, or the network is paid for by the megabyte.
  * Once the one in the corner is closed, the page stays quiet ([PageCards.quiet]).
  */
@@ -312,11 +318,11 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
     if (!video.soundOnly && isPodcast(episode)) video.soundOnly = true
     // online only on the networks the user lets it, and for a download of the sound only if its video is wanted at all
     val local = remember(file) { file?.takeIf { it.isVideo() } }
-    val denied = local == null && (!OnlineVideo.previews || file != null && !OnlineVideo.allowed)
-    val may = calm && !denied && !video.over && !video.soundOnly
-    val on = may && inFront && cards.quiet != episode.url
-    val ready = on || may && beside
-    val turn = calm && inFront
+    val may = calm && OnlineVideo.mayShow(file) && !video.over && !video.soundOnly
+    // while the top picture is the one that plays, the first card only gets ready, and not before that one goes
+    val on = may && inFront && !cards.topSeen && cards.quiet != episode.url
+    val ready = on || may && (if (cards.topSeen) cards.topGoes && (inFront || cards.front == null && beside) else beside)
+    val turn = calm && inFront && !cards.topSeen
     DisposableEffect(video) { onDispose { video.letGo(); video.at = null; video.marked = false } }
     val player = video.player
     LaunchedEffect(video, on, player) {
@@ -365,12 +371,10 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
             return@LaunchedEffect
         }
         if (video.player != null) return@LaunchedEffect
-        val began = System.currentTimeMillis()
         delay(PASSING_MS)
         val address = local?.let { Uri.fromFile(File(it.localPath)).toString() }
-            ?: video.address?.takeIf { began - video.addressAt < ADDRESS_GOOD_MS }
             ?: try {
-                withContext(Dispatchers.IO) { PlayResolver.resolve(episode) }
+                withContext(Dispatchers.IO) { PlayResolver.resolveShared(episode) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -378,7 +382,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
                 video.over = true
                 return@LaunchedEffect
             }
-        if (address != video.address) { video.address = address; video.addressAt = began }
+        video.address = address
         val from = maxOf(video.heldAt ?: 0, ids.maxOf { PlaybackPositions.resumeAt(context, it) })
         val p = silentPlayer(context, address, from, card = true)
         p.addListener(object : Player.Listener {
@@ -397,6 +401,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
             }
             override fun onPlayerError(error: PlaybackException) {
                 AppLogger.e(TAG, "Card's video failed: ${error.message}")
+                PlayResolver.forget(episode)
                 if (video.player === p) { video.showing = false; video.over = true }
             }
         })
@@ -406,7 +411,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
 }
 
 /** The page opening is over. */
-private suspend fun rest(cards: PageCards) = delay((START_AFTER_MS - (System.currentTimeMillis() - cards.since)).coerceAtLeast(0))
+internal suspend fun rest(cards: PageCards) = delay((START_AFTER_MS - (System.currentTimeMillis() - cards.since)).coerceAtLeast(0))
 
 private suspend fun ExoPlayer.fadeVolume(to: Float) =
     androidx.compose.animation.core.animate(volume, to, animationSpec = tween(Motion.SHORT3)) { v, _ -> volume = v }
@@ -496,7 +501,7 @@ internal fun CardVideoView(video: CardVideo) {
  * The card was tapped: its picture sets off, and [play] gets the moment its video had got to and the address it
  * plays from (nulls: it wasn't playing yet).
  */
-internal fun openCard(context: Context, video: CardVideo, episode: Episode, file: DownloadedFile?, play: (at: Long?, address: String?) -> Unit) {
+internal fun openCard(context: Context, video: CardVideo, episode: Episode, file: DownloadedFile?, picture: CardPicture, play: (at: Long?, address: String?) -> Unit) {
     val ids = Playback.idsOf(episode, file)
     val at = video.at?.takeIf { it.isAttached }
     if (PlayerStage.floats) {
@@ -509,7 +514,7 @@ internal fun openCard(context: Context, video: CardVideo, episode: Episode, file
     val p = video.player?.takeIf { video.showing }
     val frame = if (p != null) video.view?.takeIf { it.isAvailable }?.bitmap?.asImageBitmap() else null
     if (p == null || frame == null) {
-        CardPreview.begin(context, Takeover(ids, null, episode.thumbnailUrl, from, null))
+        CardPreview.begin(context, Takeover(ids, null, picture.address, from, null, fromVideo = picture.fromVideo && !video.opensSound))
         play(null, null)
         return
     }
@@ -554,7 +559,7 @@ private fun TakeoverFlight(t: Takeover, statusTop: Int, width: Int) {
                 t.landed = true
             }
             // a still picture is the one the player shows itself until it has a video
-            if (t.frame != null) withTimeoutOrNull(12_000) {
+            if (t.frame != null || t.fromVideo) withTimeoutOrNull(12_000) {
                 // (a stream brings its own picture)
                 snapshotFlow { t.playing && (!VideoSwap.on || Playback.onlineEpisodeOf(Playback.controllerOrNull()?.currentMediaItem) == null) || t.online }.first { it }
                 if (t.online) delay(300)   // it fades in

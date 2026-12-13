@@ -38,5 +38,6 @@ cardsjoj | K; sleep 1; t 258 1040; sleep 2; E 'Hľadať relácie'; t 800 1400; s
 gridlist | K; sleep 1; T 'Zobraziť ako zoznam'; sleep 1; T 'Zobraziť ako mriežku'; sleep 1; T 'TA3'; sleep 1.2; T 'Zobraziť ako zoznam'; sleep 1; T 'Téma dňa'; sleep 1.5; B; sleep 1; T 'Zobraziť ako mriežku'; sleep 1; E 'Relácie'
 # intochannel: a channel's tile into the picture on top of its page and back: one per kind of page, then from the list
 intochannel | K; sleep 1; T 'TA3'; sleep 1.2; E 'Relácie'; B; sleep 1.2; T 'YouTube'; sleep 1.2; B; sleep 1.2; T 'JOJ archív'; sleep 1.5; B; sleep 1.2; T 'Prehraj.to'; sleep 3; B; sleep 1.2; T 'Zobraziť ako zoznam'; sleep 1; T 'STVR'; sleep 1.2; B; sleep 1.2; T 'Zobraziť ako mriežku'; sleep 1; E 'JOJ archív'
-# again: an episode closed in the small player: the page stays quiet, and opened again it plays. Moves the user's place in the newest episode
-again | K; sleep 1; T 'TA3'; sleep 1.5; T 'Téma dňa'; sleep 4; t 540 1650; sleep 4; B; sleep 2; T 'Zavrieť'; sleep 4; NOT 'Zapnúť zvuk'; B; sleep 1.5; T 'Téma dňa'; sleep 5; HAS 'Zapnúť zvuk'
+# again: an episode closed in the small player: the page stays quiet; opened again its cards are still while the top picture
+# plays, and the first one plays once it is scrolled to. Moves the user's place in the newest episode
+again | K; sleep 1; T 'TA3'; sleep 1.5; T 'Téma dňa'; sleep 4; t 540 1650; sleep 4; B; sleep 2; T 'Zavrieť'; sleep 4; NOT 'Zapnúť zvuk'; B; sleep 1.5; T 'Téma dňa'; sleep 3; NOT 'Zapnúť zvuk'; input swipe 540 1700 540 1100 500; sleep 4; HAS 'Zapnúť zvuk'

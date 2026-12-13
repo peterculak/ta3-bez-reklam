@@ -45,11 +45,14 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
     var waited by remember(show.id) { mutableStateOf(false) }
     if (listLoading && !waited) waited = true
 
+    val picture = detail?.backdropUrl ?: state.showPictures["joj:${show.id}"]
+    cards.topPicture = picture
+    val newest = rememberNewest(show.id, sortedEpisodes)
     Box(modifier.fillMaxSize().background(bg)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().cardsPage(cards), contentPadding = PaddingValues(bottom = 120.dp)) {
             // keyed on the show so the previous show's picture never lingers while the next loads
             item(key = "hero:${show.id}") {
-                ShowHero(picture = detail?.backdropUrl ?: state.showPictures["joj:${show.id}"], logoFor = "joj", pending = !state.jojDetailDone, standIn = show.posterUrl)
+                ShowHero(picture = picture, logoFor = "joj", pending = !state.jojDetailDone, standIn = show.posterUrl) { ShowHighlights(show.id, newest, state, cards) }
             }
             item(key = "head") {
                 Column {

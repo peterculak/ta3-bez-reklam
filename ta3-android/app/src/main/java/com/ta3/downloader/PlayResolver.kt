@@ -7,6 +7,24 @@ object PlayResolver {
         episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || episode.url.contains("googlevideo.com") ||
             CustomChannelManager.getAllYouTubeChannels().any { it.name == episode.showName })
 
+    private class Found(val address: String, val at: Long)
+    private val found = java.util.concurrent.ConcurrentHashMap<String, Found>()
+    private val asking = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    /** Addresses of streams stop working after hours; one this old is looked up again. */
+    private const val GOOD_MS = 30 * 60_000L
+
+    /** [resolve] for what plays by itself: several places on a page want the same episode, and it is looked up once. */
+    suspend fun resolveShared(episode: Episode): String = asking.getOrPut(episode.url) { kotlinx.coroutines.sync.Mutex() }.let { m ->
+        m.lock()
+        try {
+            found[episode.url]?.takeIf { System.currentTimeMillis() - it.at < GOOD_MS }?.address
+                ?: System.currentTimeMillis().let { at -> resolve(episode).also { found[episode.url] = Found(it, at) } }
+        } finally { m.unlock() }
+    }
+
+    /** Its address didn't play. */
+    fun forget(episode: Episode) { found.remove(episode.url) }
+
     suspend fun resolve(episode: Episode): String {
         return when {
             // a Prehraj.to series episode queued after the one picked: its search queries ride along in directUrl

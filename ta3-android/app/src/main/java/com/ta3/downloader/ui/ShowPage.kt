@@ -101,13 +101,15 @@ fun ShowPage(
     // the tile's picture; a newer one that comes with the list waits for the next visit
     val kept = remember(showName) { mutableStateOf<String?>(null) }
     val picture = kept.value ?: (state.showPictures[showName] ?: sorted.firstNotNullOfOrNull { it.thumbnailUrl })?.also { kept.value = it }
+    cards.topPicture = picture
+    val newest = rememberNewest(showName, sorted)
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().cardsPage(cards),
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
-            item(key = "hero") { ShowHero(picture, logoFor = showName, pending = loading && episodes.isEmpty()) }
+            item(key = "hero") { ShowHero(picture, logoFor = showName, pending = loading && episodes.isEmpty()) { ShowHighlights(showName, newest, state, cards) } }
             item(key = "head") {
                 val meta = listOfNotNull(channel.takeIf { it.isNotBlank() }, if (loading && episodes.isEmpty()) null else episodeCount(episodes.size)).joinToString(" · ")
                 Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(logo, title, meta) }
@@ -133,6 +135,20 @@ fun ShowPage(
         val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
         BackOnPicture(scrolled, title, onBack)
     }
+}
+
+/** The newest of a [show]'s episodes as its page opened; a search or another season doesn't change it. */
+@Composable
+internal fun rememberNewest(show: Any, sorted: List<Episode>): Episode? {
+    val kept = remember(show) { mutableStateOf<Episode?>(null) }
+    return kept.value ?: sorted.firstOrNull()?.also { kept.value = it }
+}
+
+/** Pieces of the episode the play button plays, in the picture on top, as on a channel's page. A podcast has none. */
+@Composable
+internal fun ShowHighlights(show: Any, newest: Episode?, state: UiState, cards: PageCards) {
+    if (newest == null || com.ta3.downloader.player.isPodcast(newest)) return
+    com.ta3.downloader.player.HeroVideo(show, cards, state.downloadedFiles.firstOrNull { it.episodeUrl == newest.url }) { newest }
 }
 
 /** The search box behind the "Epizódy" heading's icon. */
@@ -177,6 +193,7 @@ internal fun LazyListScope.showEpisodes(
         }
         return
     }
+    val pictures = episodes.groupingBy { it.thumbnailUrl }.eachCount()
     itemsIndexed(episodes, key = { _, e -> e.url }) { i, episode ->
         val context = LocalContext.current
         ShowEpisodeRow(
@@ -186,6 +203,7 @@ internal fun LazyListScope.showEpisodes(
             active = state.activeDownloads[episode.url],
             cards = cards,
             loaderAtOnce = afterLoading && i < 2,
+            pictureAgain = (pictures[episode.thumbnailUrl] ?: 0) > 1,
             onPlay = { at, address ->
                 // with a small player in the corner the episode plays in it, and the page stays; the one in it already gets big
                 val file = state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url }
@@ -438,6 +456,8 @@ private fun ShowEpisodeRow(
     active: ActiveDownload?,
     cards: PageCards?,
     loaderAtOnce: Boolean,
+    /** Other episodes have the same picture. */
+    pictureAgain: Boolean,
     onPlay: (at: Long?, address: String?) -> Unit,
     onDownload: (() -> Unit)?,
     onCancel: () -> Unit,
@@ -500,18 +520,20 @@ private fun ShowEpisodeRow(
     val soundFile = remember(file) { file != null && !file.isVideo() }
     val kind = if (cards == null && soundFile && (com.ta3.downloader.player.isPodcast(episode) || !com.ta3.downloader.player.OnlineVideo.allowed)) "zvuk" else null
     val video = cards?.let { com.ta3.downloader.player.rememberCardVideo(it, episode, file) }
+    val picture = cards?.let { com.ta3.downloader.player.rememberCardPicture(it, episode, file, pictureAgain) }
+    val groundOf = remember(episode.url, picture == null) { picture?.address }   // its colour stays while the page is open
     val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val rowModifier = Modifier.fillMaxWidth()
-        .combinedClickable(interactionSource = touch, indication = if (video != null) null else androidx.compose.foundation.LocalIndication.current, onClick = { if (video != null) com.ta3.downloader.player.openCard(context, video, episode, file, onPlay) else onPlay(null, null) }, onLongClick = onLongPress)
+        .combinedClickable(interactionSource = touch, indication = if (video != null) null else androidx.compose.foundation.LocalIndication.current, onClick = { if (video != null && picture != null) com.ta3.downloader.player.openCard(context, video, episode, file, picture, onPlay) else onPlay(null, null) }, onLongClick = onLongPress)
         .background(if (playing && video == null) accent.copy(alpha = 0.10f) else Color.Transparent)
 
-    if (cards != null && video != null) {
+    if (cards != null && video != null && picture != null) {
         // Prime's episode card: the picture full width, then title, "length · date" and the download button beside them
         val touched by remember(cards, episode.url) { derivedStateOf { cards.touched == episode.url } }
         val chosen = touched || playing || com.ta3.downloader.player.CardPreview.takeover?.ids == ids
-        Column(Modifier.cardGround(video, episode.thumbnailUrl, chosen).then(rowModifier).underFinger(cards, episode.url).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
+        Column(Modifier.cardGround(video, groundOf, chosen).then(rowModifier).underFinger(cards, episode.url).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
-                Picture(episode.thumbnailUrl, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce)
+                Picture(picture.address, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce && picture.before == null, standIn = picture.before)
                 com.ta3.downloader.player.CardVideoView(video)
                 // news pictures carry captions, so only the playing one gets a mark on it
                 if (playing) Icon(
