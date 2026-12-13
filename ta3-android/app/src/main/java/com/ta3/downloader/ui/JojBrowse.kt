@@ -26,7 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.ta3.downloader.JojShow
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.UiState
@@ -78,9 +77,11 @@ private fun JojShowsGrid(state: UiState, viewModel: MainViewModel, modifier: Mod
 
         when {
             state.jojShowsLoading && state.jojShows.isEmpty() -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(110.dp), modifier = Modifier.fillMaxSize(), userScrollEnabled = false,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) { items(6) { GhostPoster(150f / 230f) } }
             }
             state.jojShowsError != null && state.jojShows.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -131,10 +132,7 @@ private fun JojShowCard(show: JojShow, modifier: Modifier = Modifier, onClick: (
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             if (show.posterUrl != null) {
-                AsyncImage(
-                    model = show.posterUrl, contentDescription = show.title,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                )
+                Picture(show.posterUrl, Modifier.fillMaxSize(), show.title)
             } else {
                 Icon(Icons.Outlined.Tv, null, modifier = Modifier.align(Alignment.Center).size(32.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))

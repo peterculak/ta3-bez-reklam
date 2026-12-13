@@ -483,7 +483,7 @@ object Playback {
     private const val EXTRA_PENDING = "pending"
     /** The online episode a downloaded file came from (its page address), to fetch its picture ([VideoSwap]). */
     private const val EXTRA_EPISODE = "episode"
-    private const val EXTRA_SHOW = "show"
+    const val EXTRA_SHOW = "show"
     private const val EXTRA_DIRECT = "direct"
     /** A film: its picture stands in for the video until it is played ([showsPoster]). */
     private const val EXTRA_POSTER = "poster"

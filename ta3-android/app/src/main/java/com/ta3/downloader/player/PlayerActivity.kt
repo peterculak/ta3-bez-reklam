@@ -188,17 +188,24 @@ internal fun formatTime(ms: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
-/**
- * Whether the queue's rows show pictures. The same one on every episode (a show logo) tells them apart no better than
- * the title: then leave it out. Compared by the images themselves, since each episode often has its own link to an
- * identical picture.
- */
+/** Whether the queue's episodes have pictures of their own; null while that isn't known yet (the first time only). */
 @Composable
-internal fun rememberShowPictures(queue: List<MediaItem>): Boolean {
-    val context = LocalContext.current
-    val artworks = remember(queue) { queue.mapNotNull { it.mediaMetadata.artworkUri }.distinct().take(6) }
-    val differ by androidx.compose.runtime.produceState(false, artworks) { value = Pictures.differ(context, artworks) }
-    return differ
+internal fun rememberShowPictures(queue: List<MediaItem>): Boolean? {
+    val artworks = remember(queue) { queue.mapNotNull { it.mediaMetadata.artworkUri?.toString() } }
+    val shows = remember(queue) { queue.mapNotNull { it.mediaMetadata.extras?.getString(Playback.EXTRA_SHOW) }.distinct() }
+    return com.ta3.downloader.ui.rememberPicturesDiffer(shows.singleOrNull() ?: "mix:${shows.sorted().hashCode()}", artworks, some = queue.isNotEmpty())
+}
+
+/** An item's length: at once when the source gave it or it was read before, else from its file. */
+@Composable
+private fun rememberSeconds(item: MediaItem): Int? {
+    val extras = item.mediaMetadata.extras
+    val size = extras?.getLong(Playback.EXTRA_SIZE) ?: 0L
+    val onPhone = item.mediaId.startsWith("/")
+    val known = if (onPhone) com.ta3.downloader.ui.MediaDuration.cached(item.mediaId, size) else extras?.getInt(Playback.EXTRA_SECONDS)?.takeIf { it > 0 }
+    return known ?: androidx.compose.runtime.produceState<Int?>(null, item.mediaId) {
+        if (onPhone) value = com.ta3.downloader.ui.MediaDuration.of(item.mediaId, size)
+    }.value
 }
 
 @Composable
@@ -228,7 +235,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
     BackHandler(enabled = landscape) { if (panelOpen) panelOpen = false else onFullscreen(false) }
 
     val queue = snapshot.queue
-    val showPictures = rememberShowPictures(queue)
+    val showPictures = rememberShowPictures(queue) ?: false
     val current = snapshot.current
     val picture = snapshot.picture
 
@@ -312,12 +319,7 @@ private fun VideoArea(
         )
         // Audio, a video still loading, or a film not started yet: the episode picture, edge to edge
         if (Playback.showsPoster(c)) {
-            coil.compose.AsyncImage(
-                model = c.mediaMetadata.artworkUri,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            com.ta3.downloader.ui.Picture(c.mediaMetadata.artworkUri, Modifier.fillMaxSize(), loader = false)
         }
         OnlinePictureView(picture)
         TvLabel(Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
@@ -455,11 +457,7 @@ internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPictur
     val extras = item.mediaMetadata.extras
     val whenText = extras?.getString(Playback.EXTRA_ABOUT)?.takeIf { it.isNotBlank() }
         ?: extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable)
-    val size = extras?.getLong(Playback.EXTRA_SIZE) ?: 0L
-    val seconds by androidx.compose.runtime.produceState<Int?>(null, item.mediaId) {
-        value = if (item.mediaId.startsWith("/")) com.ta3.downloader.ui.MediaDuration.of(item.mediaId, size)
-        else extras?.getInt(Playback.EXTRA_SECONDS)?.takeIf { it > 0 }
-    }
+    val seconds = rememberSeconds(item)
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val status = when {
@@ -484,10 +482,7 @@ internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPictur
         if (showPicture) {
             Row {
                 Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
-                    coil.compose.AsyncImage(
-                        model = item.mediaMetadata.artworkUri, contentDescription = null,
-                        contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                    )
+                    com.ta3.downloader.ui.Picture(item.mediaMetadata.artworkUri, Modifier.fillMaxSize())
                     if (playing) Icon(Icons.Filled.PlayArrow, null, tint = Color.White,
                         modifier = Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(accent).padding(4.dp))
                 }
@@ -576,10 +571,7 @@ private fun PanelCard(item: MediaItem, playing: Boolean, liveFraction: Float?, t
             ?: extras?.getInt(Playback.EXTRA_SECONDS)?.takeIf { it > 0 }?.let { it * 1000L } ?: 0L
         if (at > 0 && total > 0) (at.toFloat() / total).coerceIn(0f, 1f) else null
     }
-    val seconds by androidx.compose.runtime.produceState<Int?>(null, item.mediaId) {
-        value = if (item.mediaId.startsWith("/")) com.ta3.downloader.ui.MediaDuration.of(item.mediaId, extras?.getLong(Playback.EXTRA_SIZE) ?: 0L)
-        else extras?.getInt(Playback.EXTRA_SECONDS)?.takeIf { it > 0 }
-    }
+    val seconds = rememberSeconds(item)
     val facts = listOfNotNull(
         extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable),
         seconds?.let { com.ta3.downloader.ui.formatDuration(it) }
@@ -592,10 +584,7 @@ private fun PanelCard(item: MediaItem, playing: Boolean, liveFraction: Float?, t
                 .clip(shape).background(Color(0xFF33373D))
                 .then(if (playing) Modifier.border(2.dp, accent, shape) else Modifier)
         ) {
-            if (showPicture) coil.compose.AsyncImage(
-                model = item.mediaMetadata.artworkUri, contentDescription = null,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-            )
+            if (showPicture) com.ta3.downloader.ui.Picture(item.mediaMetadata.artworkUri, Modifier.fillMaxSize())
             Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     playing -> {

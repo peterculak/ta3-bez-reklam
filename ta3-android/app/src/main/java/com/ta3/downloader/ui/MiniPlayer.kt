@@ -62,11 +62,11 @@ fun MiniPlayer(onOpen: () -> Unit) {
             Modifier.fillMaxWidth().clickable { onOpen() }.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            coil.compose.AsyncImage(
-                model = current.artworkUri, contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.size(width = 80.dp, height = 45.dp)
+            Picture(
+                current.artworkUri,
+                Modifier.size(width = 80.dp, height = 45.dp)
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
             )
             androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
             val tv = com.ta3.downloader.player.Tv.device

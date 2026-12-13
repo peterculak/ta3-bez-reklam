@@ -165,6 +165,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             item {
                 LazyRow(
                     Modifier.onGloballyPositioned { rowBounds = it.boundsInRoot() },
+                    state = rememberRowFromStart(inProgress.map { it.key }),
                     contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     itemsIndexed(inProgress, key = { _, p -> p.key }) { i, p ->
@@ -183,7 +184,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         if (newest.isNotEmpty()) {
             item { RowHeading("Najnovšie stiahnuté") { vm.goTo(com.ta3.downloader.Dest.DOWNLOADED) } }
             item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyRow(state = rememberRowFromStart(newest.map { it.episodeUrl }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(newest, key = { it.episodeUrl }) { f ->
                         MediaCard(downloadedThumbnail(f), downloadTitle(f), channelLabel(f).replace(" • ", " · "), null, 240.dp) {
                             vm.openDownloaded(context, f)
@@ -216,7 +217,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                                         .background(MaterialTheme.colorScheme.surface)
                                         .clickable { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
                                 ) {
-                                    coil.compose.AsyncImage(model = show.posterUrl, contentDescription = show.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    Picture(show.posterUrl, Modifier.fillMaxSize(), show.title)
                                 }
                             }
                         }
@@ -255,6 +256,8 @@ fun MediaCard(
     poster: Boolean = false,
     /** The video's length, on the picture. */
     length: String? = null,
+    /** Keeps a card's place while the row is looked up, with a loader in it. */
+    pending: Boolean = false,
     onClick: () -> Unit,
 ) {
     val angle = if (jiggle != null) {
@@ -271,7 +274,7 @@ fun MediaCard(
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (poster) 2f / 3f else 16f / 9f).clip(RoundedCornerShape(if (poster) 10.dp else 8.dp))
             .background(MaterialTheme.colorScheme.surface)) {
-            coil.compose.AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (pending) PictureLoader(Modifier.fillMaxSize()) else Picture(picture, Modifier.fillMaxSize())
             if (fraction != null) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.55f)))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))

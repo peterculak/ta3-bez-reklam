@@ -184,7 +184,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 if (filter == Filter.APP && nothingHere) item(key = "app:none") { Nothing("V aplikácii sa nič nenašlo") }
             }
             if (withPrehraj && (filter == Filter.ALL || filter == Filter.PREHRAJ)) {
-                films(state, waiting = state.foundFilmsQuery != typed, onAll = if (filter == Filter.ALL) ({ filter = Filter.PREHRAJ }) else null, onMore = vm::moreFilms) { vm.openBrowseItem(it) }
+                films(state, waiting = com.ta3.downloader.TmdbApi.isConfigured && state.foundFilmsQuery != typed, onAll = if (filter == Filter.ALL) ({ filter = Filter.PREHRAJ }) else null, onMore = vm::moreFilms) { vm.openBrowseItem(it) }
                 if (filter == Filter.ALL) prehrajRow(prehraj, typed, onMore = { filter = Filter.PREHRAJ }, onRetry = { vm.searchVideos(FoundSource.PREHRAJ, typed) }) { play(it, prehraj) }
                 else {
                     if (state.foundFilms.isNotEmpty()) item(key = "h:prehraj") { RowHeading("Videá") }
@@ -206,7 +206,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
 
 /** Films and series as a sideways row of posters; more load as it nears its end. */
 private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: (() -> Unit)?, onMore: () -> Unit, onOpen: (com.ta3.downloader.TmdbItem) -> Unit) {
-    if (state.foundFilms.isEmpty()) return
+    if (state.foundFilms.isEmpty() && !waiting) return
     item(key = "h:films") { RowHeading("Filmy a seriály", onAll) }
     item(key = "films") {
         val row = rememberLazyListState()
@@ -217,6 +217,8 @@ private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: (() -> 
             Modifier.alpha(if (waiting) 0.5f else 1f), state = row,
             contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // its room is kept while it loads, so what is under it doesn't move down
+            if (state.foundFilms.isEmpty()) items(3) { MediaCard(null, "", "\u200B", null, 120.dp, poster = true, pending = true) {} }
             items(state.foundFilms, key = { "${it.mediaType}${it.id}" }) { film ->
                 MediaCard(film.posterUrl, film.title, listOf(if (film.isTv) "Seriál" else "Film", film.year).filter { it.isNotBlank() }.joinToString(" · "),
                     null, 120.dp, poster = true) { onOpen(film) }
@@ -241,7 +243,7 @@ private fun LazyListScope.prehrajRow(found: FoundResults, query: String, onMore:
             Modifier.alpha(if (waiting) 0.5f else 1f), state = row, userScrollEnabled = found.videos.isNotEmpty(),
             contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (found.videos.isEmpty()) items(3) { MediaCard(null, "", "\u200B", null, 200.dp) {} }
+            if (found.videos.isEmpty()) items(3) { MediaCard(null, "", "\u200B", null, 200.dp, pending = true) {} }
             items(found.videos, key = { it.episode.url }) { v ->
                 MediaCard(v.episode.thumbnailUrl, v.episode.title, v.facts ?: v.channel, null, 200.dp, length = lengthOf(v)) { onPlay(v) }
             }

@@ -64,9 +64,9 @@ object JojScraper {
      * entire episode list turned out to be subscription-only (see [fetchEpisodes]'s paywall
      * filter): showing a tile that then opens to "no episodes" would be confusing, since we have
      * no JOJ login to offer. Checked via each show's first episode page, with bounded concurrency
-     * so ~150 shows don't all hit the network at once.
+     * so ~150 shows don't all hit the network at once. That page goes to [onNewest], to keep ([JojPages]).
      */
-    suspend fun fetchShows(): List<JojShow> = withContext(Dispatchers.IO) {
+    suspend fun fetchShows(onNewest: (JojShow, Newest) -> Unit): List<JojShow> = withContext(Dispatchers.IO) {
         val html = get("$BASE/relacie")
         val doc = Jsoup.parse(html)
         val showRegex = Regex("""^https://www\.joj\.sk/relacie/(\d+-[a-z0-9-]+)$""")
@@ -84,7 +84,10 @@ object JojScraper {
         coroutineScope {
             shows.map { show ->
                 async {
-                    val hasFreeEpisodes = semaphore.withPermit { fetchEpisodes(show, page = 1).isNotEmpty() }
+                    val hasFreeEpisodes = semaphore.withPermit {
+                        try { fetchNewest(show).also { if (it.episodes.isNotEmpty()) onNewest(show, it) }.episodes.isNotEmpty() }
+                        catch (e: java.io.IOException) { false }
+                    }
                     show to hasFreeEpisodes
                 }
             }.awaitAll()
@@ -94,24 +97,24 @@ object JojScraper {
     private val seasonRegex = Regex("""id:\s*'(\d+)',\s*label:\s*'([^']*séria[^']*)'""")
 
     /**
-     * [show]'s seasons, newest first (matching joj.sk's own season selector order — e.g.
-     * [(338, "2. séria"), (267, "1. séria")] for a 2-season show). Almost every show has at least
-     * one entry, even with a single season. The plain /epizody endpoint (no `season=` param) only
-     * ever returns the newest one, so a season id from here is needed to page through the rest.
+     * A show's seasons, newest first (matching joj.sk's own season selector order — e.g.
+     * [(338, "2. séria"), (267, "1. séria")] for a 2-season show), and the first page of the newest one.
      */
-    suspend fun fetchSeasons(show: JojShow): List<JojSeason> = withContext(Dispatchers.IO) {
-        val html = try {
-            get("${show.url}/epizody")
-        } catch (e: Exception) {
-            Log.w(TAG, "fetchSeasons($show) failed: ${e.message}")
-            return@withContext emptyList()
-        }
-        seasonRegex.findAll(html).map { JojSeason(id = it.groupValues[1], label = it.groupValues[2]) }.toList()
+    class Newest(val seasons: List<JojSeason>, val episodes: List<Episode>)
+
+    /**
+     * Both come in one request: the plain /epizody page (no `season=` param) is the newest season's first page and
+     * carries the season selector. Almost every show has at least one season there; a season's id is needed to page
+     * through the rest. Throws when the page can't be loaded.
+     */
+    suspend fun fetchNewest(show: JojShow): Newest = withContext(Dispatchers.IO) {
+        val html = get("${show.url}/epizody")
+        Newest(seasonRegex.findAll(html).map { JojSeason(id = it.groupValues[1], label = it.groupValues[2]) }.toList(), episodesIn(html, show))
     }
 
     /**
      * One page (20 episodes) of [show]'s episode list within [seasonId] (or the newest season if
-     * null — see [fetchSeasonIds]), newest first. [page] is 1-indexed. Returns an empty list once
+     * null — see [fetchNewest]), newest first. [page] is 1-indexed. Returns an empty list once
      * there are no more pages in that season.
      *
      * Tivio episodes that need a JOJ play subscription are filtered out (we only support the
@@ -127,6 +130,10 @@ object JojScraper {
             Log.w(TAG, "fetchEpisodes($show, page=$page, season=$seasonId) failed: ${e.message}")
             return@withContext emptyList()
         }
+        episodesIn(html, show)
+    }
+
+    private suspend fun episodesIn(html: String, show: JojShow): List<Episode> {
         val doc = Jsoup.parse(html)
 
         // Episode tiles are <a> links to either a joj.sk/relacia/.../epizoda/... page (recent
@@ -156,7 +163,7 @@ object JojScraper {
                 .map { it.first }
                 .toSet()
         }
-        episodes.filterNot { tivioIdOf(it.url) in paidTivioIds }
+        return episodes.filterNot { tivioIdOf(it.url) in paidTivioIds }
     }
 
     private fun tivioIdOf(episodeUrl: String): String? =

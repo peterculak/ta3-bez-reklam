@@ -106,7 +106,7 @@ fun Logo(logo: Any?, height: Dp, modifier: Modifier = Modifier) {
     val mod = modifier.height(height).clip(RoundedCornerShape(6.dp))
     when (logo) {
         is Int -> Image(painterResource(logo), null, contentScale = ContentScale.Fit, modifier = mod)
-        is String -> coil.compose.AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = mod.aspectRatio(1f))
+        is String -> Picture(logo, mod.aspectRatio(1f), contentScale = ContentScale.Fit)
     }
 }
 
@@ -118,7 +118,7 @@ fun Logo(logo: Any?, height: Dp, modifier: Modifier = Modifier) {
 fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, badge: Boolean = true) {
     Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
         if (picture != null) {
-            coil.compose.AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Picture(picture, Modifier.fillMaxSize())
             if (badge && logo != null) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
                 Logo(logo, 22.dp, Modifier.align(Alignment.BottomStart).padding(8.dp))

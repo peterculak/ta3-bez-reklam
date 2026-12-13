@@ -306,7 +306,7 @@ private fun EpisodesSheet(
  * [embedded]: the player is part of a page of the app (Stiahnuté), not a screen of its own: Back and the close
  * button leave cinema mode instead of closing anything; [bound] false lets go of the picture while the page is
  * hidden; [bottomInset] is the app's bottom bar under the sheet, which fades with it ([onSheetAlpha]).
- * [mini]: the picture can leave the page for the corner of the app: a swipe past cinema mode pulls it there.
+ * [coming]: see [PagePlayer]. [mini]: the picture can leave the page for the corner of the app: a swipe past cinema mode pulls it there.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -314,7 +314,7 @@ private fun EpisodesSheet(
 internal fun PortraitPlayer(
     c: MediaController, s: PlayerSnapshot, onClose: (() -> Unit)?, onFullscreen: (Boolean) -> Unit,
     embedded: Boolean = false, bound: Boolean = true, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
-    onFocusedChange: (Boolean) -> Unit = {}, onSheetAlpha: (Float) -> Unit = {}, emptyPicture: String? = null,
+    onFocusedChange: (Boolean) -> Unit = {}, onSheetAlpha: (Float) -> Unit = {}, emptyPicture: String? = null, coming: String? = null,
     mini: MiniPicture? = null,
     sheet: @Composable PortraitSheetScope.() -> Unit
 ) {
@@ -410,8 +410,9 @@ internal fun PortraitPlayer(
     if (mini != null) LaunchedEffect(mini.open) {
         if (!mini.open) {
             // in the corner: the next page it grows into starts from the top
-            controlsVisible = false
+            if (mini.allowed) controlsVisible = false
             androidx.compose.runtime.snapshotFlow { mini.m.value == 1f }.first { it }
+            controlsVisible = false
             p.snapTo(0f); focused = false; sheetDragging = false
         } else {
             if (p.value != 0f) { focused = false; sheetDragging = false; p.animateTo(0f, tween(300)) }
@@ -443,6 +444,9 @@ internal fun PortraitPlayer(
 
     val dragNow by rememberUpdatedState(drag)
     val onPage = mini?.open != false   // else nothing but the small picture takes touches
+    // the page was left with nothing to float: it fades out whole, its controls with it
+    val fadingOut by remember(mini) { derivedStateOf { mini != null && !mini.open && mini.m.value == 0f } }
+    val controlsOnPage = onPage || fadingOut
     // the swipe for the rows of controls lying over the picture (top row, play row): a swipe starting on them, even
     // between their buttons, moves the picture as one starting on the picture does (buttons only take taps)
     val pictureDrag = if (!focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { dragNow } } else Modifier
@@ -450,7 +454,7 @@ internal fun PortraitPlayer(
     val sheetPull: () -> FocusDrag = remember { { dragNow } }
     // cinema mode: a swipe anywhere moves the picture, even one starting on a button (buttons only take taps)
     BoxWithConstraints(
-        Modifier.fillMaxSize().drawBehind { drawRect(PLAYER_BG, alpha = if (mini == null) 1f else mini.alpha() * mini.darkAlpha()) }
+        Modifier.fillMaxSize().drawBehind { drawRect(PLAYER_BG, alpha = if (mini == null) 1f else mini.alpha() * mini.darkAlpha(focused)) }
             // an open page takes every touch, so none reaches the tab underneath
             .then(if (mini != null && onPage) Modifier.pointerInput(Unit) {} else Modifier)
             .then(if (focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { dragNow } } else Modifier)
@@ -484,7 +488,7 @@ internal fun PortraitPlayer(
                 }.collectLatest { delay(50); pip.float(floats, it, ratio) }
             }
         }
-        val pageAlpha = { if (mini == null) 1f else mini.alpha() * mini.pageAlpha() }
+        val pageAlpha = { if (mini == null) 1f else mini.alpha() * mini.pageAlpha(focused) }
         val landed by remember(mini) { derivedStateOf { mini != null && mini.m.value == 1f } }
         val ramp = { from: Float, width: Float -> ((p.value - from) / width).coerceIn(0f, 1f) }
 
@@ -585,9 +589,10 @@ internal fun PortraitPlayer(
                 onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
-            if (Playback.showsPoster(c)) coil.compose.AsyncImage(
-                model = if (loaded) c.mediaMetadata.artworkUri else emptyPicture, contentDescription = null,
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+            if (coming != null || Playback.showsPoster(c)) com.ta3.downloader.ui.Picture(
+                // the item's own, not the player's metadata, which follows a moment later
+                coming ?: if (loaded) c.currentMediaItem?.mediaMetadata?.artworkUri else emptyPicture,
+                Modifier.fillMaxSize(), loader = !loaded   // the play button is in the middle
             )
             OnlinePictureView(picture, mini, playing)
             TvLabel(Modifier.align(Alignment.BottomStart))
@@ -619,7 +624,7 @@ internal fun PortraitPlayer(
 
         // they go the moment the picture leaves for the corner
         val overlay = { if (small() > 0f) 0f else controls * (mini?.alpha?.invoke() ?: 1f) }
-        if (controls > 0f && onPage && !floating) {
+        if (controls > 0f && controlsOnPage && !floating) {
             // top row: fixed at the top of the screen in both modes
             Row(
                 Modifier.fillMaxWidth().offset { IntOffset(0, statusTop) }.then(pictureDrag).padding(horizontal = 4.dp, vertical = 4.dp)
@@ -656,7 +661,7 @@ internal fun PortraitPlayer(
 
         }
         val barShown = maxOf(controls, skip.bar.value)
-        if (barShown > 0f && loaded && onPage && !floating) {
+        if (barShown > 0f && loaded && controlsOnPage && !floating) {
             // seek bar: Prime's measured path and fade (see SEEK_*); a double tap shows it on its own
             val barHalf = with(density) { 14.dp.toPx() }
             val barY = { videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - barHalf }
@@ -678,7 +683,7 @@ internal fun PortraitPlayer(
                     modifier = Modifier.offset { IntOffset(0, (barY() - barHalf * 1.6f).toInt()) }.padding(start = 12.dp))
             }
         }
-        if (controls > 0f && loaded && onPage && !floating) {
+        if (controls > 0f && loaded && controlsOnPage && !floating) {
             // download · full screen: just above the right end of the seek bar, moving and fading with it (in cinema
             // mode between the picture and the bar)
             val buttonsUp = with(density) { (48.dp + 6.dp).toPx() }

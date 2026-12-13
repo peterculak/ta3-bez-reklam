@@ -26,7 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.ta3.downloader.*
 
 class BrowseActions(
@@ -93,6 +92,7 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (shown.isEmpty() && state.browseGenrePage == 0 && state.browseError == null) items(6) { GhostPoster(2f / 3f, year = true) }
                 itemsIndexed(shown, key = { _, i -> i.id }) { index, item ->
                     if (index >= shown.size - 6) {
                         LaunchedEffect(state.browseGenreItems.size) { actions.onLoadMoreGenre() }
@@ -103,11 +103,8 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
             SortFab(state.browseSort, actions.onSort, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 24.dp))
             }
             }
-        } else if (state.browseLoading && state.browseRows.keys.none { it.startsWith("$type:") }) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
         } else {
+            val loading = state.browseError == null && state.browseRows.keys.none { it.startsWith("$type:") }
             val rowsState = actions.scroll.list("rows:$type")
             val rowsFar by remember(rowsState) { derivedStateOf { rowsState.firstVisibleItemIndex > 0 } }
             ScrollToTopHost(showButton = rowsFar, onTop = { rowsState.animateScrollToItem(0) }) {
@@ -119,7 +116,7 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
             ) {
                 items(rowTitles, key = { it.first.name }) { (cat, title) ->
                     val rowItems = state.browseRows["$type:${cat.path}"].orEmpty()
-                    if (rowItems.isNotEmpty()) {
+                    if (rowItems.isNotEmpty() || loading) {
                         Column {
                             Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp,
                                 color = MaterialTheme.colorScheme.onBackground,
@@ -129,6 +126,7 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                if (loading) items(3) { GhostPoster(2f / 3f, Modifier.width(120.dp), year = true) }
                                 items(rowItems, key = { it.id }) { item ->
                                     PosterCard(item, Modifier.width(120.dp)) { actions.onOpenItem(item) }
                                 }
@@ -151,10 +149,7 @@ fun PosterCard(item: TmdbItem, modifier: Modifier = Modifier, onClick: () -> Uni
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             if (item.posterUrl != null) {
-                AsyncImage(
-                    model = item.posterUrl, contentDescription = item.title,
-                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-                )
+                Picture(item.posterUrl, Modifier.fillMaxSize(), item.title)
             } else {
                 Icon(Icons.Outlined.Movie, null, modifier = Modifier.align(Alignment.Center).size(32.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
@@ -173,11 +168,7 @@ fun PosterCard(item: TmdbItem, modifier: Modifier = Modifier, onClick: () -> Uni
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text(item.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground)
-        if (item.year.isNotEmpty()) {
-            Text(item.year, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        CardText(item.title, item.year.ifEmpty { "\u200B" }, 12.sp, 16.sp)   // one height for all, and for [GhostPoster]
     }
 }
 

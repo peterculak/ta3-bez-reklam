@@ -124,14 +124,27 @@ fun downloadTitle(file: DownloadedFile): String = episodeTitle(file.title, chann
 
 /** Reads a downloaded file's length from the file itself; cached per path+size so scrolling stays cheap. */
 object MediaDuration {
-    private val cache = android.util.LruCache<String, Int>(512)
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private var saved: android.content.SharedPreferences? = null
+
+    /** Lengths are kept between starts: a row has its final text from the first frame. */
+    fun init(context: Context) { saved = context.getSharedPreferences("media_lengths", Context.MODE_PRIVATE) }
+
+    private fun known(key: String): Int? = cache[key] ?: saved?.getInt(key, -1)?.takeIf { it >= 0 }?.also { cache[key] = it }
 
     /** The length when it was read before, without waiting (so rows get their final size at once). */
-    fun cached(path: String, sizeBytes: Long): Int? = cache.get("$path|$sizeBytes")?.takeIf { it > 0 }
+    fun cached(path: String, sizeBytes: Long): Int? = known("$path|$sizeBytes")?.takeIf { it > 0 }
+
+    /** Reads what isn't known yet of [files], and forgets files that are gone. */
+    suspend fun readAll(files: List<DownloadedFile>) {
+        val keys = files.map { "${it.localPath}|${it.fileSizeBytes}" }.toSet()
+        saved?.let { p -> p.all.keys.filter { it !in keys }.takeIf { it.isNotEmpty() && keys.isNotEmpty() }?.let { old -> p.edit().apply { old.forEach(::remove) }.apply() } }
+        for (f in files) of(f.localPath, f.fileSizeBytes)
+    }
 
     suspend fun of(path: String, sizeBytes: Long): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val key = "$path|$sizeBytes"
-        cache.get(key)?.let { return@withContext it.takeIf { d -> d > 0 } }
+        known(key)?.let { return@withContext it.takeIf { d -> d > 0 } }
         val seconds = try {
             val r = android.media.MediaMetadataRetriever()
             try {
@@ -143,7 +156,8 @@ object MediaDuration {
         } catch (e: Exception) {
             0
         }
-        cache.put(key, seconds)
+        cache[key] = seconds
+        if (seconds > 0) saved?.edit()?.putInt(key, seconds)?.apply()
         seconds.takeIf { it > 0 }
     }
 }

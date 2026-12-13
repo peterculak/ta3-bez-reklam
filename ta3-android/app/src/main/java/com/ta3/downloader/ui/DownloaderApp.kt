@@ -3,6 +3,7 @@ package com.ta3.downloader.ui
 import android.widget.Toast
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 import androidx.compose.animation.*
@@ -67,6 +68,9 @@ fun DownloaderApp(viewModel: MainViewModel) {
     // back: show → channel → channels → Home (the film page handles its own back on top of this)
     androidx.activity.compose.BackHandler(enabled = viewModel.backOf(state) != null) { viewModel.back() }
 
+    // the player service is connected before a page needs it, so its player is there from the page's first frame
+    LaunchedEffect(Unit) { withFrameNanos { }; com.ta3.downloader.player.Playback.withController(context) { } }
+
     CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse) {
     val stage = com.ta3.downloader.player.PlayerStage
     Scaffold(
@@ -88,12 +92,6 @@ fun DownloaderApp(viewModel: MainViewModel) {
         val pad = Modifier.padding(innerPadding)
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
             Screens(state, viewModel, pad)
-        }
-
-        // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
-        val pageWithPicture = state.dest == Dest.CHANNELS && (state.showOpen || (state.openChannel == Tab.JOJ && state.jojSelectedShow != null))
-        if (!pageWithPicture) {
-            Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f)))
         }
 
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
@@ -242,11 +240,18 @@ private fun screenOf(st: UiState): Screen {
 }
 
 /**
- * One tab's screen as last drawn. Compared by identity, so a hidden tab handed the same [Frame] again is skipped
- * instead of recomposed on every state change.
+ * A screen as last drawn. Compared by identity, so a hidden one handed the same [Frame] again is skipped instead of
+ * recomposed on every state change.
  */
 @Immutable
 private class Frame(val state: UiState, val vm: MainViewModel)
+
+/** A built screen: one per bottom-bar tab stays alive, and while a page opens or closes the one before it too. */
+@Stable
+private class Layer(val screen: Screen, var frame: Frame, alpha: Float, z: Float) {
+    val alpha = Animatable(alpha)
+    var z by mutableFloatStateOf(z)
+}
 
 /** Whether the screen around the caller is the one on show (tabs stay alive, hidden, after you leave them). */
 val LocalScreenShown = compositionLocalOf { true }
@@ -254,62 +259,82 @@ val LocalScreenShown = compositionLocalOf { true }
 /** The height of the app's bottom bar (and mini player), for a page that draws under it (Stiahnuté's player). */
 val LocalBottomBar = compositionLocalOf { 0.dp }
 
+/** How long one screen takes to blend into the next. */
+private const val BLEND_MS = 150
+
 /**
- * The screens, built so a tap shows on the very next frame:
- * - Each bottom-bar tab's screen stays alive once visited, so switching tabs only crossfades two finished screens.
- * - Opening something or going back first dims the page to dark (cheap, starts at once), builds the new page while
- *   it's covered, then fades it in (Prime's look). Building it uncovered is what made taps feel laggy.
+ * The screens. Going anywhere blends the old screen straight into the new one: the new one fades in on top of the old,
+ * which stays whole under it until it is covered, so there is never an empty moment between them.
+ * - Each bottom-bar tab's screen stays alive once visited, so a tab switch blends two finished screens at once.
+ * - Opening something or going back builds the new page first, unseen, while the old one stays on show.
+ * - A page with the player on top is blended in and out by the player ([PlayerStage]), which covers it.
  */
 @Composable
 private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
     val screen = screenOf(state)
     val saveable = rememberSaveableStateHolder()
-    val shownScreens = remember { mutableStateMapOf(screen.dest to screen) }
-    var shownDest by remember { mutableStateOf(screen.dest) }
-    val frames = remember { mutableMapOf<Dest, Frame>() }
-    val cover = remember { Animatable(0f) }
-    var underCover by remember { mutableStateOf(false) }   // tabs switch instantly while the cover hides them
+    val layers = remember { mutableStateListOf(Layer(screen, Frame(state, viewModel), 1f, 0f)) }
+    var target by remember { mutableStateOf(layers.first()) }
+    val latest by rememberUpdatedState(state)
+    val stage = com.ta3.downloader.player.PlayerStage
     val bg = MaterialTheme.colorScheme.background
 
     LaunchedEffect(screen) {
-        if (shownScreens[screen.dest] == screen) {
-            // just a tab switch: both screens exist already
-            underCover = false
-            shownDest = screen.dest
-            if (cover.value > 0f) cover.animateTo(0f, tween(120))
-            return@LaunchedEffect
+        val covered = stage.alpha.value > 0.9f && stage.small.value < 0.1f   // only the player's page is seen
+        var top = layers.lastOrNull { it.screen == screen }
+        if (top === target && layers.none { it !== top && it.alpha.value > 0f } && top.alpha.value == 1f) return@LaunchedEffect
+        if (top == null) {
+            top = Layer(screen, Frame(latest, viewModel), 0f, layers.maxOf { it.z } + 1f)
+            layers.add(top)
+            withFrameNanos { }   // built and measured, unseen; the fade's own first frame still shows none of it
+        } else if (top.alpha.value == 0f) top.z = layers.maxOf { it.z } + 1f
+        target = top
+        val blended = top
+        // left again before they were done: what is above goes away from where it is
+        val above = layers.filter { it.z > blended.z && it.alpha.value > 0f }
+        suspend fun snap() { blended.alpha.snapTo(1f); above.forEach { it.alpha.snapTo(0f) } }
+        if (covered) snap()
+        else {
+            if (screen.dest == Dest.DOWNLOADED) {
+                withFrameNanos { }   // the page has said whether it comes with the player
+                withFrameNanos { }
+                if (stage.pageShown) kotlinx.coroutines.withTimeoutOrNull(1500) {
+                    androidx.compose.runtime.snapshotFlow { !stage.pageShown || stage.alpha.value == 1f && stage.small.value == 0f }.first { it }
+                }
+                if (stage.pageShown && stage.alpha.value == 1f) snap()
+            }
+            kotlinx.coroutines.coroutineScope {
+                above.forEach { launch { it.alpha.animateTo(0f, tween(BLEND_MS)) } }
+                blended.alpha.animateTo(1f, tween(BLEND_MS))
+            }
         }
-        cover.animateTo(1f, tween(70))
-        underCover = true
-        shownScreens[screen.dest] = screen
-        shownDest = screen.dest
-        withFrameNanos { }   // the new page is built and drawn under the cover
-        withFrameNanos { }
-        cover.animateTo(0f, tween(150))
+        for (l in layers.toList()) if (l !== blended) {
+            l.alpha.snapTo(0f)
+            if (l.screen.dest == screen.dest || layers.any { it.screen.dest == l.screen.dest && it.z > l.z }) layers.remove(l)
+        }
     }
 
-    // the live state goes to the screen on show once it's the one the state describes; others keep their last frame
-    if (shownScreens[screen.dest] == screen && shownDest == screen.dest) frames[screen.dest] = Frame(state, viewModel)
+    // the live state goes to the screen it describes; the others keep their last frame
+    layers.lastOrNull { it.screen == screen }?.let { it.frame = Frame(state, viewModel) }
 
     Box(Modifier.fillMaxSize()) {
-        for ((dest, shown) in shownScreens) key(dest) {
-            val active = dest == shownDest
-            val alpha = animateFloatAsState(if (active) 1f else 0f, if (underCover) snap() else tween(if (active) 120 else 90), label = "tab")
-            val frame = frames[dest] ?: Frame(state, viewModel).also { frames[dest] = it }
+        for (layer in layers) key(layer) {
+            val active = layer === target
             Box(
-                Modifier.fillMaxSize().zIndex(if (active) 1f else 0f)
-                    // a faded-out tab isn't placed: not drawn, not touchable, but still alive
-                    .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (active || alpha.value > 0f) p.place(0, 0) } }
-                    .graphicsLayer { this.alpha = alpha.value }
+                Modifier.fillMaxSize().zIndex(layer.z)
+                    // a screen not seen isn't placed: not drawn, not touchable, but still alive
+                    .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (active || layer.alpha.value > 0f) p.place(0, 0) } }
+                    .graphicsLayer { alpha = layer.alpha.value }
                     .background(bg)
             ) {
                 CompositionLocalProvider(LocalScreenShown provides active) {
-                    saveable.SaveableStateProvider(shown.toString()) { TabScreen(frame, pad) }
+                    saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }
                 }
+                // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
+                val withPicture = layer.screen.show || layer.screen.channel == Tab.JOJ && layer.screen.page != null
+                if (!withPicture) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
             }
         }
-        // the dark cover for opening / going back; drawn only, never catches touches
-        Box(Modifier.fillMaxSize().zIndex(2f).drawBehind { if (cover.value > 0f) drawRect(bg, alpha = cover.value) })
     }
 }
 
@@ -771,33 +796,54 @@ fun DownloadsTab(
             SwipeTip(onSwipeTipSeen, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
         }
     }
+    val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
+    val inList = remember(sortedDownloads) { sortedDownloads.map { java.io.File(it.localPath).absolutePath } }
     val paths = remember(allSorted) { allSorted.map { java.io.File(it.localPath).absolutePath }.toSet() }
-    var small by remember(shown) {
+    // (decided at each look at the page, and kept while the page fades out)
+    var small by remember(look.count) {
         val now = com.ta3.downloader.player.Playback.controllerOrNull()
-        mutableStateOf(shown && now?.currentMediaItem != null && now.currentMediaItem?.mediaId !in paths &&
+        mutableStateOf(now?.currentMediaItem != null && now.currentMediaItem?.mediaId !in paths &&
             (com.ta3.downloader.player.PlayerStage.floats || now.isPlaying))
     }
     LaunchedEffect(state.revealDownload) { if (state.revealDownload != null) small = false }
+    // The marked row: what is loaded, else the one the page is about to load (a pill was changed, the first look): marking
+    // it only once it has loaded moved the rows under it
+    val first = remember(inList) { inList.firstOrNull { java.io.File(it).exists() } }
+    val marked = nowPlaying?.id?.takeIf { it in inList } ?: first.takeIf { !small && com.ta3.downloader.player.Tv.device == null }
+    // its picture comes with the list, not once the player has loaded it (one that was deleted is followed by another, see PagePlayer)
+    val coming = remember(marked, nowPlaying?.id, sortedDownloads) {
+        marked?.takeIf { it != nowPlaying?.id && nowPlaying?.id?.let { com.ta3.downloader.player.gone(it) } != true }
+            ?.let { path -> sortedDownloads.firstOrNull { java.io.File(it.localPath).absolutePath == path } }?.let(::downloadedThumbnail)
+    }
     // the list for behind the picture is built once the page has settled, not in the middle of the swipe
     var behind by remember { mutableStateOf(false) }
     LaunchedEffect(shown) { if (shown) { kotlinx.coroutines.delay(600); behind = true } }
+    // It is seen only once the picture leaves the page. On the way in there is nothing under the player but the dark page:
+    // the plain list would show for a moment and be covered.
+    val stage = com.ta3.downloader.player.PlayerStage
+    var settled by remember(look.count) { mutableStateOf(false) }
+    LaunchedEffect(look.count, small) {
+        if (!small) androidx.compose.runtime.snapshotFlow { stage.pageShown && stage.small.value == 0f }.first { it }
+        settled = true
+    }
+    val listSeen = { !playable || small || shown && settled && stage.small.value > 0f }
     if (!playable || small || behind) {
         val plainState = rememberLazyListState()
         LaunchedEffect(small) { if (small) plainState.scrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
-        Column(modifier.padding(bottom = bottomBar)) {
+        Column(modifier.layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (listSeen()) p.place(0, 0) } }.padding(bottom = bottomBar)) {
             LibraryTitle("Stiahnuté")
             chips()
             tip()
-            DownloadsList(rows, sortedDownloads.size, channel, look.count, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
+            DownloadsList(rows, marked, sortedDownloads.size, channel, look.count, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
                 openRow, onOpenRow, onOpen = onOpen, onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true })
         }
     }
     if (playable) {
-        com.ta3.downloader.player.PagePlayer(sortedDownloads, shown && !small && !com.ta3.downloader.player.PlayerPage.open, bottomBar, onSmall = { small = true }) { focused, bottomPadding ->
+        com.ta3.downloader.player.PagePlayer(sortedDownloads, shown && !small && !com.ta3.downloader.player.PlayerPage.open, bottomBar, coming, onSmall = { small = true }) { focused, bottomPadding ->
             Column {
                 chips()
                 tip()
-                DownloadsList(rows, sortedDownloads.size, channel, look.count, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
+                DownloadsList(rows, marked, sortedDownloads.size, channel, look.count, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
                     onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f) },
                     onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true })
             }
@@ -808,11 +854,10 @@ fun DownloadsTab(
 /** Stiahnuté's list: the count of finished ones ([finished]) and Vymazať všetko, then the rows. [look]: see [DownloadRows]. */
 @Composable
 private fun DownloadsList(
-    rows: List<DownloadRow>, finished: Int, channel: String?, look: Int, listState: androidx.compose.foundation.lazy.LazyListState,
+    rows: List<DownloadRow>, marked: String?, finished: Int, channel: String?, look: Int, listState: androidx.compose.foundation.lazy.LazyListState,
     padding: PaddingValues, scrollable: Boolean, openRow: String?, onOpenRow: (String?) -> Unit, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit,
     onCancel: (ActiveDownload) -> Unit, onRetry: (ActiveDownload) -> Unit, onClearAll: () -> Unit
 ) {
-    val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) onOpenRow(null) }
     // rows close the gap a deleted one leaves and make room for a new one; changing the pill swaps the list at once
     val before = remember(channel, look) { rows.size }
@@ -874,7 +919,7 @@ private fun DownloadsList(
                         label = if (active != null && active.status != DownloadStatus.FAILED) "Zrušiť" else "Vymazať",
                         icon = if (active != null && active.status != DownloadStatus.FAILED) Icons.Default.Close else Icons.Outlined.Delete
                     ) {
-                        DownloadedFileCard(file, active, current = active == null && nowPlaying?.id == java.io.File(file.localPath).absolutePath,
+                        DownloadedFileCard(file, active, current = active == null && marked == java.io.File(file.localPath).absolutePath,
                             onCancel = { moved = true; active?.let(onCancel) },
                             onOpen = {
                                 when {
@@ -906,9 +951,9 @@ fun DownloadedFileCard(
 
     // Prime-style row: picture with the facts beside it, the title at full width under both; tap plays
     val thumbnail = remember(file.thumbnailUrl, file.episodeUrl) { downloadedThumbnail(file) }
-    val durationSec by produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
+    val durationSec = MediaDuration.cached(file.localPath, file.fileSizeBytes) ?: produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
         if (file.localPath.isNotEmpty()) value = MediaDuration.of(file.localPath, file.fileSizeBytes)
-    }
+    }.value
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().clickable { onOpen(file) }.background(if (current) accent.copy(alpha = 0.10f) else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp)) {

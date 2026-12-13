@@ -20,8 +20,8 @@ class JojShowsRefreshWorker(context: Context, params: WorkerParameters) : Corout
     override suspend fun doWork(): Result {
         return try {
             val cached = JojShowCache.load(applicationContext)
-            if (cached != null && !JojShowCache.isStale(cached)) return Result.success()
-            val shows = JojScraper.fetchShows()
+            if (cached != null && !JojShowCache.isStale(cached) && JojPages.any(applicationContext)) return Result.success()
+            val shows = JojScraper.fetchShows { show, newest -> JojPages.save(applicationContext, show, newest) }
             JojShowCache.save(applicationContext, shows)
             Result.success()
         } catch (e: Exception) {

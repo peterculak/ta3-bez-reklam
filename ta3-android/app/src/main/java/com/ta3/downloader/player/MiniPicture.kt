@@ -218,10 +218,16 @@ internal class MiniPicture(val m: Animatable<Float, *>) {
         off.animateTo(Offset.Zero, spring(THROW_DAMPING, THROW_STIFFNESS, Offset(0.5f, 0.5f)))
     }
 
-    /** The page's sheet on the way: gone at 0.19, like YouTube's. */
-    fun pageAlpha() = 1f - (m.value / PAGE_GONE_AT).coerceIn(0f, 1f)
-    /** The dark behind it, which gives way to the app. */
-    fun darkAlpha() = 1f - ((m.value - PAGE_GONE_AT) / (APP_THERE_AT - PAGE_GONE_AT)).coerceIn(0f, 1f)
+    /**
+     * The page's sheet on the way. It blends straight into the app, so the screen is never empty in between (the user's
+     * rule; YouTube has the page gone at 0.19 and plain dark before the app comes). [cinema]: from the dark screen of
+     * cinema mode there is no page to blend, and it goes as YouTube's does.
+     */
+    fun pageAlpha(cinema: Boolean) = 1f - (m.value / if (cinema) PAGE_GONE_AT else APP_THERE_AT).coerceIn(0f, 1f)
+    /** The dark behind it, which gives way to the app; under a blending page it goes faster than the page does. */
+    fun darkAlpha(cinema: Boolean) =
+        if (cinema) 1f - ((m.value - PAGE_GONE_AT) / (APP_THERE_AT - PAGE_GONE_AT)).coerceIn(0f, 1f)
+        else pageAlpha(false).let { it * it }
     fun round(d: Density) = with(d) { ROUND.toPx() } * m.value
     /** The picture's bottom corners: square on the card, where the panel goes on from them. */
     fun roundBelow(d: Density) = round(d) * (1f - panelOpen.value * 8f).coerceIn(0f, 1f)

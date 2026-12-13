@@ -80,7 +80,10 @@ fun ShowPage(
     @Suppress("NAME_SHADOWING")
     val episodes = if (loading && episodes.firstOrNull()?.let { it.showName != showName } == true) emptyList() else episodes
     val sorted = remember(episodes) { sortNewestFirst(episodes) }
-    val showPictures = rememberPicturesDiffer(sorted)
+    val known = rememberPicturesDiffer(showName, if (query.isEmpty()) sorted.mapNotNull { it.thumbnailUrl } else emptyList(), some = episodes.isNotEmpty())
+    // the list waits until it is known how it looks (only the first time a show is opened)
+    val undecided = known == null && (loading || episodes.isNotEmpty())
+    val showPictures = known ?: false
     val listState = LocalScroll.current.list(listKey)
     Box(modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -91,16 +94,25 @@ fun ShowPage(
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
             // with picture cards the first card is the newest picture already, so no hero repeating it above
+            if (undecided) {
+                item(key = "undecided") {
+                    if (onBack != null) LibraryTitle("", onBack = onBack)
+                    Box(Modifier.fillMaxWidth().padding(top = 160.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                return@LazyColumn
+            }
             if (!showPictures) item(key = "hero") {
                 ShowHero(
-                    picture = sorted.firstOrNull { it.thumbnailUrl != null }?.thumbnailUrl,
+                    picture = sorted.firstNotNullOfOrNull { it.thumbnailUrl } ?: state.showPictures[showName],
                     logoFor = showName, onBack = onBack
                 )
             } else item(key = "top") {
                 if (onBack != null) LibraryTitle("", onBack = onBack) else Spacer(Modifier.height(8.dp))
             }
             item(key = "head") {
-                ShowHeading(title, listOfNotNull(channel.takeIf { it.isNotBlank() }, if (loading) null else episodeCount(episodes.size)).joinToString(" · "))
+                ShowHeading(title, listOfNotNull(channel.takeIf { it.isNotBlank() }, if (loading && episodes.isEmpty()) null else episodeCount(episodes.size)).joinToString(" · "))
             }
             when {
                 loading && episodes.isEmpty() -> item(key = "loading") {
@@ -141,6 +153,7 @@ fun episodeCount(n: Int): String = "$n " + when (n) { 1 -> "epizóda"; in 2..4 -
 /**
  * The play button, the "Epizódy" heading and the episode rows of a show, for any list that shows one (tabs, JOJ show
  * page). [episodes] must already be in play order (newest first). [showTitle] is dropped from the front of titles.
+ * [afterLoading]: it takes the place of [episodesLoading], whose loaders the first pictures carry on.
  */
 fun LazyListScope.showEpisodes(
     episodes: List<Episode>,
@@ -151,6 +164,7 @@ fun LazyListScope.showEpisodes(
     onCancelDownload: (String) -> Unit,
     onShare: ((Episode) -> Unit)? = null,
     search: EpisodeSearch? = null,
+    afterLoading: Boolean = false,
     belowPlay: LazyListScope.() -> Unit = {}
 ) {
     // while searching, the list is the matches; the play button still plays the show from its newest
@@ -180,6 +194,7 @@ fun LazyListScope.showEpisodes(
             file = state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url },
             active = state.activeDownloads[episode.url],
             showPicture = showPictures,
+            loaderAtOnce = afterLoading && i < 2,
             onPlay = { Playback.playShow(context, episodes, state.downloadedFiles, i) },
             onDownload = onDownload?.let { { it(episode) } },
             onCancel = { onCancelDownload(episode.url) },
@@ -197,38 +212,53 @@ fun sortNewestFirst(episodes: List<Episode>): List<Episode> {
     return episodes.sortedWith(compareByDescending<Episode> { it.date }.thenByDescending { if (it.date in partly) "" else it.time })
 }
 
-/** Whether the episodes' pictures differ (else they are one show template and only take space). Cached per list. */
+/**
+ * Whether the episodes' [pictures] differ (else they are one show template and only take space). Kept per [show], so a
+ * page has its final layout from the first frame; null while it isn't known (a show opened for the first time). What is
+ * shown doesn't change while the page is open: a new verdict counts from the next visit. [some]: there are episodes.
+ * [assume]: what to go by the first time instead of waiting (never null then).
+ */
 @Composable
-fun rememberPicturesDiffer(episodes: List<Episode>): Boolean {
+fun rememberPicturesDiffer(show: String, pictures: List<String>, some: Boolean, assume: Boolean? = null): Boolean? {
     val context = LocalContext.current
-    val uris = remember(episodes) { episodes.mapNotNull { it.thumbnailUrl }.distinct().take(6).map(android.net.Uri::parse) }
-    val key = uris.joinToString("|")
-    val known = picturesDifferCache[key]
-    val result by produceState(known ?: false, key) {
-        if (known == null) value = Pictures.differ(context, uris).also { picturesDifferCache[key] = it }
+    val prefs = remember { context.getSharedPreferences("pictures_differ", android.content.Context.MODE_PRIVATE) }
+    var verdict by remember(show) { mutableStateOf(if (prefs.contains(show)) prefs.getBoolean(show, false) else null) }
+    val uris = remember(pictures) { pictures.distinct().take(6) }
+    LaunchedEffect(show, uris) {
+        if (uris.size < 2) { if (some && verdict == null) verdict = false; return@LaunchedEffect }
+        val key = uris.joinToString("|")
+        val now = picturesDifferCache[key] ?: Pictures.differ(context, uris.map(android.net.Uri::parse))?.also {
+            picturesDifferCache[key] = it
+            prefs.edit().putBoolean(show, it).apply()
+        }
+        if (verdict == null) verdict = assume ?: now ?: false
     }
-    return result
+    return verdict ?: if (some && uris.size < 2) false else assume
 }
 
 private val picturesDifferCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
 /**
  * Edge-to-edge 16:9 picture with a soft fade into the page and nothing written on it (news pictures carry their own
- * captions). Without a picture, the channel's logo. A round back button sits on it when [onBack] is given.
+ * captions). Without a picture, the channel's logo, or a loader while its address is still looked up ([pending]). A
+ * round back button sits on it when [onBack] is given.
  */
 @Composable
-fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, aspect: Float = 16f / 9f) {
+fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, aspect: Float = 16f / 9f, pending: Boolean = false) {
     val bg = MaterialTheme.colorScheme.background
+    val waited = remember { pending && picture == null }
     Box(Modifier.fillMaxWidth().aspectRatio(aspect).background(MaterialTheme.colorScheme.surface)) {
         key(picture) {
             if (picture != null) {
-                coil.compose.AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Picture(picture, Modifier.fillMaxSize(), loaderAtOnce = waited)
+            } else if (pending) {
+                PictureLoader(Modifier.fillMaxSize())
             } else {
                 val logo = remember(logoFor) { com.ta3.downloader.ChannelLogos.fixedLogo(logoFor) }
                 val mod = Modifier.align(Alignment.Center).height(56.dp).clip(RoundedCornerShape(10.dp))
                 when (logo) {
                     is Int -> androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(logo), null, contentScale = ContentScale.Fit, modifier = mod)
-                    is String -> coil.compose.AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = mod.aspectRatio(1f))
+                    is String -> Picture(logo, mod.aspectRatio(1f), contentScale = ContentScale.Fit)
                 }
             }
         }
@@ -242,25 +272,79 @@ fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, as
     }
 }
 
-/** Show name, one grey line under it, and optionally a short description. */
+/**
+ * Show name, one grey line under it, and optionally a short description. [pending]: the description is still on its way;
+ * its three lines are kept for it, so it pushes nothing down when it comes.
+ */
 @Composable
-fun ShowHeading(title: String, meta: String, description: String? = null) {
+fun ShowHeading(title: String, meta: String, description: String? = null, pending: Boolean = false) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp)) {
         Text(title, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         if (meta.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(meta, fontSize = 13.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!description.isNullOrBlank()) {
+        val kept = remember { pending }
+        if (kept || !description.isNullOrBlank()) {
             var open by remember(description) { mutableStateOf(false) }
             Spacer(Modifier.height(8.dp))
-            Text(
-                description, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable { open = !open }
-            )
+            Box {
+                Text(
+                    description.orEmpty(), fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    minLines = if (kept) 3 else 1, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(enabled = !description.isNullOrBlank()) { open = !open }
+                )
+                if (pending && description.isNullOrBlank()) Column { GhostLine(20.sp, 0.95f); GhostLine(20.sp, 0.9f); GhostLine(20.sp, 0.6f) }
+            }
         }
     }
+}
+
+/** The place of a line of text that is still loading: [line] high, with a quiet bar in it. */
+@Composable
+internal fun GhostLine(line: androidx.compose.ui.unit.TextUnit, width: Float) {
+    val height = with(androidx.compose.ui.platform.LocalDensity.current) { line.toDp() }
+    Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth(width).height(height * 0.55f).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surface))
+    }
+}
+
+/**
+ * Stands in for [showEpisodes] while the list loads: the same button, heading and rows in the same places, each
+ * picture's place kept with a loader in it.
+ */
+fun LazyListScope.episodesLoading(showPictures: Boolean) {
+    item(key = "play") { Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) { PlayButton("Prehrať najnovšiu", enabled = false) {} } }
+    item(key = "rows-header") { EpisodesHeading(null) }
+    items(if (showPictures) 2 else 5, key = { "ghost$it" }) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (showPictures) 10.dp else 12.dp, bottom = if (showPictures) 14.dp else 12.dp)) {
+            if (showPictures) {
+                PictureLoader(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface))
+                Spacer(Modifier.height(10.dp))
+            }
+            Spacer(Modifier.height(2.dp))
+            GhostLine(TitleLine, 0.7f)
+            Spacer(Modifier.height(4.dp))
+            GhostLine(MetaLine, 0.35f)
+        }
+    }
+}
+
+@Composable
+private fun PlayButton(label: String, enabled: Boolean = true, onClick: () -> Unit) = Button(
+    onClick = onClick,
+    enabled = enabled,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+    shape = RoundedCornerShape(8.dp),
+    colors = ButtonDefaults.buttonColors(
+        containerColor = Color.White, contentColor = Color.Black,
+        disabledContainerColor = Color.White.copy(alpha = 0.7f), disabledContentColor = Color.Black
+    ),
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+) {
+    Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(label, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
 }
 
 /**
@@ -281,17 +365,7 @@ private fun PlayNewest(episodes: List<Episode>, state: UiState) {
     val resuming = resumeMs > 0
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
-        Button(
-            onClick = { Playback.playShow(context, episodes, state.downloadedFiles, 0) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-            shape = RoundedCornerShape(8.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-        ) {
-            Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (resuming) "Pokračovať" else "Prehrať najnovšiu", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
-        }
+        PlayButton(if (resuming) "Pokračovať" else "Prehrať najnovšiu") { Playback.playShow(context, episodes, state.downloadedFiles, 0) }
         if (resuming && totalMs > resumeMs) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -355,6 +429,7 @@ private fun ShowEpisodeRow(
     file: DownloadedFile?,
     active: ActiveDownload?,
     showPicture: Boolean,
+    loaderAtOnce: Boolean,
     onPlay: () -> Unit,
     onDownload: (() -> Unit)?,
     onCancel: () -> Unit,
@@ -416,7 +491,7 @@ private fun ShowEpisodeRow(
         // Prime's episode card: the picture full width, then title, "length · date" and the download button beside them
         Column(rowModifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
-                coil.compose.AsyncImage(model = episode.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Picture(episode.thumbnailUrl, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce)
                 // news pictures carry captions, so only the playing one gets a mark on it
                 if (playing) Icon(
                     Icons.Filled.PlayArrow, null, tint = Color.White,

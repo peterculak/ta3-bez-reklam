@@ -15,12 +15,12 @@ import com.ta3.downloader.DownloadedFile
 import java.io.File
 
 /**
- * Stiahnuté's player: [PagePlayer] playing [files]. On show, the player gets the list loaded paused on its first
+ * Stiahnuté's player: [PagePlayer] playing [files]. [coming] is the picture of the file it is about to load. On show, the player gets the list loaded paused on its first
  * file, unless it already has one of them (it then stays on that one, as left).
  */
 @Composable
 internal fun PagePlayer(
-    files: List<DownloadedFile>, shown: Boolean, bottomInset: Dp, onSmall: () -> Unit,
+    files: List<DownloadedFile>, shown: Boolean, bottomInset: Dp, coming: String?, onSmall: () -> Unit,
     content: @Composable (focused: Boolean, bottomPadding: Dp) -> Unit
 ) {
     val context = LocalContext.current
@@ -42,7 +42,7 @@ internal fun PagePlayer(
             }
             else -> Playback.loadFiles(context, files, at = currentId)
         }
-    }, onSmall = onSmall) { _, _ -> content(focused, bottomPadding) }
+    }, onSmall = onSmall, coming = coming) { _, _ -> content(focused, bottomPadding) }
 }
 
 /**
@@ -51,13 +51,14 @@ internal fun PagePlayer(
  * [loadKey] changes, [load] gets the page's queue into the player (paused, as the page decides); a null key loads
  * nothing yet. [tabs]: the page keeps the app's bottom tabs, which fade with the sheet. [onLeave]: Back and the close
  * button leave the page (playing on, small); without it there is no close button. [onSmall]: the picture was swiped
- * small. [isCurrent]: whether the player already has what the page is for: a small picture then grows into the page.
+ * small. [coming]: the picture of what is about to be loaded, shown at once, as loading takes the player a moment.
+ * [isCurrent]: whether the player already has what the page is for: a small picture then grows into the page.
  */
 @Composable
 internal fun PagePlayer(
     shown: Boolean, bottomInset: Dp, loadKey: Any?, load: (MediaController) -> Unit,
     tabs: Boolean = true, onLeave: (() -> Unit)? = null, onSmall: () -> Unit = { onLeave?.invoke() },
-    emptyPicture: String? = null, isCurrent: (MediaController) -> Boolean = { true },
+    emptyPicture: String? = null, coming: String? = null, isCurrent: (MediaController) -> Boolean = { true },
     content: @Composable PortraitSheetScope.(c: MediaController, s: PlayerSnapshot) -> Unit
 ) {
     val context = LocalContext.current
@@ -66,6 +67,8 @@ internal fun PagePlayer(
         if (shown && loadKey != null) Playback.withController(context) { currentLoad(it) }
     }
     val page = remember { StagePage() }
+    // here and not below with the rest: [content] reaches the stage in this very frame, and the picture has to come with it
+    page.coming = coming
     SideEffect {
         page.content = content
         page.bottomInset = bottomInset
@@ -84,4 +87,4 @@ internal fun PagePlayer(
 }
 
 /** A download whose file is no longer there (online items' ids are no paths). */
-private fun gone(id: String) = id.startsWith("/") && !File(id).exists()
+internal fun gone(id: String) = id.startsWith("/") && !File(id).exists()

@@ -42,6 +42,8 @@ data class UiState(
     val jojShowsError: String? = null,
     val jojSelectedShow: JojShow? = null,   // null = showing the shows grid, non-null = its full-screen detail page
     val jojShowDetail: JojShowDetail? = null,
+    /** The open show's detail has been asked for and come, or failed. */
+    val jojDetailDone: Boolean = false,
     val jojEpisodes: List<Episode> = emptyList(),
     val jojEpisodesPage: Int = 0,
     val jojHasMoreEpisodes: Boolean = true,
@@ -176,6 +178,9 @@ class BrowseScroll {
     fun dropGrid(key: String) { grids.remove(key) }
 }
 
+/** How long a JOJ show already opened is shown as it was, without asking the site again. */
+private const val JOJ_FRESH_MS = 30 * 60_000L
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val browseScroll = BrowseScroll()
@@ -211,8 +216,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             prehrajPassword = settings.prehrajPassword,
             loggingEnabled = settings.loggingEnabled,
             gridView = settings.gridView,
-            swipeTip = !settings.swipeTipSeen
-        )
+            swipeTip = !settings.swipeTipSeen,
+            downloadedFiles = FirstFrame.downloads().orEmpty()
+        ).let { st ->
+            // the open shows' lists as last loaded, until the fresh ones come
+            fun last(show: String?) = show?.takeIf { it.isNotEmpty() }?.let { ShowLists.of(application, it) }.orEmpty()
+            st.copy(
+                episodes = last(st.selectedShow.name), stvrEpisodes = last(st.selectedStvrShow.name),
+                tyzdenEpisodes = last(st.selectedTyzdenShow.name), ytEpisodes = last(st.selectedYtChannel?.name)
+            )
+        }
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -220,8 +233,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppLogger.init(getApplication())
         AppLogger.isEnabled = settings.loggingEnabled
         _state.update { st -> st.copy(showPictures = allShows(st).mapNotNull { r -> settings.showPicture(r.name)?.let { r.name to it } }.toMap()) }
+        if (Tab.JOJ in _state.value.mainTabs) loadJojShows(FirstFrame.jojShows())
         refreshLogSize()
         loadRegistry()
+        preloadLooks()
         observeActiveDownloads()
         viewModelScope.launch {
             // a video that was played or downloaded shows its time in the open list
@@ -273,6 +288,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false)
             else it.copy(dest = dest)
         }
+        if (dest == Dest.CHANNELS && TmdbApi.isConfigured) loadBrowse()   // Prehraj.to's first page, ready before it is opened
     }
 
     /** The player of what is playing (the bar above the tabs, the notification): Stiahnuté's, or over the current tab. */
@@ -353,6 +369,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.showPictures[showName] == pic) return
         settings.setShowPicture(showName, pic)
         _state.update { it.copy(showPictures = it.showPictures + (showName to pic)) }
+    }
+
+    /** Pictures the other screens open with, so their tiles and rows are not empty boxes first. */
+    private fun preloadLooks() {
+        val st = _state.value
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val rows = com.ta3.downloader.ui.sortByBroadcast(st.downloadedFiles)
+            // the first rows of each of Stiahnuté's pills, and every channel's shows
+            val first = rows.take(6) + rows.groupBy { com.ta3.downloader.ui.channelLabel(it).substringBefore(" • ") }.values.flatMap { it.take(4) }
+            com.ta3.downloader.ui.preloadPictures(getApplication(), first.mapNotNull { com.ta3.downloader.ui.downloadedThumbnail(it) } +
+                allShows(st).mapNotNull { com.ta3.downloader.ui.showPicture(it, st) } + listOfNotNull(st.jojShows.firstOrNull { it.posterUrl != null }?.posterUrl))
+            com.ta3.downloader.ui.MediaDuration.readAll(st.downloadedFiles)
+        }
     }
 
     /** Episode lists fetched for a channel's "Play all" (and its show pictures), by show name, for this session. */
@@ -441,7 +470,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectShow(show: Show) {
         settings.setSelectedChip("ta3", show.name)
-        _state.update { it.copy(selectedShow = show) }
+        _state.update { it.copy(selectedShow = show, episodes = ShowLists.of(getApplication(), show.name) ?: it.episodes) }
         fetchEpisodes(show)
     }
 
@@ -451,8 +480,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(loadingEpisodes = true, episodeLoadError = null) }
             try {
-                val episodes = Scraper.fetchEpisodes(show)
-                _state.update { it.copy(episodes = episodes, loadingEpisodes = false) }
+                val episodes = ShowLists.keepKnown(Scraper.fetchEpisodes(show), ShowLists.of(getApplication(), show.name))
+                ShowLists.save(getApplication(), show.name, episodes)
+                _state.update { if (it.selectedShow.name == show.name) it.copy(episodes = episodes, loadingEpisodes = false) else it }
                 noteShowPicture(show.name, episodes)
                 backfillThumbnails(episodes)
             } catch (e: Exception) {
@@ -631,10 +661,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadBrowse()
     }
 
+    private var browseLoadingType: String? = null
+
     /** Load the trending / popular / top-rated rows and genre list for the current type (cached per type). */
     fun loadBrowse() {
         val type = _state.value.browseType
-        if (_state.value.browseRows.containsKey("$type:${TmdbApi.Category.TRENDING.path}")) return
+        if (browseLoadingType == type || _state.value.browseRows.containsKey("$type:${TmdbApi.Category.TRENDING.path}")) return
+        browseLoadingType = type
         viewModelScope.launch {
             _state.update { it.copy(browseLoading = true, browseError = null) }
             try {
@@ -646,10 +679,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rows.associate { (cat, d) -> "$type:${cat.path}" to d.await() } to genres.await()
                 }
                 _state.update { it.copy(browseRows = it.browseRows + loaded, browseGenres = it.browseGenres + (type to g), browseLoading = false) }
+                com.ta3.downloader.ui.preloadPictures(getApplication(), loaded.values.take(3).flatMap { row -> row.take(4).mapNotNull { it.posterUrl } })
             } catch (e: Exception) {
                 AppLogger.e("MainViewModel", "TMDB browse load failed: ${e.message}")
                 _state.update { it.copy(browseLoading = false, browseError = "Načítanie zlyhalo: ${e.message}") }
             }
+            if (browseLoadingType == type) browseLoadingType = null
         }
     }
 
@@ -735,6 +770,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _state.update { it.copy(browseLoading = false, browseError = "Načítanie zlyhalo: ${e.message}") }
             }
+            // another genre or order was picked while this one loaded: its turn now
+            val now = _state.value
+            if (now.browseGenre != null && now.browseGenrePage == 0 &&
+                (now.browseGenre != genre || now.browseType != st.browseType || now.browseSort != st.browseSort)) loadMoreGenre()
         }
     }
 
@@ -1049,7 +1088,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectStvrShow(show: Show) {
         settings.setSelectedChip("stvr", show.name)
-        _state.update { it.copy(selectedStvrShow = show) }
+        _state.update { it.copy(selectedStvrShow = show, stvrEpisodes = ShowLists.of(getApplication(), show.name) ?: it.stvrEpisodes) }
         fetchStvrEpisodes(show)
     }
 
@@ -1057,15 +1096,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(stvrLoadingEpisodes = true, stvrEpisodeLoadError = null) }
             try {
-                val episodes = BroadcastTimes.known(getApplication(), StvScraper.fetchEpisodes(show, maxPages = 5))
-                _state.update { it.copy(stvrEpisodes = episodes, stvrLoadingEpisodes = false) }
+                val episodes = ShowLists.keepKnown(BroadcastTimes.known(getApplication(), StvScraper.fetchEpisodes(show, maxPages = 5)), ShowLists.of(getApplication(), show.name))
+                _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = episodes, stvrLoadingEpisodes = false) else it }
                 // Pictures arrive a moment later; skip them if the user already switched to another show
                 try {
                     val withPictures = StvScraper.withPosters(episodes)
                     _state.update { if (it.selectedStvrShow.name == show.name) it.copy(stvrEpisodes = withPictures) else it }
+                    ShowLists.save(getApplication(), show.name, withPictures)
                     noteShowPicture(show.name, withPictures)
                     backfillThumbnails(withPictures)
-                    fillTimes(withPictures, { it.selectedStvrShow.name == show.name }) { copy(stvrEpisodes = it) }
+                    fillTimes(withPictures, { it.selectedStvrShow.name == show.name }) { copy(stvrEpisodes = it) }?.let { ShowLists.save(getApplication(), show.name, it) }
                 } catch (e: Exception) {
                     AppLogger.w("MainViewModel", "STVR pictures failed: ${e.message}")
                 }
@@ -1084,15 +1124,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * The times of an open show's list arrive last, the newest episodes' first; stops when the user switched to
      * another show ([isOpen]). [show] puts the list on the page.
      */
-    private suspend fun fillTimes(episodes: List<Episode>, isOpen: (UiState) -> Boolean, show: UiState.(List<Episode>) -> UiState) {
-        if (episodes.none { BroadcastTimes.isMissing(getApplication(), it) }) return
+    private suspend fun fillTimes(episodes: List<Episode>, isOpen: (UiState) -> Boolean, show: UiState.(List<Episode>) -> UiState): List<Episode>? {
+        if (episodes.none { BroadcastTimes.isMissing(getApplication(), it) }) return null
         var list = episodes
         for (count in listOf(12, episodes.size)) {
-            if (!isOpen(_state.value)) return
+            if (!isOpen(_state.value)) return null
             list = BroadcastTimes.fill(getApplication(), list.take(count)) + list.drop(count)
             _state.update { if (isOpen(it)) it.show(list) else it }
         }
         backfillThumbnails(list)
+        return list
     }
 
     fun setStvrSearchQuery(q: String) = _state.update { it.copy(stvrSearchQuery = q) }
@@ -1120,19 +1161,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * [JojShowCache]), then silently re-scrapes in the background to refresh it once the cache
      * is more than a day old. A cold start with no cache yet shows the loading spinner as before.
      */
-    fun loadJojShows() {
+    fun loadJojShows(saved: JojShowCache.Cached? = null) {
         val context = getApplication<Application>()
-        val cached = JojShowCache.load(context)
+        val cached = saved ?: JojShowCache.load(context)
         if (cached != null) {
             _state.update { it.copy(jojShows = cached.shows, jojShowsLoading = false, jojShowsError = null) }
-            if (!JojShowCache.isStale(cached)) return
+            if (!JojShowCache.isStale(cached) && JojPages.any(context)) return
         }
         viewModelScope.launch {
             if (_state.value.jojShows.isEmpty()) {
                 _state.update { it.copy(jojShowsLoading = true, jojShowsError = null) }
             }
             try {
-                val shows = JojScraper.fetchShows()
+                val shows = JojScraper.fetchShows { show, newest -> JojPages.save(context, show, newest) }
                 JojShowCache.save(context, shows)
                 _state.update { it.copy(jojShows = shows, jojShowsLoading = false, jojShowsError = null) }
             } catch (e: Exception) {
@@ -1145,33 +1186,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** JOJ shows opened since the app started: opening one again shows it whole at once. */
+    private class JojSeen(val detail: JojShowDetail?, val episodes: List<Episode>, val page: Int, val more: Boolean, val seasons: List<JojSeason>, val season: Int, val at: Long)
+    private val jojSeen = HashMap<String, JojSeen>()
+
+    private fun rememberJojShow(st: UiState) {
+        val show = st.jojSelectedShow ?: return
+        if (!st.jojDetailDone || st.jojEpisodes.isEmpty()) return
+        val at = jojSeen[show.id]?.at?.takeIf { System.currentTimeMillis() - it < JOJ_FRESH_MS } ?: System.currentTimeMillis()
+        jojSeen[show.id] = JojSeen(st.jojShowDetail, st.jojEpisodes, st.jojEpisodesPage, st.jojHasMoreEpisodes, st.jojSeasons, st.jojSeasonIndex, at)
+    }
+
     fun selectJojShow(show: JojShow) {
+        settings.showPicture("joj:${show.id}")?.let { pic -> _state.update { it.copy(showPictures = it.showPictures + ("joj:${show.id}" to pic)) } }
+        jojSeen[show.id]?.takeIf { System.currentTimeMillis() - it.at < JOJ_FRESH_MS }?.let { seen ->
+            _state.update {
+                it.copy(
+                    jojSelectedShow = show, jojShowDetail = seen.detail, jojDetailDone = true, jojEpisodes = seen.episodes,
+                    jojEpisodesPage = seen.page, jojHasMoreEpisodes = seen.more, jojEpisodeLoadError = null,
+                    jojSeasons = seen.seasons, jojSeasonIndex = seen.season, jojLoadingEpisodes = false
+                )
+            }
+            return
+        }
+        // as last loaded; what is new comes into it
+        val known = JojPages.of(getApplication(), show)
         _state.update {
             it.copy(
-                jojSelectedShow = show, jojShowDetail = null, jojEpisodes = emptyList(),
+                jojSelectedShow = show, jojShowDetail = known.detail, jojDetailDone = known.detail != null, jojEpisodes = known.episodes,
                 jojEpisodesPage = 0, jojHasMoreEpisodes = true, jojEpisodeLoadError = null,
-                jojSeasons = emptyList(), jojSeasonIndex = 0
+                jojSeasons = known.seasons, jojSeasonIndex = 0, jojLoadingEpisodes = false
             )
         }
+        jojListJob?.cancel()
+        loadMoreJojEpisodes()
         viewModelScope.launch {
-            // Find all seasons first (one quick request), so season chips can be shown and
-            // pagination knows which season id to pass — the plain /epizody endpoint (no
-            // `season=` param) only ever serves the newest one.
-            try {
-                val seasons = JojScraper.fetchSeasons(show)
-                _state.update { if (it.jojSelectedShow == show) it.copy(jojSeasons = seasons) else it }
-            } catch (e: Exception) {
-                // falls back to the newest-season-only behaviour below
+            val detail = JojScraper.fetchShowDetail(show)   // empty when it can't be loaded: the list still works without it
+            val loaded = detail.backdropUrl != null || detail.description.isNotBlank()
+            if (loaded) JojPages.save(getApplication(), show, detail)
+            detail.backdropUrl?.let { pic ->   // the page's picture, there from the first frame next time
+                settings.setShowPicture("joj:${show.id}", pic)
+                _state.update { it.copy(showPictures = it.showPictures + ("joj:${show.id}" to pic)) }
             }
-            loadMoreJojEpisodes()
-        }
-        viewModelScope.launch {
-            try {
-                val detail = JojScraper.fetchShowDetail(show)
-                _state.update { if (it.jojSelectedShow == show) it.copy(jojShowDetail = detail) else it }
-            } catch (e: Exception) {
-                // backdrop/description are a nice-to-have; the episode list still works without them
-            }
+            _state.update { if (it.jojSelectedShow == show) it.copy(jojShowDetail = if (loaded) detail else it.jojShowDetail, jojDetailDone = true) else it }
+            rememberJojShow(_state.value)
         }
     }
 
@@ -1191,14 +1249,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Switches to a different season chip: clears the episode list and loads that season from page 1. */
     fun selectJojSeason(seasonIndex: Int) {
         if (_state.value.jojSeasonIndex == seasonIndex) return
+        jojListJob?.cancel()
         _state.update {
             it.copy(
                 jojSeasonIndex = seasonIndex, jojEpisodes = emptyList(),
-                jojEpisodesPage = 0, jojHasMoreEpisodes = true, jojEpisodeLoadError = null
+                jojEpisodesPage = 0, jojHasMoreEpisodes = true, jojEpisodeLoadError = null, jojLoadingEpisodes = false
             )
         }
         loadMoreJojEpisodes()
     }
+
+    /** The load of the open JOJ show's list; another show or season stops it. */
+    private var jojListJob: kotlinx.coroutines.Job? = null
 
     fun loadMoreJojEpisodes() {
         val st = _state.value
@@ -1206,22 +1268,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (st.jojLoadingEpisodes || !st.jojHasMoreEpisodes) return
         val page = st.jojEpisodesPage + 1
         val seasonId = st.jojSeasons.getOrNull(st.jojSeasonIndex)?.id
-        viewModelScope.launch {
-            _state.update { it.copy(jojLoadingEpisodes = true, jojEpisodeLoadError = null) }
+        _state.update { it.copy(jojLoadingEpisodes = true, jojEpisodeLoadError = null) }
+        jojListJob = viewModelScope.launch {
             try {
-                val newEpisodes = JojScraper.fetchEpisodes(show, page, seasonId)
-                _state.update {
-                    // ignore if the user switched shows/seasons meanwhile
-                    if (it.jojSelectedShow != show || it.jojSeasonIndex != st.jojSeasonIndex) it.copy(jojLoadingEpisodes = false)
-                    else it.copy(
-                        jojEpisodes = (it.jojEpisodes + newEpisodes).distinctBy { e -> e.url },
-                        jojEpisodesPage = page,
-                        jojHasMoreEpisodes = newEpisodes.isNotEmpty(),
-                        jojLoadingEpisodes = false
-                    )
+                if (page == 1 && st.jojSeasonIndex == 0) {
+                    // the newest season's first page brings the seasons too, and takes the place of the list kept on the phone
+                    val newest = JojScraper.fetchNewest(show)
+                    JojPages.save(getApplication(), show, newest)
+                    _state.update {
+                        if (it.jojSelectedShow != show) it
+                        else it.copy(
+                            jojSeasons = newest.seasons.ifEmpty { it.jojSeasons }, jojEpisodes = newest.episodes.ifEmpty { it.jojEpisodes },
+                            jojEpisodesPage = 1, jojHasMoreEpisodes = newest.episodes.isNotEmpty(), jojLoadingEpisodes = false
+                        )
+                    }
+                } else {
+                    val newEpisodes = JojScraper.fetchEpisodes(show, page, seasonId)
+                    _state.update {
+                        if (it.jojSelectedShow != show) it
+                        else it.copy(
+                            jojEpisodes = (it.jojEpisodes + newEpisodes).distinctBy { e -> e.url },
+                            jojEpisodesPage = page,
+                            jojHasMoreEpisodes = newEpisodes.isNotEmpty(),
+                            jojLoadingEpisodes = false
+                        )
+                    }
                 }
+                rememberJojShow(_state.value)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.update { it.copy(jojLoadingEpisodes = false, jojEpisodeLoadError = "Načítanie zlyhalo: ${e.message}") }
+                _state.update { if (it.jojSelectedShow == show) it.copy(jojLoadingEpisodes = false, jojEpisodeLoadError = "Načítanie zlyhalo: ${e.message}") else it }
             }
         }
     }
@@ -1230,7 +1307,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTyzdenShow(show: Show) {
         settings.setSelectedChip("tyzden", show.name)
-        _state.update { it.copy(selectedTyzdenShow = show) }
+        _state.update { it.copy(selectedTyzdenShow = show, tyzdenEpisodes = ShowLists.of(getApplication(), show.name) ?: it.tyzdenEpisodes) }
         fetchTyzdenEpisodes(show)
     }
 
@@ -1238,11 +1315,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _state.update { it.copy(tyzdenLoadingEpisodes = true, tyzdenEpisodeLoadError = null) }
             try {
-                val episodes = BroadcastTimes.known(getApplication(), TyzdenScraper.fetchEpisodes(show))
-                _state.update { it.copy(tyzdenEpisodes = episodes, tyzdenLoadingEpisodes = false) }
+                val episodes = ShowLists.keepKnown(BroadcastTimes.known(getApplication(), TyzdenScraper.fetchEpisodes(show)), ShowLists.of(getApplication(), show.name))
+                ShowLists.save(getApplication(), show.name, episodes)
+                _state.update { if (it.selectedTyzdenShow.name == show.name) it.copy(tyzdenEpisodes = episodes, tyzdenLoadingEpisodes = false) else it }
                 noteShowPicture(show.name, episodes)
                 backfillThumbnails(episodes)
-                fillTimes(episodes, { it.selectedTyzdenShow.name == show.name }) { copy(tyzdenEpisodes = it) }
+                fillTimes(episodes, { it.selectedTyzdenShow.name == show.name }) { copy(tyzdenEpisodes = it) }?.let { ShowLists.save(getApplication(), show.name, it) }
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
@@ -1274,7 +1352,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectYtChannel(channel: YouTubeChannel) {
         settings.setSelectedChip(if (Joj24Scraper.handles(channel)) "yt24" else "yt", channel.name)
-        _state.update { it.copy(selectedYtChannel = channel) }
+        _state.update { it.copy(selectedYtChannel = channel, ytEpisodes = ShowLists.of(getApplication(), channel.name) ?: it.ytEpisodes) }
         fetchYtEpisodes(channel)
     }
 
@@ -1284,8 +1362,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(ytLoadingEpisodes = true, ytEpisodeLoadError = null) }
             try {
                 val minSeconds = settings.getMinDurationMinutes(channel.name) * 60
-                val episodes = BroadcastTimes.known(getApplication(), YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(channel), minSeconds))
-                _state.update { it.copy(ytEpisodes = episodes, ytLoadingEpisodes = false) }
+                val episodes = ShowLists.keepKnown(BroadcastTimes.known(getApplication(), YouTubeScraper.filterByMinDuration(YouTubeScraper.fetchEpisodes(channel), minSeconds)), ShowLists.of(getApplication(), channel.name))
+                ShowLists.save(getApplication(), channel.name, episodes)
+                _state.update { if (it.selectedYtChannel?.name == channel.name) it.copy(ytEpisodes = episodes, ytLoadingEpisodes = false) else it }
                 noteShowPicture(channel.name, episodes)
                 backfillThumbnails(episodes)
             } catch (e: Exception) {

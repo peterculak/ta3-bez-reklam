@@ -37,16 +37,22 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
     val listState = rememberLazyListState()
     val detail = state.jojShowDetail
     val sortedEpisodes = remember(state.jojEpisodes) { sortNewestFirst(state.jojEpisodes) }
-    val showPictures = rememberPicturesDiffer(sortedEpisodes)
+    val pictures = rememberPicturesDiffer("joj:${show.id}", sortedEpisodes.mapNotNull { it.thumbnailUrl }, some = sortedEpisodes.isNotEmpty(), assume = true)
+    val showPictures = pictures ?: true
+    // Usually all of it is on the phone already ([com.ta3.downloader.JojPages]). What isn't has its place kept: the
+    // description, and the episodes with their pictures; the seasons come with the episodes
+    val listLoading = state.jojEpisodes.isEmpty() && (state.jojEpisodesPage == 0 || state.jojLoadingEpisodes)
+    var waited by remember(show.id) { mutableStateOf(false) }
+    if (listLoading && !waited) waited = true
 
     Box(modifier.fillMaxSize().background(bg)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
             // keyed on the show so the previous show's picture never lingers while the next loads
             item(key = "hero:${show.id}") {
-                ShowHero(picture = detail?.backdropUrl, logoFor = "joj")
+                ShowHero(picture = detail?.backdropUrl ?: state.showPictures["joj:${show.id}"], logoFor = "joj", pending = !state.jojDetailDone)
             }
             item(key = "head") {
-                ShowHeading(show.title, "JOJ", detail?.description)
+                ShowHeading(show.title, "JOJ", detail?.description, pending = !state.jojDetailDone)
             }
             if (state.jojSeasons.size > 1) {
                 item(key = "seasons") {
@@ -70,21 +76,17 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
                         Button(onClick = { viewModel.loadMoreJojEpisodes() }) { Text("Opakovať") }
                     }
                 }
-                state.jojEpisodes.isEmpty() && state.jojLoadingEpisodes -> item {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+                listLoading -> episodesLoading(showPictures)
                 else -> {
                     showEpisodes(
-                        sortedEpisodes, state, showPictures, showTitle = show.title,
+                        sortedEpisodes, state, showPictures, showTitle = show.title, afterLoading = waited,
                         onDownload = { viewModel.startDownload(it) },
                         onCancelDownload = { viewModel.cancelDownload(it) },
                         onShare = { viewModel.shareEpisode(context, it) }
                     )
                     if (state.jojHasMoreEpisodes && state.jojEpisodes.isNotEmpty()) {
                         item {
-                            LaunchedEffect(state.jojEpisodes.size) { viewModel.loadMoreJojEpisodes() }
+                            LaunchedEffect(state.jojEpisodes.size, state.jojEpisodesPage) { viewModel.loadMoreJojEpisodes() }
                             Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                                 if (state.jojLoadingEpisodes) CircularProgressIndicator(
                                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp), strokeWidth = 2.dp

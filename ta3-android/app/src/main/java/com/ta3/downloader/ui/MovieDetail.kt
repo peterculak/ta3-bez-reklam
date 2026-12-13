@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.ta3.downloader.*
 import com.ta3.downloader.player.pullsPlayer
 import com.ta3.downloader.player.PagePlayer
@@ -90,7 +90,8 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
         ) { _, _ ->
             Column {
                 Heading(item, state)
-                if (item.isTv && state.browseSeasons.size > 1) LazyRow(
+                // with the episodes, not before them: they would push them down
+                if (item.isTv && state.browseSeasons.size > 1 && state.browseEpisodes.isNotEmpty()) LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                 ) {
@@ -138,14 +139,14 @@ private fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: St
     if (state.browseEpisodes.isEmpty()) {
         item {
             if (state.browseError != null) Empty("Epizódy sa nepodarilo načítať", "Skontrolujte pripojenie k internetu a skúste znova.", onRetry)
-            else Spinner()
+            else GhostRows(titleLines = 2)
         }
         return
     }
     val pictures = state.browseEpisodes.any { it.stillUrl != null }
     val season = state.browseEpisodesSeason
     val switching = season != state.browseSelectedSeason
-    items(state.browseEpisodes, key = { "ep$season-${it.number}" }) { ep ->
+    itemsIndexed(state.browseEpisodes, key = { _, ep -> "ep$season-${ep.number}" }) { i, ep ->
         val id = Playback.seriesKey(item.id, season, ep.number)
         val facts = listOfNotNull(
             ep.runtimeMinutes.takeIf { it > 0 }?.let { formatDuration(it * 60) },
@@ -153,7 +154,7 @@ private fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: St
         ).joinToString(" · ")
         Box(Modifier.graphicsLayer { alpha = if (switching) 0.4f else 1f }) {
             SheetRow(id, "${ep.number}. " + ep.name.ifBlank { "Epizóda ${ep.number}" }, facts,
-                picture = ep.stillUrl, showPicture = pictures, playing = playingId == id,
+                picture = ep.stillUrl, showPicture = pictures, loaderAtOnce = i < GHOST_ROWS, playing = playingId == id,
                 lengthMs = ep.runtimeMinutes * 60_000L) { if (!switching) onPlay(ep.number) }
         }
     }
@@ -173,7 +174,7 @@ internal fun fileFacts(m: PrehrajMovie, length: Boolean = true): String {
 /** The film's files, best first: what tells them apart (length, size, quality, dubbing) under each name. */
 private fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () -> Unit, onPlay: (String) -> Unit) {
     when {
-        state.prehrajSearching -> item { Spinner() }
+        state.prehrajSearching -> item { GhostRows(titleLines = 1) }
         state.prehrajSearchError != null -> item { Empty("Prehraj.to sa nepodarilo načítať", state.prehrajSearchError, onRetry) }
         state.prehrajSearchResults.isEmpty() -> item {
             // say what was looked for, so a film named differently there makes sense
@@ -183,18 +184,31 @@ private fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () 
                 "Hľadali sme $names$year. Nikto ho tam zatiaľ nenahral, alebo ho Prehraj.to mimo Slovenska a Česka " +
                     "neukazuje – vtedy pomôže slovenská VPN.", onRetry)
         }
-        else -> items(state.prehrajSearchResults, key = { it.pageUrl }) { m ->
+        else -> itemsIndexed(state.prehrajSearchResults, key = { _, m -> m.pageUrl }) { i, m ->
             val facts = fileFacts(m)
             // a file's name says less than its facts: one line for the name, two for the facts
-            SheetRow(m.pageUrl, m.title, facts, picture = m.thumbnailUrl.ifBlank { null }, showPicture = true,
+            SheetRow(m.pageUrl, m.title, facts, picture = m.thumbnailUrl.ifBlank { null }, showPicture = true, loaderAtOnce = i < GHOST_ROWS,
                 playing = playingId == m.pageUrl, lengthMs = m.seconds * 1000L, titleLines = 1) { onPlay(m.pageUrl) }
         }
     }
 }
 
+private const val GHOST_ROWS = 3
+
+/** The places of the first rows ([SheetRow]) while they are looked up, with a loader where each picture will be. */
 @Composable
-private fun Spinner() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+private fun GhostRows(titleLines: Int) = Column {
+    repeat(GHOST_ROWS) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
+            PictureLoader(Modifier.fillMaxWidth(0.42f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                repeat(titleLines) { GhostLine(20.sp, if (it == 0) 0.95f else 0.5f) }
+                Spacer(Modifier.height(4.dp))
+                repeat(3 - titleLines) { GhostLine(16.sp, if (it == 0) 0.8f else 0.5f) }
+            }
+        }
+    }
 }
 
 /** Nothing to list: what happened in a line, why underneath, and a way to try again (null: trying again won't help). */
@@ -215,7 +229,7 @@ internal fun Empty(title: String, text: String, onRetry: (() -> Unit)?) = Column
 @Composable
 private fun SheetRow(
     id: String, title: String, facts: String, picture: String?, showPicture: Boolean, playing: Boolean, lengthMs: Long,
-    titleLines: Int = 2, onClick: () -> Unit
+    titleLines: Int = 2, loaderAtOnce: Boolean = false, onClick: () -> Unit
 ) {
     val context = LocalContext.current
     val changes by PlaybackPositions.changes.collectAsState()
@@ -233,8 +247,8 @@ private fun SheetRow(
     ) {
         Row(verticalAlignment = Alignment.Top) {
             if (showPicture) {
-                Box(Modifier.fillMaxWidth(0.42f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
-                    if (picture != null) AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxWidth(0.42f).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    if (picture != null) Picture(picture, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce)
                     else Icon(Icons.Outlined.Movie, null, tint = muted.copy(alpha = 0.5f), modifier = Modifier.align(Alignment.Center).size(28.dp))
                     if (playing) Icon(
                         Icons.Filled.PlayArrow, null, tint = Color.White,

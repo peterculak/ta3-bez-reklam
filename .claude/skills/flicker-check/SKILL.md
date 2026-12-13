@@ -1,0 +1,27 @@
+---
+name: flicker-check
+description: Record the Android app on the phone and find flicker, layout shifts and blank moments between screens, frame by frame. Use when the user asks to check for flicker, jumps, layout shifts, blank flashes or smoothness in ta3-android, and after any change to screens, transitions, the player or pictures.
+---
+
+# Flicker check
+
+1. Build and install a **release** build (debug is several times slower): `./gradlew assembleRelease` in `ta3-android`, then `adb install -r app/build/outputs/apk/release/app-arm64-v8a-release.apk`. Never uninstall: that deletes the user's downloads.
+2. Ask the user to leave the phone alone while it runs; if it is locked, ask them to unlock it.
+3. Run `.claude/skills/flicker-check/run.sh` (all scenarios, a few minutes: run it in the background) or name some: `run.sh tabs pills`. With `--compare <folder of an earlier run>` the earlier totals are printed below the new ones.
+4. Look at the pictures in `shots/` of every change that is reported. The numbers only say where to look.
+
+## Reading the report
+- Each `b<n>` is one change on the screen. Every frame in it should be a mix of the page before and the page after.
+- `BLANK`: the page went almost empty between two pages with content. Always a fault.
+- `detour` / `bad`: a frame shows something that is neither page: a shift, a flash, a late picture. Below about 10 it is usually the tab's ripple or rounding.
+- Not faults: the app's own start (home screen, splash), the keyboard sliding in, the small player moving to or from the corner, video playing, the cursor blinking.
+- A spinner while something is fetched for the first time is real loading: what follows may replace it but must not push other things around.
+
+## Fixing
+- Fix the cause: the final layout from the first frame. No delays, no longer fades, no slower taps.
+- Then run the same scenarios again and compare.
+
+## Rules
+- Never tap "Vymazať všetko" (Stiahnuté, about x 610-1030, y 1030) and never delete or re-download anything.
+- `run.sh` mutes the phone, and pauses playback and restores the volume at the end, also when it is stopped.
+- Positions in `scenarios.txt` are for the user's Pixel 6. If the layout changed, a tap can miss: check in the pictures that each step reached its screen.

@@ -1,0 +1,15 @@
+# name | steps run on the phone. Helpers: t X Y = tap; H K D S N = tabs Domov, Kanály, Stiahnuté, Hľadať, Nastavenia;
+# B = Back; Q = force-stop the app; A = start it; P = pause. Positions are for a Pixel 6 (1080x2400, font scale 1.5).
+tabs | H; sleep 1; K; sleep 1.5; D; sleep 1.5; K; sleep 1.5; D; sleep 1.5; H; sleep 1.5; D; sleep 1.5; K; sleep 1
+cold | Q; sleep 0.5; A; sleep 4; K; sleep 1.5; D; sleep 2; S; sleep 1.5; N; sleep 1.5; H; sleep 1.5; D; sleep 1.5
+shows | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 552; sleep 2; t 282 1164; sleep 4; B; sleep 1.5; B; sleep 1.5; t 780 1040; sleep 2; t 282 1164; sleep 4; B; sleep 1; B; sleep 1
+channels | K; sleep 1; t 258 1040; sleep 2; t 800 1100; sleep 4; B; sleep 1.5; B; sleep 1.5; t 258 1520; sleep 1.5; t 282 1164; sleep 4; B; sleep 1; B; sleep 1; t 258 2000; sleep 4; t 220 900; sleep 6; B; sleep 1.5; B; sleep 1
+pills | D; sleep 1.2; t 420 880; sleep 1.5; t 660 880; sleep 1.5; t 100 880; sleep 1.5; K; sleep 1; D; sleep 1.2; t 420 880; sleep 1.2; t 100 880; sleep 1.2
+fast | H; sleep 1; K; D; H; S; N; D; K; D; K; H; D; S; H; sleep 1.5; D; sleep 0.05; K; sleep 0.05; D; sleep 2
+back | H; sleep 1; K; sleep 1; t 258 552; sleep 0.02; B; sleep 1.2; t 258 552; sleep 1.2; t 282 1164; B; sleep 1.5; B; sleep 1.2; D; sleep 0.1; B; sleep 1.5; D; sleep 1; input keyevent 3; sleep 1.5; A; sleep 2
+mini | H; sleep 1; K; sleep 1; t 258 1520; sleep 1.5; t 282 1164; sleep 3; t 540 1380; sleep 5; B; sleep 1.5; H; sleep 1; D; sleep 1.5; K; sleep 1.5; P; sleep 0.5; D; sleep 1.5; H; sleep 1
+search | S; sleep 1.5; input text marker; sleep 5; B; sleep 1; t 420 600; sleep 2; t 120 600; sleep 2; t 650 600; sleep 2; H; sleep 1; S; sleep 1.5
+# first: a JOJ show after a fresh start, then one further down the grid, then posters coming in while the grid is flung
+first | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 1040; sleep 1.5; t 800 1100; sleep 4; B; sleep 1.5; input swipe 540 1900 540 500 250; sleep 2.5; t 258 1100; sleep 4; B; sleep 1.5; input swipe 540 1900 540 300 80; sleep 2.5
+# browse: the Prehraj.to page as it loads after a fresh start, then two genres one right after the other
+browse | Q; sleep 0.5; A; sleep 2; K; sleep 1; t 258 2000; sleep 4; t 1060 366; sleep 1.5; input swipe 900 366 300 366 120; sleep 1.2; t 300 366; sleep 0.03; t 700 366; sleep 3

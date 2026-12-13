@@ -5,19 +5,22 @@ object Pictures {
     /**
      * Whether the pictures behind [uris] look different from each other. Each is shrunk to 16×9 colour points with its
      * own average taken off (so a lighter or darker copy of one template still matches), then every pair is compared.
+     * Null when too few of them could be loaded to tell.
      */
-    suspend fun differ(context: android.content.Context, uris: List<android.net.Uri>): Boolean {
+    suspend fun differ(context: android.content.Context, uris: List<android.net.Uri>): Boolean? {
         if (uris.size < 2) return false
         val loader = coil.Coil.imageLoader(context)
         val prints = uris.mapNotNull { uri ->
             val result = loader.execute(
                 coil.request.ImageRequest.Builder(context).data(uri).size(16, 9)
-                    .scale(coil.size.Scale.FILL).allowHardware(false).build()
+                    .scale(coil.size.Scale.FILL).allowHardware(false)
+                    // these tiny copies must not stand in for the real picture on a page
+                    .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
             )
             val bmp = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@mapNotNull null
             print(android.graphics.Bitmap.createScaledBitmap(bmp, 16, 9, true))
         }
-        if (prints.size < 2) return false
+        if (prints.size < 2) return null
         val diffs = prints.indices.flatMap { a -> (a + 1 until prints.size).map { b -> distance(prints[a], prints[b]) } }.sorted()
         val median = diffs[diffs.size / 2]
         com.ta3.downloader.AppLogger.d("Player", "picture diffs ${uris.size} uris, ${prints.size} loaded: median $median of $diffs")

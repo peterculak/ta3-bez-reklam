@@ -50,6 +50,8 @@ internal class StagePage {
     /** The page keeps the app's bottom tabs. */
     var tabs by mutableStateOf(true)
     var emptyPicture by mutableStateOf<String?>(null)
+    /** The picture of what the page is about to load into the player. */
+    var coming by mutableStateOf<String?>(null)
     /** Back and the close button; null: the page is a tab, left by going to another one. */
     var onLeave by mutableStateOf<(() -> Unit)?>(null)
     /** The picture was swiped small: the page gets out of its way. */
@@ -76,6 +78,8 @@ object PlayerStage {
 
     /** 0 = on its page, 1 = in the corner. */
     internal val small = Animatable(1f)
+    /** The whole stage: 0 = not there. */
+    internal val alpha = Animatable(0f)
     /** The open page's sheet fades into cinema mode, and the app's tabs with it. */
     internal var sheetAlpha by mutableFloatStateOf(1f)
     internal var cinema by mutableStateOf(false)
@@ -83,8 +87,12 @@ object PlayerStage {
     internal var tabs by mutableStateOf(true)
 
     /** Where the app's bottom tabs are: their opacity, and how far below their place (1 = off the screen). */
-    fun tabsAlpha(): Float = if (!pageShown || small.value > 0f) 1f else if (tabs) sheetAlpha else 0f
-    fun tabsDown(): Float = if ((!tabs || cinema) && (pageShown || small.isRunning)) 1f - small.value else 0f
+    fun tabsAlpha(): Float = when {
+        small.value > 0f -> 1f
+        tabs -> if (pageShown) sheetAlpha else 1f
+        else -> 1f - alpha.value   // they give way to a page without them, and come back, as it fades
+    }
+    fun tabsDown(): Float = if ((cinema || !tabs && small.value > 0f) && (pageShown || small.isRunning)) 1f - small.value else 0f
 }
 
 /** Whether the player holds something to float: anything that was started, sound-only too (its thumbnail), but not on a TV. */
@@ -109,12 +117,14 @@ internal fun PlayerStageHost(bottomBar: Dp, onOpen: () -> Unit) {
     LaunchedEffect(page != null || now != null) {
         if (controller == null && (page != null || now != null)) Playback.withController(context) { controller = it }
     }
-    val c = controller ?: run { if (page != null) Box(Modifier.fillMaxSize().background(Color.Black)); return }
+    // not connected yet (the app connects as it starts): the app stays as it is until there is a player to show
+    val c = controller ?: Playback.controllerOrNull() ?: return
     val floats = rememberFloats(c)
     androidx.compose.runtime.SideEffect { PlayerStage.floats = floats }
 
     val m = PlayerStage.small
-    val alpha = remember { Animatable(if (page == null && floats) 1f else 0f) }
+    val alpha = PlayerStage.alpha
+    LaunchedEffect(Unit) { if (page == null && floats) alpha.snapTo(1f) }
     LaunchedEffect(page, floats) {
         when {
             page != null -> {
@@ -237,7 +247,7 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
             }
         },
         onSheetAlpha = { PlayerStage.sheetAlpha = it },
-        emptyPicture = last?.emptyPicture,
+        emptyPicture = last?.emptyPicture, coming = page?.coming,
         mini = mini
     ) { last?.let { p -> key(p) { with(p) { content(c, s) } } } }
 }
