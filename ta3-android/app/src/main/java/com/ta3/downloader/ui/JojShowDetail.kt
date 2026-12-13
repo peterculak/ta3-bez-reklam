@@ -49,7 +49,7 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
             // keyed on the show so the previous show's picture never lingers while the next loads
             item(key = "hero:${show.id}") {
-                ShowHero(picture = detail?.backdropUrl ?: state.showPictures["joj:${show.id}"], logoFor = "joj", pending = !state.jojDetailDone)
+                ShowHero(picture = detail?.backdropUrl ?: state.showPictures["joj:${show.id}"], logoFor = "joj", pending = !state.jojDetailDone, standIn = show.posterUrl)
             }
             item(key = "head") {
                 ShowHeading(show.title, "JOJ", detail?.description, pending = !state.jojDetailDone)
@@ -101,8 +101,8 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
         val far by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
         androidx.compose.animation.AnimatedVisibility(
             visible = far,
-            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(),
-            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(),
+            enter = Motion.buttonIn,
+            exit = Motion.buttonOut,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)
         ) {
             val scope = rememberCoroutineScope()
@@ -117,7 +117,7 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
         val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
         if (!scrolled) IconButton(
             onClick = { viewModel.backToJojShows() },
-            modifier = Modifier.statusBarsPadding().padding(8.dp).clip(CircleShape).background(Color(0x99000000))
+            modifier = Modifier.statusBarsPadding().padding(8.dp).overPagePicture().clip(CircleShape).background(Color(0x99000000))
         ) { Icon(Icons.Default.ArrowBack, "Späť", tint = Color.White) }
         ScrolledTopBar(scrolled, show.title) { viewModel.backToJojShows() }
     }

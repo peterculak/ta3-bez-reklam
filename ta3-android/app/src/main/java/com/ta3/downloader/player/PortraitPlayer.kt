@@ -326,7 +326,9 @@ internal fun PortraitPlayer(
     @Suppress("UNUSED_EXPRESSION") tick
 
     // controls: shown on tap, hidden after a few seconds of playing untouched
-    var controlsVisible by remember { mutableStateOf(true) }
+    // (a card's video that grew into the page just plays on)
+    var controlsVisible by remember { mutableStateOf(CardPreview.takeover == null) }
+    LaunchedEffect(CardPreview.takeover) { if (mini != null && CardPreview.takeover != null) controlsVisible = false }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // double tap: Prime's pill ("+10 ▶▶" / "◀◀ -10") and its seek bar, timed as measured (see SKIP_*)
     val skip = rememberSkipFeedback()
@@ -495,13 +497,15 @@ internal fun PortraitPlayer(
         // The sheet: title and episodes, sinking faster than the picture; fades away in cinema mode
         // The sheet stays built while it is faded out (cinema mode) and is only taken off the screen, so it shows
         // again on the very next frame when it comes back (building a page's sheet then cost a 55 ms frame)
+        // (growing out of a card, the picture has the sheet hanging on it all the way up)
+        val card = if (mini != null) CardPreview.takeover else null
         run {
             val dragGap = { if (dragLook) SHEET_DRAG_DROP * scale + (videoTop() - statusTop) * SHEET_SPEED else 0f }
             Column(
                 Modifier
                     .layout { m, k -> val pl = m.measure(k); layout(pl.width, pl.height) { if (sheetAlpha > 0f && pageAlpha() > 0f) pl.place(0, 0) } }
                     .fillMaxWidth().height(dp(screenH - statusTop - videoH))
-                    .offset { IntOffset(0, (pictureTop() + videoH + dragGap()).toInt()) }
+                    .offset { IntOffset(0, (pictureTop() + videoH + dragGap() + (card?.below(pagePlace(statusTop, videoW)) ?: 0f)).toInt()) }
                     .graphicsLayer { alpha = sheetAlpha * pageAlpha() }
                     .background(SHEET_BG)
                     .then(if (!focused) Modifier.pointerInput(Unit) {
@@ -595,6 +599,7 @@ internal fun PortraitPlayer(
                 Modifier.fillMaxSize(), loader = !loaded   // the play button is in the middle
             )
             OnlinePictureView(picture, mini, playing)
+            if (mini != null) card?.let { if (it.landed) TakeoverPicture(it) else Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else 1f }.background(Color.Black)) }   // still on its way
             TvLabel(Modifier.align(Alignment.BottomStart))
             if (onPage) BoxWithConstraints(Modifier.fillMaxSize()) {
                 val half = constraints.maxWidth / 2f
@@ -757,6 +762,12 @@ internal fun KeepDrawing(view: android.view.TextureView, mini: MiniPicture, play
     LaunchedEffect(view) {
         androidx.compose.runtime.snapshotFlow { listOf(mini.m.value, mini.off.value, mini.alpha(), mini.big.value) }.collect { view.invalidate() }
     }
+    KeepDrawing(view, playing)
+}
+
+/** The same for one that only scrolls with its page. */
+@Composable
+internal fun KeepDrawing(view: android.view.TextureView, playing: Boolean) {
     LaunchedEffect(view, playing) {
         while (playing) {
             val drawn = view.surfaceTexture?.timestamp

@@ -37,8 +37,8 @@ fun ScrollToTopHost(
         content()
         AnimatedVisibility(
             visible = showButton,
-            enter = fadeIn() + scaleIn(),
-            exit = fadeOut() + scaleOut(),
+            enter = Motion.buttonIn,
+            exit = Motion.buttonOut,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)
         ) {
             SmallFloatingActionButton(

@@ -279,6 +279,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Bottom bar tap. Tapping the place you are on goes back to its start (Prime does the same). */
     fun goTo(dest: Dest) {
+        intoShow = false
         // the player over a tab: its own tab shows that tab again as it was; it plays on in the bar
         if (com.ta3.downloader.player.PlayerPage.open) {
             com.ta3.downloader.player.PlayerPage.open = false
@@ -312,13 +313,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openChannel(tab: Tab) {
+        intoShow = false
         selectTab(tab)
         _state.update { it.copy(dest = Dest.CHANNELS, openChannel = tab, showOpen = false) }
         prefetchChannel(tab)
     }
 
+    /** The last way taken was a show's tile, whose picture grows into its page; not a tab that has the page open. */
+    var intoShow = false
+        private set
+
     /** Opens a show's page (from a channel, Home or Search). */
     fun openShow(ref: ShowRef) {
+        intoShow = true
         selectTab(ref.channel)
         val st = _state.value
         when (ref.channel) {
@@ -1198,6 +1205,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectJojShow(show: JojShow) {
+        intoShow = true
         settings.showPicture("joj:${show.id}")?.let { pic -> _state.update { it.copy(showPictures = it.showPictures + ("joj:${show.id}" to pic)) } }
         jojSeen[show.id]?.takeIf { System.currentTimeMillis() - it.at < JOJ_FRESH_MS }?.let { seen ->
             _state.update {

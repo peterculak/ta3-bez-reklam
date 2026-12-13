@@ -17,6 +17,10 @@ description: Record the Android app on the phone and find flicker, layout shifts
 - Not faults: the app's own start (home screen, splash), the keyboard sliding in, the small player moving to or from the corner, video playing, the cursor blinking.
 - A spinner while something is fetched for the first time is real loading: what follows may replace it but must not push other things around.
 
+- `GROWS`: the picture of a tile growing into its page or back (intended). Each frame is then measured against that movement: `way` is how far it is, 0 = in the tile, 1 = on the page. `JUMP` (too far in one frame), `BACK AND FORTH` and `EMPTY` (nothing in the box) are faults. The tiles' places are the `@tile` lines in `scenarios.txt`.
+- **What the numbers can't see:** two pages that have the same kind of thing (title, logo, button, back arrow) in slightly different places. Every frame is then a clean mix, and it still looks like a shift. Compare the first and last picture of each change for that.
+- `opening.py` measures how long opening a show and going back take; run it before and after.
+
 ## Fixing
 - Fix the cause: the final layout from the first frame. No delays, no longer fades, no slower taps.
 - Then run the same scenarios again and compare.

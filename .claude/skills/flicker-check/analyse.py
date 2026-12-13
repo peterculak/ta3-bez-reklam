@@ -1,4 +1,5 @@
 import subprocess,sys,re,os
+from grow import Grow
 import numpy as np
 from PIL import Image,ImageDraw
 S=os.environ['FLICKER_OUT']; n=sys.argv[1]; TH=float(sys.argv[2]) if len(sys.argv)>2 else 5
@@ -15,7 +16,8 @@ for i in keep:
     else: b.append([i])
 out=[]
 def detail(x): return np.abs(np.diff(x[40:540],axis=1)).mean()+np.abs(np.diff(x[40:540],axis=0)).mean()   # page only: no clock, no tab bar
-total={'SHIFT':0,'BLANK':0}
+total={'SHIFT':0,'BLANK':0}; grown=0
+grow=Grow(f,[(g[0]-1,g[-1]) for g in b],n)
 for k,g in enumerate(b):
     I=f[g[0]-1]; F=f[g[-1]]; res=[]
     A=np.stack([I.ravel(),F.ravel()],1); G=A.T@A+np.eye(2)
@@ -23,6 +25,20 @@ for k,g in enumerate(b):
         x=np.clip(np.linalg.solve(G,A.T@f[i].ravel()),0,1)
         r=np.abs(f[i]-(A@x).reshape(H,W,3)).reshape(20,30,9,30,3).mean((1,3,4)); res.append((r.max(),int(r.argmax()//9)))
     bad=[(g[0]+j,r) for j,(r,_) in enumerate(res) if r>TH]
+    # a picture that grows from its tile into the page (or back) is intended: then each frame is measured against that instead
+    fit=grow.fit(g[0]-1,g[-1],[x[0] for x in res]) if bad else None
+    if fit:
+        grown+=1; res=fit.res; bad=[(g[0]+j,r) for j,(r,_) in enumerate(res) if r>fit.TH]
+        w=fit.way; steps=[abs(w[j]-w[j-1]) for j in range(1,len(w))]; jump=[g[0]+j+1 for j,x in enumerate(steps) if x>0.3]
+        # going back and forth: more than the one turn of a Back on the way
+        big=[x for x in np.diff(w) if abs(x)>0.02]; turns=sum(1 for x,y in zip(big,big[1:]) if x*y<0)
+        moving=[j for j in range(len(w)) if 0.005<w[j]<0.995]
+        print(f"b{k} GROWS {fit.name} way {' '.join(f'{x:.2f}' for x in w)}")
+        if moving: print(f"   moving {(ts[min(g[0]+moving[-1]+1,m-1)]-ts[g[0]+moving[0]-1])*1000:.0f}ms, largest step {max(steps):.2f}")
+        for i in jump: bad.append((i,99)); print(f"   JUMP at #{i}")
+        if turns>1: bad.append((g[0],99)); print(f"   BACK AND FORTH {turns} turns")
+        for j in fit.empty: bad.append((g[0]+j,98)); print(f"   EMPTY picture or page at #{g[0]+j}")
+        bad=sorted(dict(bad).items())
     mx=max(res); print(f"b{k} {ts[g[0]]*1000:.0f}-{ts[g[-1]]*1000:.0f}ms frames {len(g)} detour max {mx[0]:.0f} at y={mx[1]*5}% ; {len(bad)} bad" + (f" #{bad[0][0]}-#{bad[-1][0]}" if bad else ''))
     # BLANK: the page goes almost empty although there is content before and after
     e0,e1=detail(I),detail(F); low=0.35*min(e0,e1)
@@ -43,5 +59,5 @@ for pg in range(0,len(out),C*R):
         x=(j%C)*(w+4); y=(j//C)*(h+14)
         im.paste(Image.fromarray(f[i].astype(np.uint8)).resize((w,h)),(x,y+13)); dr.text((x+2,y+1),f'b{k} #{i} {ts[i]*1000:.0f}ms'+(f' r{r:.0f}' if r else ''),fill=(255,120,120) if r else (255,255,0))
     im.save(f'{S}/shots/{n}_{pg//(C*R)}.png')
-print(f"{n}: {total['BLANK']} blank, {total['SHIFT']} to look at, {len(b)} changes")
+print(f"{n}: {total['BLANK']} blank, {total['SHIFT']} to look at, {len(b)} changes"+(f', {grown} grow' if grown else ''))
 print(len(out),'cells',(len(out)+C*R-1)//(C*R),'pages')

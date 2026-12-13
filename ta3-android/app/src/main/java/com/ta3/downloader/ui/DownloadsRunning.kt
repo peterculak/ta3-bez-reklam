@@ -105,7 +105,7 @@ internal fun BoxScope.DownloadOverPicture(active: ActiveDownload?, onCancel: () 
     // what it showed last, for while it fades away
     var last by remember { mutableStateOf(active) }
     if (active != null) last = active
-    AnimatedVisibility(active != null, Modifier.matchParentSize(), enter = EnterTransition.None, exit = fadeOut(tween(250))) {
+    AnimatedVisibility(active != null, Modifier.matchParentSize(), enter = EnterTransition.None, exit = fadeOut(Motion.move())) {
         val d = last ?: return@AnimatedVisibility
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
             if (d.status == DownloadStatus.FAILED) Icon(Icons.Filled.Refresh, "Skúsiť znova", tint = Color.White, modifier = Modifier.size(28.dp))
@@ -135,8 +135,8 @@ internal fun DownloadsTabIcon(active: Collection<ActiveDownload>, icon: @Composa
     val overall = remember { OverallProgress() }
     val progress = remember(active) { overall.of(active) }
     val failed = active.any { it.status == DownloadStatus.FAILED && !it.failureSeen }
-    val ring by animateFloatAsState(if (progress != null) 1f else 0f, tween(200), label = "ring")
-    val shown by animateFloatAsState(progress ?: 1f, tween(250), label = "progress")
+    val ring by animateFloatAsState(if (progress != null) 1f else 0f, Motion.change(), label = "ring")
+    val shown by animateFloatAsState(progress ?: 1f, Motion.move(), label = "progress")
     val said = when { progress != null -> "Sťahuje sa"; failed -> "Niečo sa nepodarilo stiahnuť"; else -> null }
     Box(
         Modifier.size(26.dp).then(if (said != null) Modifier.semantics { contentDescription = said } else Modifier),
@@ -185,7 +185,7 @@ internal fun DownloadsNotice(active: Map<String, ActiveDownload>, allowed: Boole
     var drag by remember(visible) { mutableFloatStateOf(0f) }
     AnimatedVisibility(
         visible && allowed && going.isNotEmpty(), modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
-        enter = slideInVertically(tween(260)) { -2 * it } + fadeIn(tween(160)), exit = slideOutVertically(tween(200)) { -2 * it } + fadeOut(tween(200))
+        enter = slideInVertically(Motion.enter()) { -2 * it } + fadeIn(Motion.pictureLoaded()), exit = slideOutVertically(Motion.leave()) { -2 * it } + fadeOut(Motion.leave())
     ) {
         Row(
             Modifier.graphicsLayer { translationY = drag }

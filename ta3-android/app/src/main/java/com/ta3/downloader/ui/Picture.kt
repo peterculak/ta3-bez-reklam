@@ -2,7 +2,6 @@ package com.ta3.downloader.ui
 
 import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,23 +45,29 @@ private fun request(context: Context, address: String) = ImageRequest.Builder(co
  * small one under the player's large one) stands in, so it never goes through an empty box. With nothing to stand in, a
  * [PictureLoader] turns in its place (not for logos, nor where [loader] is off) and the picture fades in over it.
  * [loaderAtOnce]: a [PictureLoader] was turning here already, so this one carries on without a gap.
+ * [standIn]: the address of another picture that was here before, shown (if it is in memory) until this one blends in.
  * [modifier] must give the size: it is the same before and after the picture comes.
  */
 @Composable
 fun Picture(
     address: Any?, modifier: Modifier = Modifier, contentDescription: String? = null, contentScale: ContentScale = ContentScale.Crop,
-    loader: Boolean = contentScale == ContentScale.Crop, loaderAtOnce: Boolean = false
+    loader: Boolean = contentScale == ContentScale.Crop, loaderAtOnce: Boolean = false, standIn: String? = null
 ) {
     val context = LocalContext.current
     val url = address?.toString()?.ifBlank { null }
     // another address is another picture: the one before must not stay while this one loads
     key(url) {
-        val model = remember { url?.let { request(context, it).placeholderMemoryCacheKey(it).build() } }
+        val model = remember {
+            url?.let {
+                val other = standIn?.takeIf { s -> s != it && coil.Coil.imageLoader(context).memoryCache?.get(coil.memory.MemoryCache.Key(it)) == null }
+                request(context, it).placeholderMemoryCacheKey(other ?: it).apply { if (other != null) crossfade(Motion.SHORT3) }.build()
+            }
+        }
         var waiting by remember { mutableStateOf(false) }
         var late by remember { mutableStateOf(loaderAtOnce) }
         if (waiting) LaunchedEffect(Unit) { kotlinx.coroutines.delay(LOADER_AFTER_MS); late = true }
         Box(modifier) {
-            val shown = if (late) animateFloatAsState(if (waiting) 0f else 1f, tween(150), label = "picture") else null
+            val shown = if (late) animateFloatAsState(if (waiting) 0f else 1f, Motion.pictureLoaded(), label = "picture") else null
             coil.compose.AsyncImage(
                 model = model, contentDescription = contentDescription, contentScale = contentScale,
                 onState = { waiting = loader && it is AsyncImagePainter.State.Loading && it.painter == null },

@@ -166,10 +166,10 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 val showCount = shows.size + jojShows.size
                 if (showCount > 0) item(key = "h:shows") { RowHeading("Relácie", more(showCount)) }
                 items(shows.take(few), key = { "s:${it.channel}:${it.name}" }) { ref ->
-                    ListRow(showPicture(ref, state), channelLogo(ref.channel, vm), ref.title, channelName(ref.channel)) { vm.openShow(ref) }
+                    ListRow(showPicture(ref, state), channelLogo(ref.channel, vm), ref.title, channelName(ref.channel), show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
                 }
                 items(jojShows.take((few - shows.size).coerceAtLeast(0)), key = { "j:${it.id}" }) { show ->
-                    ListRow(show.posterUrl, null, show.title, channelName(Tab.JOJ)) { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
+                    ListRow(show.posterUrl, null, show.title, channelName(Tab.JOJ), show = showKey(Tab.JOJ, show.id)) { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
                 }
                 if (files.isNotEmpty()) item(key = "h:files") { RowHeading("Stiahnuté", more(files.size)) }
                 items(files.take(few), key = { "f:${it.episodeUrl}" }) { f ->

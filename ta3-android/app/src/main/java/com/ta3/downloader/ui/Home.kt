@@ -202,7 +202,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                         val logo = channelLogo(tab, vm)
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(shows, key = { it.name }) { ref ->
-                                TileWithText(showPicture(ref, state), logo, ref.title, null, reserve = true, modifier = Modifier.width(200.dp)) { vm.openShow(ref) }
+                                TileWithText(showPicture(ref, state), logo, ref.title, null, reserve = true, modifier = Modifier.width(200.dp), show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
                             }
                         }
                     }
@@ -214,6 +214,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                             items(state.jojShows.take(20), key = { it.id }) { show ->
                                 Box(
                                     Modifier.width(110.dp).aspectRatio(150f / 230f).clip(RoundedCornerShape(8.dp))
+                                        .tilePicture(showKey(Tab.JOJ, show.id), 8.dp)
                                         .background(MaterialTheme.colorScheme.surface)
                                         .clickable { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
                                 ) {

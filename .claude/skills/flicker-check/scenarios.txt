@@ -13,3 +13,18 @@ search | S; sleep 1.5; input text marker; sleep 5; B; sleep 1; t 420 600; sleep 
 first | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 1040; sleep 1.5; t 800 1100; sleep 4; B; sleep 1.5; input swipe 540 1900 540 500 250; sleep 2.5; t 258 1100; sleep 4; B; sleep 1.5; input swipe 540 1900 540 300 80; sleep 2.5
 # browse: the Prehraj.to page as it loads after a fresh start, then two genres one right after the other
 browse | Q; sleep 0.5; A; sleep 2; K; sleep 1; t 258 2000; sleep 4; t 1060 366; sleep 1.5; input swipe 900 366 300 366 120; sleep 1.2; t 300 366; sleep 0.03; t 700 366; sleep 3
+# Places of the pictures that grow, in pixels (grow.py): "@tile scenarios name left,top,right,bottom", and the pages' pictures
+# they grow into; ? = found in the recording, as it depends on the text above it.
+@tile grow+growback+shows+back+channels+mini left 46,1041,523,1309
+@tile grow right 558,1041,1034,1309
+@tile grow+growback left2 46,1454,523,1722
+@tile grow posterL 46,531,526,1267
+@tile grow+growback+channels posterR 555,531,1034,1265
+@page top 0,0,1080,607
+@page episode 46,?,1034,?
+# grow: a show's tile to its page and back, then a JOJ poster's
+grow | K; sleep 1; t 258 552; sleep 2; t 282 1164; sleep 2; B; sleep 1.5; t 796 1164; sleep 2; B; sleep 1.5; t 282 1570; sleep 2; B; sleep 1.5; B; sleep 1; t 258 1040; sleep 2; t 800 900; sleep 2.5; B; sleep 1.5; t 282 900; sleep 2.5; B; sleep 1.5
+# growback: Back in the middle of opening, at different moments, then the tile again in the middle of going back
+growback | K; sleep 1; t 258 552; sleep 2; t 282 1164; B; sleep 1.5; t 282 1164; sleep 0.06; B; sleep 1.5; t 282 1164; sleep 0.12; B; sleep 1.5; t 282 1164; sleep 1.5; B; sleep 0.05; t 282 1164; sleep 1.5; B; sleep 1.5; B; sleep 1; t 258 1040; sleep 2; t 800 900; sleep 2.5; B; sleep 1.5; t 800 900; sleep 0.06; B; sleep 1.5; t 800 900; sleep 0.12; B; sleep 1.5
+# growhome: a show opened from Home's row goes back to its channel
+growhome | Q; sleep 0.5; A; sleep 4; input swipe 540 1900 540 900 600; sleep 1.5; t 282 1300; sleep 2; B; sleep 1.5; H; sleep 1.5

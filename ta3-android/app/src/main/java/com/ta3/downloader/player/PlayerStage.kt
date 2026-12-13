@@ -38,6 +38,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import com.ta3.downloader.ui.Motion
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** YouTube's way between the page and the corner when it is tapped, not dragged (measured: 350 ms on this curve). */
@@ -130,7 +132,14 @@ internal fun PlayerStageHost(bottomBar: Dp, onOpen: () -> Unit) {
             page != null -> {
                 val grows = page.forCurrent && alpha.value > 0f
                 page.forCurrent = true
-                if (grows) {
+                val card = CardPreview.takeover
+                if (card != null) {
+                    // the page comes with the card's picture growing into it; another video in the corner makes way
+                    if (alpha.value > 0f) alpha.animateTo(0f, tween(60))
+                    m.snapTo(0f)
+                    androidx.compose.runtime.snapshotFlow { card.way.value > 0f || CardPreview.takeover !== card }.first { it }
+                    alpha.animateTo(1f, tween(TAKEOVER_PAGE_MS, easing = Motion.Blend))
+                } else if (grows) {
                     launch { alpha.animateTo(1f, tween(100)) }
                     if (m.value > 0f) m.animateTo(0f, tween(TAP_MOVE_MS, easing = FastOutSlowInEasing))
                 } else { alpha.snapTo(0f); m.snapTo(0f); alpha.animateTo(1f, tween(150)) }
@@ -250,4 +259,7 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
         emptyPicture = last?.emptyPicture, coming = page?.coming,
         mini = mini
     ) { last?.let { p -> key(p) { with(p) { content(c, s) } } } }
+    CardPreview.takeover?.let { t ->
+        androidx.compose.runtime.SideEffect { if (open) t.page = true; t.online = s.picture.showing && c.currentMediaItem?.mediaId in t.ids }
+    }
 }

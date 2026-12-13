@@ -1,0 +1,58 @@
+package com.ta3.downloader.ui
+
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+
+/**
+ * How everything outside the player moves: Material 3's durations and curves
+ * (m3.material.io/styles/motion/easing-and-duration), and which of them each movement of the app uses.
+ * The player keeps its own, measured from Prime and YouTube, next to its code (player/).
+ */
+object Motion {
+    // Material 3's duration tokens, in ms
+    const val SHORT2 = 100
+    const val SHORT3 = 150
+    const val SHORT4 = 200
+    const val MEDIUM1 = 250
+    const val MEDIUM2 = 300
+    const val MEDIUM3 = 350
+
+    // Material 3's easing tokens
+    /** Begins and ends on the screen. Also what Material gives for "emphasized" where a curve in two parts can't be used. */
+    val Standard: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    /** Material's older standard curve: more even, for fading a whole screen, where [Standard] does half of it in one frame. */
+    val Blend: Easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+    /** Comes onto the screen. */
+    val StandardDecelerate: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
+    /** Leaves the screen. */
+    val StandardAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
+
+    // The app's movements
+    /** One screen blending into the next. */
+    const val BLEND = SHORT3
+    /** What was tapped growing into its page, and shrinking back into its place. */
+    const val GROW = MEDIUM3
+    const val SHRINK = MEDIUM2
+    /** The page is all there at this part of the way, while its picture still grows: its text can be read early. */
+    const val PAGE_IN_AT = 0.75f
+
+    /** A small thing changing in its place: a picture that has loaded, a ring, a bar. */
+    fun <T> change(): FiniteAnimationSpec<T> = tween(SHORT4, easing = Standard)
+    fun <T> pictureLoaded(): FiniteAnimationSpec<T> = tween(SHORT3, easing = Standard)
+    /** Rows and notices moving to another place. */
+    fun <T> move(): FiniteAnimationSpec<T> = tween(MEDIUM1, easing = Standard)
+    fun <T> enter(): FiniteAnimationSpec<T> = tween(MEDIUM1, easing = StandardDecelerate)
+    fun <T> leave(): FiniteAnimationSpec<T> = tween(SHORT4, easing = StandardAccelerate)
+
+    /** A button or bar that comes over the page and goes again. */
+    val fadeIn get() = fadeIn(tween(SHORT3))
+    val fadeOut get() = fadeOut(tween(SHORT2))
+    val buttonIn get() = fadeIn(tween(SHORT3)) + scaleIn(enter())
+    val buttonOut get() = fadeOut(tween(SHORT2)) + scaleOut(leave())
+}

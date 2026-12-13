@@ -7,10 +7,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -98,6 +94,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             com.ta3.downloader.player.PlayerPageHost(LocalBottomBar.current)
             MovieDetailScreen(state, viewModel)
             com.ta3.downloader.player.PlayerStageHost(LocalBottomBar.current, viewModel::openPlayer)
+            com.ta3.downloader.player.TakeoverHost()
         }
 
         // Shared YouTube Video Prompt
@@ -218,7 +215,10 @@ fun DownloaderApp(viewModel: MainViewModel) {
 }
 
 /** Which screen is up: the bottom-bar place, the open channel, and whether a show page is open over it. */
-private data class Screen(val dest: Dest, val channel: Tab?, val show: Boolean, val page: String?)
+private data class Screen(val dest: Dest, val channel: Tab?, val show: Boolean, val page: String?) {
+    /** The show whose page this is, as its tiles know it. */
+    val showKey get() = if (channel != null && page != null) showKey(channel, page) else null
+}
 
 private fun screenOf(st: UiState): Screen {
     val inChannels = st.dest == Dest.CHANNELS
@@ -248,10 +248,40 @@ private class Frame(val state: UiState, val vm: MainViewModel)
 
 /** A built screen: one per bottom-bar tab stays alive, and while a page opens or closes the one before it too. */
 @Stable
-private class Layer(val screen: Screen, var frame: Frame, alpha: Float, z: Float) {
-    val alpha = Animatable(alpha)
+private class Layer(val screen: Screen, var frame: Frame, shown: Float, z: Float) {
+    /** How far in it is: 0 = not seen, 1 = all there. */
+    var shown by mutableFloatStateOf(shown)
     var z by mutableFloatStateOf(z)
+    /** Built in its place, still unseen, so that it is known where its picture is. */
+    var placed by mutableStateOf(false)
+    val pictures = FlyingPictures()
+    /** It comes with a picture growing (or shrinking) into it from the screen below. */
+    var flight by mutableStateOf<Flight?>(null)
+    val alpha get() = if (flight != null) (shown / Motion.PAGE_IN_AT).coerceAtMost(1f) else shown
+
+    /** Takes it to [to] from wherever it is, the first step in the very next frame. */
+    suspend fun go(to: Float, opening: Boolean = true) {
+        val from = shown
+        if (from == to) return
+        val full = if (flight == null) Motion.BLEND else if (opening) Motion.GROW else Motion.SHRINK
+        // turned round on the way: shorter, as there is less of it to go
+        val ms = maxOf(full * kotlin.math.abs(to - from), minOf(full, Motion.BLEND).toFloat()) *
+            (kotlin.coroutines.coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f)
+        val easing = if (flight == null) Motion.Blend else Motion.Standard
+        var start = 0L
+        do {
+            val done = withFrameNanos { now ->
+                if (start == 0L) start = now - FRAME_NS
+                val t = if (ms <= 0f) 1f else ((now - start) / 1e6f / ms).coerceAtMost(1f)
+                shown = if (t == 1f) to else from + (to - from) * easing.transform(t)
+                t == 1f
+            }
+        } while (!done)
+    }
 }
+
+/** A frame at 90 Hz: what a movement has already done in its first one. */
+private const val FRAME_NS = 11_000_000L
 
 /** Whether the screen around the caller is the one on show (tabs stay alive, hidden, after you leave them). */
 val LocalScreenShown = compositionLocalOf { true }
@@ -259,14 +289,12 @@ val LocalScreenShown = compositionLocalOf { true }
 /** The height of the app's bottom bar (and mini player), for a page that draws under it (Stiahnuté's player). */
 val LocalBottomBar = compositionLocalOf { 0.dp }
 
-/** How long one screen takes to blend into the next. */
-private const val BLEND_MS = 150
-
 /**
  * The screens. Going anywhere blends the old screen straight into the new one: the new one fades in on top of the old,
  * which stays whole under it until it is covered, so there is never an empty moment between them.
  * - Each bottom-bar tab's screen stays alive once visited, so a tab switch blends two finished screens at once.
  * - Opening something or going back builds the new page first, unseen, while the old one stays on show.
+ * - A show's page grows out of its tile and shrinks back into it ([Flight]) while the rest blends, when both can be seen.
  * - A page with the player on top is blended in and out by the player ([PlayerStage]), which covers it.
  */
 @Composable
@@ -279,20 +307,51 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
     val stage = com.ta3.downloader.player.PlayerStage
     val bg = MaterialTheme.colorScheme.background
 
+    val graphics = androidx.compose.ui.platform.LocalGraphicsContext.current
     LaunchedEffect(screen) {
         val covered = stage.alpha.value > 0.9f && stage.small.value < 0.1f   // only the player's page is seen
+        val before = target
         var top = layers.lastOrNull { it.screen == screen }
-        if (top === target && layers.none { it !== top && it.alpha.value > 0f } && top.alpha.value == 1f) return@LaunchedEffect
+        // [l] alone is left: the others are gone, or wait unseen for their tab
+        fun settle(l: Layer) {
+            for (o in layers.toList()) {
+                o.flight?.end()
+                o.flight = null
+                o.placed = false
+                if (o === l) continue
+                o.shown = 0f
+                if (o.screen.dest == screen.dest || layers.any { it.screen.dest == o.screen.dest && it.z > o.z }) layers.remove(o)
+            }
+        }
+        // a page left again before any of it was seen would lie there unseen and take the taps
+        for (l in layers) if (l !== top && l.shown == 0f) l.placed = false
+        if (top === target && layers.none { it !== top && it.shown > 0f } && top.shown == 1f) { settle(top); return@LaunchedEffect }
+        // into a show from its tile, or back out of it; a tab is only blended, whatever is on it
+        val opens = screen.page != null && viewModel.intoShow
+        val closes = screen.page == null && before.screen.page != null && screen.dest == before.screen.dest && screen.channel == before.screen.channel
+        val fresh = top == null
         if (top == null) {
             top = Layer(screen, Frame(latest, viewModel), 0f, layers.maxOf { it.z } + 1f)
+            top.placed = !covered && (opens || closes)
             layers.add(top)
-            withFrameNanos { }   // built and measured, unseen; the fade's own first frame still shows none of it
-        } else if (top.alpha.value == 0f) top.z = layers.maxOf { it.z } + 1f
-        target = top
+            withFrameNanos { }   // built and measured, unseen
+        } else if (top.shown == 0f) { top.z = layers.maxOf { it.z } + 1f; top.placed = !covered && opens }
         val blended = top
+        if (blended.placed && blended.shown == 0f) withFrameNanos {
+            if (!fresh && blended.pictures.page?.seen != true) return@withFrameNanos
+            val (page, list) = if (opens) blended to before else before to blended
+            val picture = page.pictures.page?.takeIf { it.seen }
+            val tile = page.screen.showKey?.let { list.pictures.tiles[it] }?.takeIf { it.seen }
+            if (picture != null && tile != null) {
+                val air = before.flight?.takeIf { it.flying && before.shown < 1f }?.box?.takeIf { closes }
+                blended.flight = if (opens) Flight(graphics, tile, picture, page.pictures.over, true)
+                    else Flight(graphics, picture, tile, page.pictures.over, false, air)
+            }
+        }
+        target = blended
         // left again before they were done: what is above goes away from where it is
-        val above = layers.filter { it.z > blended.z && it.alpha.value > 0f }
-        suspend fun snap() { blended.alpha.snapTo(1f); above.forEach { it.alpha.snapTo(0f) } }
+        val above = layers.filter { it.z > blended.z && it.shown > 0f }
+        fun snap() { blended.shown = 1f; above.forEach { it.shown = 0f } }
         if (covered) snap()
         else {
             if (screen.dest == Dest.DOWNLOADED) {
@@ -304,14 +363,14 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                 if (stage.pageShown && stage.alpha.value == 1f) snap()
             }
             kotlinx.coroutines.coroutineScope {
-                above.forEach { launch { it.alpha.animateTo(0f, tween(BLEND_MS)) } }
-                blended.alpha.animateTo(1f, tween(BLEND_MS))
+                above.forEach { launch { it.go(0f, opening = false) } }
+                // a picture still in the air under the new page lands where it was going
+                layers.filter { it !== blended && it.z < blended.z && it.flight?.flying == true && it.shown > 0f && it.shown < 1f }
+                    .forEach { launch { it.go(if (it === before) 1f else 0f) } }
+                blended.go(1f, opening = opens)
             }
         }
-        for (l in layers.toList()) if (l !== blended) {
-            l.alpha.snapTo(0f)
-            if (l.screen.dest == screen.dest || layers.any { it.screen.dest == l.screen.dest && it.z > l.z }) layers.remove(l)
-        }
+        settle(blended)
     }
 
     // the live state goes to the screen it describes; the others keep their last frame
@@ -323,17 +382,18 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
             Box(
                 Modifier.fillMaxSize().zIndex(layer.z)
                     // a screen not seen isn't placed: not drawn, not touchable, but still alive
-                    .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (active || layer.alpha.value > 0f) p.place(0, 0) } }
-                    .graphicsLayer { alpha = layer.alpha.value }
+                    .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (active || layer.placed || layer.shown > 0f) p.place(0, 0) } }
+                    .graphicsLayer { alpha = layer.alpha }
                     .background(bg)
             ) {
-                CompositionLocalProvider(LocalScreenShown provides active) {
+                CompositionLocalProvider(LocalScreenShown provides active, LocalFlyingPictures provides layer.pictures) {
                     saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }
                 }
                 // dark band behind the status bar so scrolled content never runs under the clock (show pages draw their own)
                 val withPicture = layer.screen.show || layer.screen.channel == Tab.JOJ && layer.screen.page != null
                 if (!withPicture) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
             }
+            layer.flight?.let { f -> key(f) { FlightHost(f, Modifier.zIndex(layer.z + 0.5f), way = { layer.shown }, fade = { layer.alpha }) } }
         }
     }
 }
@@ -492,7 +552,7 @@ fun EpisodesTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = M
         query = state.searchQuery, onQuery = viewModel::setSearchQuery,
         onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        onBack = onBack
+        onBack = onBack, logo = channelLogo(Tab.EPISODES, viewModel)
     )
 }
 
@@ -506,7 +566,7 @@ fun StvrTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Modif
         query = state.stvrSearchQuery, onQuery = viewModel::setStvrSearchQuery,
         onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        onBack = onBack
+        onBack = onBack, logo = channelLogo(Tab.STVR, viewModel)
     )
 }
 
@@ -520,7 +580,7 @@ fun TyzdenTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mod
         query = state.tyzdenSearchQuery, onQuery = viewModel::setTyzdenSearchQuery,
         onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        onBack = onBack
+        onBack = onBack, logo = channelLogo(Tab.TYZDEN, viewModel)
     )
 }
 
@@ -538,7 +598,7 @@ fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mo
         query = state.ytSearchQuery, onQuery = viewModel::setYtSearchQuery,
         onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        onBack = onBack
+        onBack = onBack, logo = channelLogo(if (joj24) Tab.JOJ24 else Tab.YOUTUBE, viewModel)
     )
 }
 
@@ -792,7 +852,7 @@ fun DownloadsTab(
     var openRow by remember(shown, channel) { mutableStateOf<String?>(null) }
     val onOpenRow = { url: String? -> openRow = url; if (url != null) onSwipeTipSeen() }
     val tip: @Composable () -> Unit = {
-        androidx.compose.animation.AnimatedVisibility(state.swipeTip && state.downloadedFiles.isNotEmpty(), enter = EnterTransition.None, exit = fadeOut() + shrinkVertically()) {
+        androidx.compose.animation.AnimatedVisibility(state.swipeTip && state.downloadedFiles.isNotEmpty(), enter = EnterTransition.None, exit = Motion.fadeOut + shrinkVertically(Motion.move())) {
             SwipeTip(onSwipeTipSeen, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
         }
     }
@@ -907,9 +967,9 @@ private fun DownloadsList(
                 val open = openRow == file.episodeUrl
                 Column(
                     Modifier.animateItem(
-                        fadeInSpec = if (moving) tween(260) else null,
-                        placementSpec = if (moving) tween(260) else null,
-                        fadeOutSpec = if (moving) tween(160) else null
+                        fadeInSpec = if (moving) Motion.move() else null,
+                        placementSpec = if (moving) Motion.move() else null,
+                        fadeOutSpec = if (moving) Motion.change() else null
                     )
                 ) {
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)

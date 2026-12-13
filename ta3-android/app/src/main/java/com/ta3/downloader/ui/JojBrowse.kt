@@ -129,6 +129,7 @@ private fun JojShowCard(show: JojShow, modifier: Modifier = Modifier, onClick: (
         Box(
             Modifier.fillMaxWidth().aspectRatio(150f / 230f)
                 .clip(RoundedCornerShape(10.dp))
+                .tilePicture(showKey(com.ta3.downloader.Tab.JOJ, show.id), 10.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             if (show.posterUrl != null) {

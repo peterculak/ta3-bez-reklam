@@ -112,11 +112,11 @@ fun Logo(logo: Any?, height: Dp, modifier: Modifier = Modifier) {
 
 /**
  * 16:9 picture tile with a soft dark foot. [picture] null shows the [logo] centred on a quiet background instead, so
- * a tile never looks broken.
+ * a tile never looks broken. [show]: the show it opens ([showKey]), into whose page the picture grows.
  */
 @Composable
-fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, badge: Boolean = true) {
-    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
+fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, badge: Boolean = true, show: String? = null) {
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).tilePicture(show, 8.dp).background(MaterialTheme.colorScheme.surface)) {
         if (picture != null) {
             Picture(picture, Modifier.fillMaxSize())
             if (badge && logo != null) {
@@ -185,9 +185,9 @@ private fun newestPictures(files: List<com.ta3.downloader.DownloadedFile>): Map<
 
 /** A tile with its name and one grey line under it. */
 @Composable
-fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?, badge: Boolean = false, reserve: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?, badge: Boolean = false, reserve: Boolean = false, modifier: Modifier = Modifier, show: String? = null, onClick: () -> Unit) {
     Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
-        PictureTile(picture, logo, Modifier.fillMaxWidth(), badge = badge)
+        PictureTile(picture, logo, Modifier.fillMaxWidth(), badge = badge, show = show)
         Spacer(Modifier.height(6.dp))
         CardText(title, subtitle, 15.sp, 19.sp, reserve)
     }
@@ -205,7 +205,7 @@ internal fun LengthBadge(length: String, modifier: Modifier = Modifier) = Text(
 fun ListRow(
     picture: String?, logo: Any?, title: String, subtitle: String?, logoOnly: Boolean = false,
     /** For a video: a second grey line, and its length on the picture; it plays, so it has no arrow. */
-    detail: String? = null, length: String? = null, arrow: Boolean = true, onClick: () -> Unit
+    detail: String? = null, length: String? = null, arrow: Boolean = true, show: String? = null, onClick: () -> Unit
 ) {
     // a channel without a logo of its own shows its first word in the logo's place
     val noLogo: @Composable () -> Unit = {
@@ -221,7 +221,7 @@ fun ListRow(
             }
         } else {
             Box {
-                PictureTile(picture, logo, Modifier.width(if (arrow) 112.dp else 128.dp), badge = false)
+                PictureTile(picture, logo, Modifier.width(if (arrow) 112.dp else 128.dp), badge = false, show = show)
                 if (length != null) LengthBadge(length, Modifier.align(Alignment.BottomEnd))
             }
         }
@@ -257,6 +257,52 @@ fun PlayAllButton(loading: Boolean = false, modifier: Modifier = Modifier, onCli
     }
 }
 
+/**
+ * The channel's logo with a name and one grey line beside it: on the channel's page and on its shows' pages, so that
+ * going from one to the other nothing moves, only the words change. A long name goes on below, the logo staying put.
+ */
+@Composable
+fun LogoHeading(logo: Any?, title: String, meta: String) {
+    val titleLine = 28.sp
+    val metaLine = 24.sp
+    Row(Modifier.padding(top = 4.dp, bottom = 14.dp)) {
+        if (logo != null) {
+            val lines = with(androidx.compose.ui.platform.LocalDensity.current) { titleLine.toDp() + metaLine.toDp() }
+            Box(
+                Modifier.padding(top = ((lines - 52.dp) / 2).coerceAtLeast(0.dp)).size(52.dp).clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) { Logo(logo, 34.dp) }
+            Spacer(Modifier.width(14.dp))
+        }
+        Column {
+            Text(title, fontSize = 24.sp, lineHeight = titleLine, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text(meta, fontSize = 13.sp, lineHeight = metaLine, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * What stands between the white button and the list on a channel's page and on its shows' pages: one small line, then
+ * the list's heading with a button at its end. The same on both, so that nothing moves from one to the other.
+ */
+@Composable
+fun UnderPlay(content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(top = 6.dp).height(with(androidx.compose.ui.platform.LocalDensity.current) { 24.sp.toDp() }),
+    verticalAlignment = Alignment.CenterVertically, content = content
+)
+
+@Composable
+fun ListHeading(title: String, modifier: Modifier = Modifier, button: @Composable () -> Unit) = Row(
+    modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically
+) {
+    Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+    Box(Modifier.offset(x = 12.dp)) { button() }   // its icon ends where the pictures do
+}
+
+/** Between [ListHeading] and the first picture. */
+val UnderListHeading = 16.dp
+
 /** A channel made of shows: name and logo, "Prehrať všetko", then its shows as a grid or list. */
 @Composable
 fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
@@ -265,27 +311,10 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     val logo = channelLogo(tab, vm)
     val header: @Composable (Dp) -> Unit = { pad ->
         Column(Modifier.fillMaxWidth().padding(horizontal = pad)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)) {
-                if (logo != null) {
-                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
-                        Logo(logo, 34.dp)
-                    }
-                    Spacer(Modifier.width(14.dp))
-                }
-                Column {
-                    Text(channelName(tab), fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                    Text(showCount(shows.size), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            LogoHeading(logo, channelName(tab), showCount(shows.size))
             PlayAllButton(loading = state.playAllLoading == tab) { vm.playChannel(context, tab) }
-            Text(
-                "Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                Text("Relácie", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-                GridToggle(state.gridView, vm::setGridView)
-            }
+            UnderPlay { Text("Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            ListHeading("Relácie") { GridToggle(state.gridView, vm::setGridView) }
         }
     }
     Column(modifier.fillMaxSize()) {
@@ -296,18 +325,18 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
                 columns = GridCells.Adaptive(160.dp),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(UnderListHeading)
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { header(0.dp) }
                 items(shows, key = { it.name }) { ref ->
-                    TileWithText(picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null) { vm.openShow(ref) }
+                    TileWithText(picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null, show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
                 }
             }
         } else {
             LazyColumn(state = LocalScroll.current.list("channel:${tab.name}:list"), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item { header(16.dp) }
                 items(shows, key = { it.name }) { ref ->
-                    ListRow(picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null) { vm.openShow(ref) }
+                    ListRow(picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null, show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
                 }
             }
         }

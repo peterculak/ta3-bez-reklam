@@ -44,12 +44,34 @@ import kotlin.math.abs
 object VideoSwap {
     /** The listener asked for video; carries on to the next downloaded episode until switched back. */
     var wanted by mutableStateOf(false)
+
+    /** A silent player that shows [episode] already, from [address]: a card's on the show's page ([CardPreview]). */
+    internal class Handed(val episode: String, val address: String, val player: ExoPlayer)
+    private var handed: Handed? = null
+    internal fun hand(episode: String, address: String, player: ExoPlayer) { dropHanded(); handed = Handed(episode, address, player) }
+    internal fun handedFor(episode: String?) = handed?.takeIf { it.episode == episode }
+    internal fun takeHanded(address: String): ExoPlayer? = handed?.takeIf { it.address == address }?.player?.also { handed = null }
+    /** Nobody took it. */
+    internal fun dropHanded() { handed?.player?.release(); handed = null }
 }
 
 /** The online picture's state for the screen. */
 class OnlinePicture(val player: ExoPlayer?, val showing: Boolean, val loading: Boolean, val available: Boolean)
 
 private const val TAG = "VideoSwap"
+
+/** A player for the picture alone, paused at [at]: the sound isn't even decoded. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun silentPlayer(context: android.content.Context, address: String, at: Long = 0): ExoPlayer = ExoPlayer.Builder(context)
+    .setMediaSourceFactory(Playback.mediaSourceFactory(context))
+    .build().apply {
+        volume = 0f
+        trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+        setSeekParameters(SeekParameters.EXACT)
+        playWhenReady = false
+        setMediaItem(MediaItem.fromUri(address), at)
+        prepare()
+    }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -62,7 +84,7 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
     }
     val want = VideoSwap.wanted && episode != null
 
-    var url by remember(item?.mediaId) { mutableStateOf<String?>(null) }
+    var url by remember(item?.mediaId) { mutableStateOf(VideoSwap.handedFor(episode?.url)?.address) }
     var failed by remember(item?.mediaId) { mutableStateOf(false) }
     LaunchedEffect(item?.mediaId, want) {
         if (!want || url != null || failed) return@LaunchedEffect
@@ -77,21 +99,11 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
         }
     }
 
+    val inStep = remember(item?.mediaId) { booleanArrayOf(false) }
     val player = remember(url, want) {
         val u = url
         if (!want || u == null) null
-        else ExoPlayer.Builder(context)
-            .setMediaSourceFactory(Playback.mediaSourceFactory(context))
-            .build().apply {
-                volume = 0f
-                // the sound comes from the file: don't even decode the stream's
-                trackSelectionParameters = trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
-                setSeekParameters(SeekParameters.EXACT)
-                playWhenReady = false
-                setMediaItem(MediaItem.fromUri(u))
-                prepare()
-            }
+        else VideoSwap.takeHanded(u)?.also { inStep[0] = true } ?: silentPlayer(context, u)
     }
     var running by remember(player) { mutableStateOf(false) }
     DisposableEffect(player) {
@@ -110,7 +122,9 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
         val p = player ?: return@LaunchedEffect
         var lead = 2000L        // how far ahead to wait, learnt from how long getting there took
         var seekAt = 0L
-        var mode = Mode.SEEK
+        // a card's player stands where the sound begins: it goes as soon as the sound does
+        var mode = if (inStep[0]) Mode.WAIT else Mode.SEEK
+        inStep[0] = false
         while (isActive) {
             delay(if (mode == Mode.WAIT) 10 else 50)
             if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
@@ -120,6 +134,7 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
             val speed = c.playbackParameters.speed
             val sound = c.currentPosition
             if (!c.isPlaying) {
+                if (mode == Mode.WAIT && c.playWhenReady && abs(p.currentPosition - sound) <= 100) continue   // about to begin
                 // paused: show the frame where the sound stands
                 p.playWhenReady = false
                 if (mode != Mode.PAUSED || abs(p.currentPosition - sound) > 100) { p.seekTo(sound); mode = Mode.PAUSED }
@@ -173,7 +188,7 @@ private enum class Mode { SEEK, WAIT, RUN, PAUSED }
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null, playing: Boolean = false) {
+internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null, playing: Boolean = false, onView: (android.view.TextureView) -> Unit = {}) {
     val player = picture.player ?: return
     var ratio by remember(player) { mutableStateOf(16f / 9f) }
     DisposableEffect(player) {
@@ -186,7 +201,7 @@ internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null
         onDispose { player.removeListener(l) }
     }
     var view by remember(player) { mutableStateOf<android.view.TextureView?>(null) }
-    if (mini != null) view?.let { KeepDrawing(it, mini, playing && picture.showing) }
+    view?.let { if (mini != null) KeepDrawing(it, mini, playing && picture.showing) else KeepDrawing(it, picture.showing) }
     val alpha by androidx.compose.animation.core.animateFloatAsState(if (picture.showing) 1f else 0f, label = "picture")
     androidx.compose.foundation.layout.Box(
         androidx.compose.ui.Modifier.fillMaxSize()
@@ -195,7 +210,7 @@ internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null
         contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
         androidx.compose.ui.viewinterop.AndroidView(
-            factory = { ctx -> android.view.TextureView(ctx).also { player.setVideoTextureView(it); view = it } },
+            factory = { ctx -> android.view.TextureView(ctx).also { player.setVideoTextureView(it); view = it; onView(it) } },
             onRelease = { player.clearVideoTextureView(it) },
             modifier = androidx.compose.ui.Modifier.aspectRatio(ratio)
         )

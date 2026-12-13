@@ -247,15 +247,18 @@ object Playback {
     /**
      * Plays [episodes] (a show, newest first) starting at [index]: downloaded ones from their file, the others online.
      * Online episodes go in as placeholders that [PlaybackService] turns into a stream just before they play, so
-     * the queue carries on into older episodes whether or not they were downloaded.
+     * the queue carries on into older episodes whether or not they were downloaded. [at]: where to start it, and
+     * [address] its stream, when it has been playing in its card ([CardPreview]). [open]: its page opens; otherwise it
+     * plays on in the corner.
      */
-    fun playShow(context: Context, episodes: List<Episode>, downloads: List<DownloadedFile>, index: Int) {
+    fun playShow(context: Context, episodes: List<Episode>, downloads: List<DownloadedFile>, index: Int, at: Long? = null, address: String? = null, open: Boolean = true) {
         if (episodes.isEmpty()) return
         val byUrl = downloads.associateBy { it.episodeUrl }
-        val items = episodes.map { e ->
-            byUrl[e.url]?.takeIf { File(it.localPath).exists() }?.let(::itemFor) ?: pendingItemFor(e)
+        val items = episodes.mapIndexed { i, e ->
+            byUrl[e.url]?.takeIf { File(it.localPath).exists() }?.let(::itemFor)
+                ?: pendingItemFor(e).let { if (i == index && address != null) resolved(it, address) else it }
         }
-        start(context, items, index)
+        start(context, items, index, open = open, at = at)
     }
 
     /** The results [playFound] was started from, listed under the player while one of them plays. */
@@ -495,11 +498,11 @@ object Playback {
         return item.mediaMetadata.extras?.getString(EXTRA_EPISODE)?.let { PlaybackPositions.resumeAt(context, it) } ?: 0L
     }
 
-    private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true, downloads: Boolean = false) {
+    private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true, downloads: Boolean = false, at: Long? = null) {
         queueIsDownloads = downloads
         val i = index.coerceIn(0, items.lastIndex)
         withController(context) { c ->
-            val sameQueue = c.mediaItemCount == items.size &&
+            val sameQueue = at == null && c.mediaItemCount == items.size &&
                 items.indices.all { c.getMediaItemAt(it).mediaId == items[it].mediaId }
             if (sameQueue && c.currentMediaItemIndex == i) {
                 // already loaded: just carry on
@@ -509,7 +512,7 @@ object Playback {
             } else {
                 savePlace(context, c)
                 if (!play) { c.pause(); started = false }
-                c.setMediaItems(items, i, resumeAt(context, items[i]))
+                c.setMediaItems(items, i, at ?: resumeAt(context, items[i]))
                 c.prepare()
             }
             if (play) c.play()
