@@ -39,6 +39,11 @@ android {
         buildConfigField("String", "UPDATE_URL", "\"${updateUrl ?: "https://api.github.com/repos/peterculak/ta3-bez-reklam/releases/latest"}\"")
         manifestPlaceholders["cleartext"] = if (updateUrl?.startsWith("http://") == true) "true" else "false"
         buildConfigField("String", "TMDB_API_KEY", "\"${localProps.getProperty("tmdb.api.key", "")}\"")
+
+        // ndk.abiFilters ensures native libs extract to nativeLibraryDir correctly
+        ndk {
+            abiFilters.add("arm64-v8a")
+        }
     }
 
     // CI passes the keystore explicitly (CI_KEYSTORE); locally the release build keeps using the debug key, which is the
@@ -85,12 +90,9 @@ android {
         buildConfig = true
     }
 
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a")
-            isUniversalApk = false
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 }
@@ -125,6 +127,7 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.uiautomator)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)

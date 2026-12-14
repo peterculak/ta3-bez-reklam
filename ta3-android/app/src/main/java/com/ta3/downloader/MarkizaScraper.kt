@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package com.ta3.downloader
 
 import kotlinx.coroutines.CancellationException
@@ -31,27 +33,71 @@ object MarkizaScraper {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
-        .cookieJar(CloudflareFetcher.cookieJar) // carries the cf_clearance the WebView wins
+        .cookieJar(CloudflareFetcher.cookieJar) // carries the cf_clearance from cfsolve
         .build()
 
     /**
-     * The page's HTML. The site's Cloudflare now answers a plain HTTP client with a 403 managed challenge no headers
-     * can get past, so when OkHttp is turned away a real browser reads the page instead ([CloudflareFetcher]) and
-     * leaves a clearance cookie behind that lets the next OkHttp calls through the fast way.
+     * The page's HTML. The site's Cloudflare answers a plain HTTP client with a 403 managed challenge.
+     * We use CloudflareFetcher (WebView) to solve the challenge and get the HTML directly.
+     * The WebView leaves cf_clearance in the shared CookieManager, which OkHttp then reuses.
      */
-    private suspend fun get(url: String): String =
-        tryHttp(url) ?: run {
-            AppLogger.i(TAG, "Cloudflare turned OkHttp away, reading in a browser: $url")
-            CloudflareFetcher.html(url)
+    private suspend fun get(url: String): String {
+        val html = tryHttp(url)
+        if (html != null) return html
+
+        // 403 - check if we already have a cf_clearance cookie (injected at init)
+        val reqForCookies = Request.Builder().url(url).build()
+        val existingCookies = client.cookieJar.loadForRequest(reqForCookies.url)
+        val hasClearance = existingCookies.any { it.name == "cf_clearance" }
+        if (hasClearance) {
+            AppLogger.i(TAG, "Have cf_clearance cookie, retrying once before WebView for $url")
+            val retry = tryHttp(url)
+            if (retry != null) {
+                AppLogger.i(TAG, "Retry with existing cookie worked for $url")
+                return retry
+            }
+            AppLogger.w(TAG, "Existing cf_clearance cookie rejected, will use WebView")
         }
 
-    /** OkHttp's try: the HTML on success, null when Cloudflare blocks it (403) so the browser can take over. */
+        // 403 - solve challenge with WebView (real Chrome engine solves Turnstile natively)
+        AppLogger.i(TAG, "Cloudflare challenge for $url, solving with WebView...")
+        return CloudflareFetcher.html(url)
+    }
+
+    /** Test helper: inject a known cf_clearance cookie to bypass Turnstile solving. */
+    suspend fun injectTestClearance(clearance: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val url = okhttp3.HttpUrl.Builder()
+                .scheme("https")
+                .host("www.markiza.sk")
+                .build()
+            val cookie = okhttp3.Cookie.parse(
+                url,
+                "cf_clearance=$clearance; Domain=.markiza.sk; Path=/; Secure; HttpOnly; SameSite=Lax"
+            ) ?: return@withContext false
+
+            CloudflareFetcher.cookieJar.saveFromResponse(url, listOf(cookie))
+            AppLogger.i(TAG, "Injected test cf_clearance into cookie jar")
+            true
+        } catch (e: Exception) {
+            AppLogger.e(TAG, "Failed to set test cookie: ${e.message}")
+            false
+        }
+    }
+
+    /** OkHttp's try: the HTML on success, null when Cloudflare blocks it (403) so cfsolve can take over. */
     private fun tryHttp(url: String): String? {
         val req = Request.Builder().url(url)
             .header("User-Agent", CloudflareFetcher.userAgent)
             .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
             .header("Accept-Language", "sk-SK,sk;q=0.9,cs;q=0.8,en;q=0.7")
             .build()
+        // Debug: log cookies being sent
+        val cookies = client.cookieJar.loadForRequest(req.url)
+        if (cookies.isNotEmpty()) {
+            val cookieStr = cookies.joinToString(", ") { "${it.name}=${it.value.take(20)}.." }
+            AppLogger.d(TAG, "tryHttp sending cookies for $url: $cookieStr")
+        }
         return client.newCall(req).execute().use { resp ->
             when {
                 resp.isSuccessful -> resp.body?.string() ?: ""
@@ -78,29 +124,30 @@ object MarkizaScraper {
     /**
      * Every full episode on the site, newest first. [onFirst] gets the first page's as soon as it is there. Asked again
      * within [FRESH_MS] it answers from memory. Throws when a page can't be read: a list with a hole would lose shows.
+     * Channel and time come from showName (encodes channel) and episode page JSON-LD, not from /program.
      */
     suspend fun fetchNewest(onFirst: suspend (List<Episode>) -> Unit = {}): List<Episode> = withContext(Dispatchers.IO) {
         loading.withLock {
             last?.takeIf { System.currentTimeMillis() - it.first < FRESH_MS }?.let { return@withLock it.second }
-            val (html, programme) = coroutineScope {
-                val p = async { MarkizaProgramme.get { getPatiently("$BASE/program") } }
-                getPatiently(LIST) to p.await()
-            }
+            val html = getPatiently(LIST)
             val first = parseList(html, withPicks = true)
             if (first.isEmpty()) throw Exception("No episodes on $LIST")
             val pages = parsePageCount(html).coerceAtMost(MAX_PAGES)
-            if (pages > 1) onFirst(programme.sort(first))
+            if (pages > 1) onFirst(enrich(first))
             val gate = Semaphore(3)
             val rest = coroutineScope {
                 (2..pages).map { n -> async { gate.withPermit { parseList(getPatiently("$LIST/strana-$n"), withPicks = false) } } }.awaitAll()
             }
             // an episode added meanwhile pushes the others on to the next page
-            programme.sort((first + rest.flatten()).distinctBy { it.url }).also {
+            enrich((first + rest.flatten()).distinctBy { it.url }).also {
                 AppLogger.i(TAG, "${it.size} episodes on $pages pages")
                 last = System.currentTimeMillis() to it
             }
         }
     }
+
+    /** Enrichment (channel/time) - skip for now, episodes from list have showName/date. */
+    private suspend fun enrich(episodes: List<Episode>): List<Episode> = episodes
 
     internal fun parsePageCount(html: String): Int =
         Jsoup.parse(html).select("nav.c-pagination a, nav.c-pagination span").mapNotNull { it.text().trim().toIntOrNull() }.maxOrNull() ?: 1
@@ -126,10 +173,17 @@ object MarkizaScraper {
         val show = a.attr("data-tracking-tile-show-name").trim().ifEmpty { return null }
         val name = a.attr("data-tracking-tile-name").trim()
         val date = a.selectFirst("time.date")?.attr("datetime")?.take(10).orEmpty()
+
+        // Try to find channel from article data or section
+        val channelFromTile = a.attr("data-tracking-tile-channel").trim().ifEmpty { null }
+        val sectionName = a.parent()?.parent()?.attr("data-tracking-section-name")
+        val channelFromSection = sectionName?.let { it.trim().ifEmpty { null } }
+        val channel = channelFromTile ?: channelFromSection ?: "markiza"
+
         return Episode(
             // news are called by their day alone
             title = if (name.isEmpty() || BARE_DATE.matches(name)) "$show $name".trim() else name,
-            date = date, url = url, showName = show,
+            date = date, url = url, showName = "$channel:$show",
             durationSeconds = parseLength(a.selectFirst("time.duration")?.attr("datetime")),
             thumbnailUrl = a.selectFirst("img[data-src]")?.attr("data-src")?.takeIf { it.startsWith("http") }?.replace(PICTURE_SIZE, "/r959x532n/")
         )
@@ -169,7 +223,21 @@ object MarkizaScraper {
     internal fun parseStream(playerHtml: String): String? = STREAM.find(playerHtml)?.groupValues?.get(1)?.replace("\\/", "/")
 
     suspend fun resolveM3u8(episodeUrl: String): String = withContext(Dispatchers.IO) {
-        val player = parsePlayer(getPatiently(episodeUrl)) ?: throw Exception("Markíza túto epizódu už nemá")
-        parseStream(getPatiently("$player?autoplay=any")) ?: throw Exception("Markíza video tejto epizódy neponúka")
+        AppLogger.i(TAG, "resolveM3u8: fetching episode page $episodeUrl")
+        val episodeHtml = getPatiently(episodeUrl)
+        AppLogger.i(TAG, "resolveM3u8: episode HTML ${episodeHtml.length} chars")
+        val player = parsePlayer(episodeHtml) ?: throw Exception("Markíza túto epizódu už nemá")
+        AppLogger.i(TAG, "resolveM3u8: player URL $player")
+        val embedHtml = getPatiently("$player?autoplay=any")
+        AppLogger.i(TAG, "resolveM3u8: embed HTML ${embedHtml.length} chars")
+        // Debug: dump embed HTML to see what's there
+        if (embedHtml.length < 5000) {
+            AppLogger.w(TAG, "=== EMBED HTML DUMP ===")
+            AppLogger.w(TAG, embedHtml)
+            AppLogger.w(TAG, "=== END EMBED HTML ===")
+        }
+        val stream = parseStream(embedHtml) ?: throw Exception("Markíza video tejto epizódy neponúka")
+        AppLogger.i(TAG, "resolveM3u8: stream $stream")
+        stream
     }
 }

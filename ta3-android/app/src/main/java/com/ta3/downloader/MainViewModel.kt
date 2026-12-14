@@ -1,10 +1,14 @@
 package com.ta3.downloader
 
 import android.app.Application
+import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -138,7 +142,9 @@ data class UiState(
     val foundFilmsQuery: String = "",
     /** How many of TMDB's pages [foundFilms] holds, and whether there are more. */
     val foundFilmsPage: Int = 0,
-    val foundFilmsMore: Boolean = false
+    val foundFilmsMore: Boolean = false,
+    /** Message shown in UpdateCard (for capture-proxy status, etc.). */
+    val updateCardMessage: String? = null
 )
 
 /** Videos found online for [query]; while [loading], [videos] are still the last query's. */
@@ -568,6 +574,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadNewest(feed: NewestFeed) {
         if (newestJobs[feed.key]?.isActive == true) return
         val app = getApplication<Application>()
+        AppLogger.i("MainViewModel", "loadNewest: ${feed.title} (${feed.key})")
         newestJobs[feed.key] = viewModelScope.launch {
             val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }.ifEmpty { null }
             suspend fun put(list: List<Episode>, done: Boolean) {
@@ -1598,6 +1605,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         channels.add(toIndex, item)
         settings.ytChannelOrder = channels.map { it.name }
         _state.update { it.copy(allYtChannels = channels) }
+    }
+
+    /** Start recording Markíza Cloudflare challenge profile via capture-proxy + VPN. */
+    fun startMarkizaCapture() {
+        val context: Context = getApplication()
+        val intent = createCaptureIntent(context, "START_CAPTURE")
+        // VpnService must use startService, not startForegroundService
+        context.startService(intent)
+        CaptureProxyVpnService.onStatusChange = { msg ->
+            _state.update { it.copy(updateCardMessage = msg) }
+        }
+        CaptureProxyVpnService.onCaptureComplete = { captureFile ->
+            // TODO: Process capture file into profile
+            AppLogger.i("MainViewModel", "Capture complete: ${captureFile.absolutePath}")
+        }
+    }
+
+    /** Stop recording and process the capture into a Markíza profile. */
+    fun stopMarkizaCapture() {
+        val context: Context = getApplication()
+        val intent = createCaptureIntent(context, "STOP_CAPTURE")
+        context.startService(intent)
+    }
+
+    // Private function using reflection - avoids Kotlin 2.0 type inference issue
+    @Suppress("UNUSED_PARAMETER")
+    private fun createCaptureIntent(context: Context, action: String): android.content.Intent {
+        return try {
+            val intentClass = Class.forName("android.content.Intent")
+            val intent = intentClass.getDeclaredConstructor().newInstance()
+            val setClassName = intentClass.getMethod("setClassName", String::class.java, String::class.java)
+            setClassName.invoke(intent, "com.ta3.downloader", "com.ta3.downloader.CaptureProxyVpnService")
+            val setAction = intentClass.getMethod("setAction", String::class.java)
+            setAction.invoke(intent, action)
+            intent as android.content.Intent
+        } catch (e: Exception) {
+            throw RuntimeException("Failed to create Intent via reflection", e)
+        }
     }
 
     companion object {

@@ -62,6 +62,8 @@ fun SettingsTab(
     onToggleItem: (String) -> Unit,
     onToggleLogging: (Boolean) -> Unit,
     onClearLogs: () -> Unit,
+    onMarkizaCaptureStart: () -> Unit,
+    onMarkizaCaptureStop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showEditDialog by remember { mutableStateOf<YouTubeChannel?>(null) }
@@ -73,6 +75,8 @@ fun SettingsTab(
         items.add(SettingsRow.Static("online_video"))
         items.add(SettingsRow.Static("storage_access"))
         items.add(SettingsRow.Static("storage_settings"))
+        // Markíza Cloudflare capture section (always shown so user can record profile)
+        items.add(SettingsRow.Static("markiza_capture"))
 
         state.sectionOrder.forEach { sectionId ->
             when (sectionId) {
@@ -184,7 +188,9 @@ fun SettingsTab(
                                 onPrehrajPasswordChange = onPrehrajPasswordChange,
                                 onPrehrajLogin = onPrehrajLogin,
                                 onToggleLogging = onToggleLogging,
-                                onClearLogs = onClearLogs
+                                onClearLogs = onClearLogs,
+                                onMarkizaCaptureStart = onMarkizaCaptureStart,
+                                onMarkizaCaptureStop = onMarkizaCaptureStop
                             )
                         }
                     }
@@ -241,7 +247,9 @@ fun SettingsTab(
                                 onPrehrajPasswordChange = onPrehrajPasswordChange,
                                 onPrehrajLogin = onPrehrajLogin,
                                 onToggleLogging = onToggleLogging,
-                                onClearLogs = onClearLogs
+                                onClearLogs = onClearLogs,
+                                onMarkizaCaptureStart = onMarkizaCaptureStart,
+                                onMarkizaCaptureStop = onMarkizaCaptureStop
                             )
                         }
                     }
@@ -422,7 +430,9 @@ fun RenderStaticSection(
     onPrehrajPasswordChange: (String) -> Unit,
     onPrehrajLogin: () -> Unit,
     onToggleLogging: (Boolean) -> Unit,
-    onClearLogs: () -> Unit
+    onClearLogs: () -> Unit,
+    onMarkizaCaptureStart: () -> Unit,
+    onMarkizaCaptureStop: () -> Unit
 ) {
     when (id) {
         "system_settings" -> {
@@ -611,6 +621,31 @@ fun RenderStaticSection(
                 Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Text("Synchronizácia na pozadí kontroluje dnešné a včerajšie epizódy.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
+                }
+            }
+        }
+        "markiza_capture" -> {
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Markíza Cloudflare profil", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Pre prehrávanie/ťahanie z Markíza/Doma/Dajto/Krimi/Klasik potrebuje aplikácia získať Cloudflare \"cf_clearance\" cookie. Toto sa robí on-device nástrojom cfsolve, ktorý potrebuje profil vášho zariadenia.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        var capturing by remember { mutableStateOf(false) }
+                        Button(onClick = { onMarkizaCaptureStart(); capturing = true }, enabled = !capturing, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
+                            Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Nahrať profil", fontWeight = FontWeight.Bold)
+                        }
+                        Button(onClick = { onMarkizaCaptureStop(); capturing = false }, enabled = capturing, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
+                            Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Zastaviť", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("1) Stlač \"Nahrať profil\" → 2) Otvorí sa Chrome na markiza.sk → 3) Prejdite Cloudflare overenie (ak sa zobrazí) → 4) Stlač \"Zastaviť\" → Profil uložený", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                 }
             }
         }

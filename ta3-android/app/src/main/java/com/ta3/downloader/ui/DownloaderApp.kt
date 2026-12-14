@@ -512,7 +512,9 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             onToggleSection = viewModel::toggleSection,
             onToggleItem = viewModel::toggleItem,
             onToggleLogging = viewModel::toggleLogging,
-            onClearLogs = viewModel::clearLogs
+            onClearLogs = viewModel::clearLogs,
+            onMarkizaCaptureStart = { viewModel.startMarkizaCapture() },
+            onMarkizaCaptureStop = { viewModel.stopMarkizaCapture() }
         )
         }
     }
