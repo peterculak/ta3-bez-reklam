@@ -765,6 +765,11 @@ fun DownloadsTab(
     modifier: Modifier = Modifier
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
+    // without all-files access, downloads finished under an earlier install can't be moved/deleted (see StorageAccessCard)
+    var storageGranted by remember { mutableStateOf(hasAllFilesAccess()) }
+    LaunchedEffect(Unit) {
+        while (true) { storageGranted = hasAllFilesAccess(); kotlinx.coroutines.delay(1000) }
+    }
 
     if (showClearConfirm) {
         AlertDialog(
@@ -798,6 +803,7 @@ fun DownloadsTab(
     val bottomBar = LocalBottomBar.current
     if (allRows.isEmpty()) {
         LibraryTitle("Stiahnuté")
+        if (!storageGranted) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { StorageAccessCard() }
         Box(modifier.fillMaxSize().padding(bottom = bottomBar), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.FolderOpen, null,
@@ -886,7 +892,7 @@ fun DownloadsTab(
             chips()
             tip()
             DownloadsList(rows, marked, playing, sortedDownloads.size, channel, look.count, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
-                openRow, onOpenRow, onOpen = onOpen, onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true })
+                openRow, onOpenRow, onOpen = onOpen, onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true }, storageGranted = storageGranted)
         }
     }
     if (playable) {
@@ -896,7 +902,7 @@ fun DownloadsTab(
                 tip()
                 DownloadsList(rows, marked, playing, sortedDownloads.size, channel, look.count, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
                     onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f) },
-                    onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true })
+                    onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true }, storageGranted = storageGranted)
             }
         }
     }
@@ -907,7 +913,7 @@ fun DownloadsTab(
 private fun DownloadsList(
     rows: List<DownloadRow>, marked: String?, playing: Boolean, finished: Int, channel: String?, look: Int, listState: androidx.compose.foundation.lazy.LazyListState,
     padding: PaddingValues, scrollable: Boolean, openRow: String?, onOpenRow: (String?) -> Unit, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit,
-    onCancel: (ActiveDownload) -> Unit, onRetry: (ActiveDownload) -> Unit, onClearAll: () -> Unit
+    onCancel: (ActiveDownload) -> Unit, onRetry: (ActiveDownload) -> Unit, onClearAll: () -> Unit, storageGranted: Boolean = true
 ) {
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) onOpenRow(null) }
     // rows close the gap a deleted one leaves and make room for a new one; changing the pill swaps the list at once
@@ -921,6 +927,11 @@ private fun DownloadsList(
         contentPadding = padding,
         userScrollEnabled = scrollable
     ) {
+        if (!storageGranted) {
+            item(key = "storage-access") {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { StorageAccessCard() }
+            }
+        }
         if (rows.isNotEmpty()) {
             item {
                 Row(

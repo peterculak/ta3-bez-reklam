@@ -230,10 +230,28 @@ class DownloadManager(private val context: Context) {
             throw Exception("Download produced an unreadable file ($size bytes)")
         }
         if (outFile.exists()) outFile.delete()
-        if (!part.renameTo(outFile)) {
-            part.delete()
-            throw Exception("Could not move the finished download into place")
+        if (part.renameTo(outFile)) return
+        // renameTo fails on scoped storage when the part file's owner uid differs from the app's (the app was
+        // reinstalled under a new uid, and "all files access" isn't granted): creating a new file works where
+        // renaming doesn't, so copy the bytes across instead and leave the part for the stale-temp cleaner.
+        try {
+            part.inputStream().use { input ->
+                java.io.FileOutputStream(outFile).use { output -> input.copyTo(output) }
+            }
+        } catch (e: Exception) {
+            // The target may be a playable file from before a reinstall (owned by the old uid: undeletable and
+            // unopenable for writing). It is this same episode by name, so keeping it beats failing forever.
+            if (outFile.exists() && isPlayable(outFile)) {
+                part.delete() // best effort, as above
+                return
+            }
+            throw Exception("Could not move the finished download into place: ${e.message}")
         }
+        if (!isPlayable(outFile)) {
+            outFile.delete()
+            throw Exception("Download produced an unreadable file (${outFile.length()} bytes after copying into place)")
+        }
+        part.delete() // best effort: on the same scoped-storage restriction this may fail too, and that is fine
     }
 
     /**
@@ -300,9 +318,16 @@ class DownloadManager(private val context: Context) {
      */
     suspend fun isDownloaded(episode: Episode): Boolean {
         val want = safeFileTitle(episode.title)
-        return loadRegistry().any {
-            it.episodeUrl == episode.url ||
-                (it.showName == episode.showName && File(it.localPath).nameWithoutExtension == want)
+        if (loadRegistry().any {
+                it.episodeUrl == episode.url ||
+                    (it.showName == episode.showName && File(it.localPath).nameWithoutExtension == want)
+            }) return true
+        // Registry lost (reinstall) and the files themselves unreadable to this uid, so recovery couldn't adopt
+        // them: a finished file with this episode's name in a download folder still counts as downloaded, or the
+        // worker would re-download it every run and fail overwriting it. Only a final name counts, never .part.tmp.
+        return knownFolders(loadRegistryInternal()).any { (dir, _) ->
+            dir.listFiles { f -> f.isFile && f.nameWithoutExtension == want && f.extension.lowercase() in setOf("m4a", "mp3", "mp4") }
+                .orEmpty().any { it.length() > 0 }
         }
     }
 

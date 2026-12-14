@@ -9,7 +9,9 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.ExistingWorkPolicy
 
@@ -92,12 +94,17 @@ class AutoDownloadWorker(
 
         kotlinx.coroutines.coroutineScope {
             val jobs = mutableListOf<Job>()
+            // A run can queue dozens of downloads (every pending retry plus every show's new episodes): cap how
+            // many actually run at once, or a single run spawns dozens of simultaneous FFmpeg downloads.
+            val downloadGate = Semaphore(3)
             fun fetch(episode: Episode, name: String, directUrl: String? = null, source: String? = "auto", video: Boolean = false) {
                 if (DownloadStateTracker.isRunning(episode.url)) return
                 // known before it starts, so that it can be cancelled from its first moment
                 val job = launch(start = CoroutineStart.LAZY) {
-                    if (download(episode, directUrl, source, video)) {
-                        synchronized(downloaded) { if (name !in downloaded) downloaded.add(name) }
+                    downloadGate.withPermit {
+                        if (download(episode, directUrl, source, video)) {
+                            synchronized(downloaded) { if (name !in downloaded) downloaded.add(name) }
+                        }
                     }
                 }
                 DownloadStateTracker.setJob(episode.url, job)
@@ -125,6 +132,12 @@ class AutoDownloadWorker(
                 
                 // started in the app and still on its way
                 if (DownloadStateTracker.isRunning(p.episodeUrl)) continue
+                // already on disk (e.g. the registry was lost in a reinstall): drop the pending retry, don't refetch
+                if (downloadManager.isDownloaded(p.episode())) {
+                    downloadManager.clearPending(p.episodeUrl)
+                    DownloadStateTracker.removeDownload(p.episodeUrl)
+                    continue
+                }
                 fetch(p.episode(), p.showName, p.directUrl, p.source, p.video)
             }
 

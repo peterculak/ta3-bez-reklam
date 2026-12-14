@@ -160,8 +160,15 @@ object MarkizaScraper {
         val doc = Jsoup.parse(html, BASE)
         val picks = if (withPicks) doc.select("section[data-tracking-section-name=Vyberáme pre Vás] article") else emptyList()
         val listed = doc.select(".js-article-load-more article")
+        // one tile's tracking attrs, to learn where the channel really is named (all currently land on "markiza")
+        listed.firstOrNull()?.let { t ->
+            val attrs = t.attributes().asList().filter { it.key.startsWith("data-tracking") }.joinToString(" ") { "${it.key}=${it.value}" }
+            AppLogger.i(TAG, "first tile attrs: $attrs")
+        }
         fun episodes(articles: List<org.jsoup.nodes.Element>) = articles.filter { it.attr("data-tracking-tile-asset") == "episode" }.mapNotNull(::parseTile)
-        return mergeDays(episodes(picks), episodes(listed)).distinctBy { it.url }
+        val out = mergeDays(episodes(picks), episodes(listed)).distinctBy { it.url }
+        AppLogger.i(TAG, "parseList: ${out.size} episodes, shows=${out.map { it.showName }.distinct().take(20)}")
+        return out
     }
 
     /** [picks] at the start of their day in [listed]; their places within it come with their times ([inOrder]). */
@@ -174,11 +181,11 @@ object MarkizaScraper {
         val name = a.attr("data-tracking-tile-name").trim()
         val date = a.selectFirst("time.date")?.attr("datetime")?.take(10).orEmpty()
 
-        // Try to find channel from article data or section
-        val channelFromTile = a.attr("data-tracking-tile-channel").trim().ifEmpty { null }
-        val sectionName = a.parent()?.parent()?.attr("data-tracking-section-name")
-        val channelFromSection = sectionName?.let { it.trim().ifEmpty { null } }
-        val channel = channelFromTile ?: channelFromSection ?: "markiza"
+        // The tile may name its channel ("Markíza", "doma"…); a section heading ("Vyberáme pre Vás") is not one,
+        // and a showName channelOf() can't recognise makes the show invisible in its tab. Normalise to a known
+        // channel key, else fall back to Markíza (the programme mapping can still correct it later).
+        val rawChannel = a.attr("data-tracking-tile-channel").trim()
+        val channel = channelKey(rawChannel) ?: "markiza"
 
         return Episode(
             // news are called by their day alone
@@ -187,6 +194,15 @@ object MarkizaScraper {
             durationSeconds = parseLength(a.selectFirst("time.duration")?.attr("datetime")),
             thumbnailUrl = a.selectFirst("img[data-src]")?.attr("data-src")?.takeIf { it.startsWith("http") }?.replace(PICTURE_SIZE, "/r959x532n/")
         )
+    }
+
+    /** [raw] as a Markíza channel key ("Markíza"/"MARKIZA" → "markiza"), or null when it names none. */
+    private fun channelKey(raw: String): String? {
+        if (raw.isBlank()) return null
+        fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "").trim()
+        val n = norm(raw)
+        return MARKIZA_CHANNELS.firstOrNull { it.key == n || norm(it.label) == n }?.key
     }
 
     private val BARE_DATE = Regex("""\d{1,2}\.\s*\d{1,2}\.\s*\d{4}""")
@@ -236,6 +252,7 @@ object MarkizaScraper {
             AppLogger.w(TAG, embedHtml)
             AppLogger.w(TAG, "=== END EMBED HTML ===")
         }
+        if ("not available in your country" in embedHtml) throw Exception("Toto video je dostupné len na Slovensku")
         val stream = parseStream(embedHtml) ?: throw Exception("Markíza video tejto epizódy neponúka")
         AppLogger.i(TAG, "resolveM3u8: stream $stream")
         stream
