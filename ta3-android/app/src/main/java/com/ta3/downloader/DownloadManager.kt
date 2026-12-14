@@ -359,11 +359,20 @@ class DownloadManager(private val context: Context) {
         // (of the same date: a YouTube list can put a video on another day than the download has)
         val times = episodes.mapNotNull { e -> e.time.takeIf { it.isNotBlank() }?.let { (e.url to e.date) to it } }.toMap()
         if (thumbs.isEmpty() && times.isEmpty()) return@withContext 0
+        // Recovered entries (after a reinstall lost the registry) have a file:// URL instead of the episode's, so
+        // they can only be matched back by show and file name: the name on disk is safeFileTitle(episode title).
+        val thumbsByShowTitle = episodes.mapNotNull { e -> e.thumbnailUrl?.let { (e.showName to safeFileTitle(e.title)) to it } }.toMap()
+        val thumbsByTitle = episodes.groupBy { safeFileTitle(it.title) }
+            .mapNotNull { (title, list) -> list.singleOrNull()?.thumbnailUrl?.let { title to it } }.toMap()
         registryMutex.withLock {
             val registry = loadRegistryInternal()
             var changed = 0
             val updated = registry.map { f ->
-                val t = if (f.thumbnailUrl == null) thumbs[f.episodeUrl] else null
+                val recoveredThumb = if (f.episodeUrl.startsWith("file://")) {
+                    val name = File(f.localPath).nameWithoutExtension
+                    thumbsByShowTitle[f.showName to name] ?: thumbsByTitle[name]
+                } else null
+                val t = if (f.thumbnailUrl == null) thumbs[f.episodeUrl] ?: recoveredThumb else null
                 val time = if (f.time == null) times[f.episodeUrl to f.date] else null
                 if (t != null || time != null) {
                     changed++
@@ -397,8 +406,12 @@ class DownloadManager(private val context: Context) {
 
     /** The episodes among [episodes] that are downloaded but have no stored picture yet. */
     suspend fun episodesNeedingThumbnails(episodes: List<Episode>): List<Episode> = withContext(Dispatchers.IO) {
-        val missing = registryMutex.withLock { loadRegistryInternal() }.filter { it.thumbnailUrl == null }.map { it.episodeUrl }.toHashSet()
-        episodes.filter { it.url in missing }
+        val missing = registryMutex.withLock { loadRegistryInternal() }.filter { it.thumbnailUrl == null }
+        val missingUrls = missing.map { it.episodeUrl }.toHashSet()
+        // recovered entries match by show + file name (their episodeUrl is a file:// stand-in, see backfillThumbnails)
+        episodes.filter { e -> e.url in missingUrls || missing.any { it.episodeUrl.startsWith("file://") &&
+            (it.showName == e.showName || episodes.map { o -> safeFileTitle(o.title) }.count { t -> t == safeFileTitle(e.title) } == 1) &&
+            File(it.localPath).nameWithoutExtension == safeFileTitle(e.title) } }
     }
 
     /** Tags a freshly downloaded file for music apps (see [MusicLibrary]); the key to store with it, or null. */
