@@ -47,8 +47,15 @@ import com.ta3.downloader.player.HeroVideo
  * Nothing here lists channels or shows by hand: they come from UiState.mainTabs and MainViewModel.showsOf.
  */
 
-/** Channels shown in the library: every browsing source the user has, in their order. */
-fun channelsOf(state: UiState): List<Tab> = state.mainTabs.filter { it != Tab.DOWNLOADS && it != Tab.SETTINGS }
+/**
+ * Channels shown in the library: every browsing source the user has, in their order. A feed-backed channel whose
+ * feed loaded but brought no shows (e.g. Markíza's sister channels while episodes carry no channel yet) is hidden
+ * rather than listed with "0 relácií"; it reappears by itself once its feed has shows.
+ */
+fun channelsOf(state: UiState): List<Tab> = state.mainTabs.filter { tab ->
+    tab != Tab.DOWNLOADS && tab != Tab.SETTINGS &&
+        (channelAt(tab)?.feed == null || tab !in state.newest || !state.shows[tab].isNullOrEmpty())
+}
 
 fun channelName(tab: Tab): String = when (tab) {
     Tab.YOUTUBE -> "YouTube"
