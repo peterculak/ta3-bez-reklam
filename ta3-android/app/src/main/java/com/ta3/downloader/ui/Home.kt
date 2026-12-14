@@ -144,6 +144,13 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val feeds = FEEDS.map { it to rememberNewest(it, state) }
     val newest = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles).take(15) }
     val channels = channelsOf(state)
+    // the newest episodes of each feed's other channels, each in play order; null until they are known
+    val channelRows = FEEDS.flatMap { feed ->
+        feed.channels.drop(1).filter { it.tab in channels }.map { channel ->
+            val channelEpisodes = state.newest[channel.tab]
+            channel to remember(channelEpisodes) { channelEpisodes?.let { inOrder(it) } }
+        }
+    }
     // "Pokračovať" edit mode (hold a card): cards shake and show ✕; back, a tap elsewhere or an empty row ends it
     var editing by remember { mutableStateOf(false) }
     var rowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -203,7 +210,9 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                 }
             }
         }
-        feeds.forEach { (feed, episodes) -> newestRow(feed, episodes, state) }
+        feeds.forEach { (feed, episodes) -> newestRow(feed.key, feed.title, feed.channels.firstOrNull()?.logo, episodes, state) }
+        // each other channel of a feed gets its own newest row too, under its own name — not the feed's title repeated
+        channelRows.forEach { (channel, episodes) -> newestRow(channel.key, channel.label, channel.logo, episodes, state) { vm.openChannel(channel.tab) } }
         channels.forEach { tab ->
             val shows = vm.showsOf(tab, state)
             when {
@@ -249,11 +258,11 @@ private fun rememberNewest(feed: NewestFeed, state: UiState): List<Episode>? {
     return remember(lists) { inOrder(lists.flatten().distinctBy { it.url }) }
 }
 
-/** What was on TV on the channels of [feed], newest first. */
-private fun LazyListScope.newestRow(feed: NewestFeed, episodes: List<Episode>?, state: UiState) {
+/** Newest episodes under [title] (a feed's heading, or one of its channels' own name), newest first. */
+private fun LazyListScope.newestRow(key: String, title: String, logo: Any?, episodes: List<Episode>?, state: UiState, onMore: (() -> Unit)? = null) {
     if (episodes?.isEmpty() == true) return
-    item(key = "h:new:${feed.key}") { RowHeading(feed.title, feed.channels.firstOrNull()?.logo) }
-    item(key = "r:new:${feed.key}") {
+    item(key = "h:new:$key") { RowHeading(title, logo, onMore) }
+    item(key = "r:new:$key") {
         val context = LocalContext.current
         // its place is kept while the list comes for the first time
         if (episodes == null) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), userScrollEnabled = false) {
