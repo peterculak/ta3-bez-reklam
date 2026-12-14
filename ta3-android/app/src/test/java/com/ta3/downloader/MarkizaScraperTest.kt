@@ -26,7 +26,7 @@ class MarkizaScraperTest {
         assertEquals("2026-12-12", e.date)
         assertEquals(51 * 60 + 26, e.durationSeconds)
         assertEquals("https://cmesk-ott-images-avod.ssl.cdn.cra.cz/r959x532n/q80/dd634839-6b54-4dc0-857e-7e930ce6ba48.jpg", e.thumbnailUrl)
-        assertEquals("Televízne noviny", e.showName)
+        assertEquals("markiza:Televízne noviny", e.showName)
         assertEquals("22. epizóda", all.first { "policia-chicago" in it.url }.title)
     }
 
