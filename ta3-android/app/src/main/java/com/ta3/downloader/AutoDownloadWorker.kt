@@ -9,7 +9,9 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.ExistingWorkPolicy
 
@@ -76,8 +78,8 @@ class AutoDownloadWorker(
         val deletedUrls = try { downloadManager.loadDeletedUrls() } catch (e: Exception) { emptySet() }
         AppLogger.d(TAG, "Tombstone: ${deletedUrls.size} previously auto-deleted URL(s) will be skipped")
 
-        val enabledShows = settings.enabledShows()
-        if (enabledShows.isEmpty()) {
+        val enabledShows = SHOW_CHANNELS.flatMap { ch -> settings.enabledShows(ch).map { ch to it } }
+        if (enabledShows.isEmpty() && settings.enabledYouTubeChannels().isEmpty()) {
             AppLogger.d(TAG, "No shows enabled — skipping")
             return Result.success()
         }
@@ -92,12 +94,17 @@ class AutoDownloadWorker(
 
         kotlinx.coroutines.coroutineScope {
             val jobs = mutableListOf<Job>()
+            // A run can queue dozens of downloads (every pending retry plus every show's new episodes): cap how
+            // many actually run at once, or a single run spawns dozens of simultaneous FFmpeg downloads.
+            val downloadGate = Semaphore(3)
             fun fetch(episode: Episode, name: String, directUrl: String? = null, source: String? = "auto", video: Boolean = false) {
                 if (DownloadStateTracker.isRunning(episode.url)) return
                 // known before it starts, so that it can be cancelled from its first moment
                 val job = launch(start = CoroutineStart.LAZY) {
-                    if (download(episode, directUrl, source, video)) {
-                        synchronized(downloaded) { if (name !in downloaded) downloaded.add(name) }
+                    downloadGate.withPermit {
+                        if (download(episode, directUrl, source, video)) {
+                            synchronized(downloaded) { if (name !in downloaded) downloaded.add(name) }
+                        }
                     }
                 }
                 DownloadStateTracker.setJob(episode.url, job)
@@ -125,115 +132,47 @@ class AutoDownloadWorker(
                 
                 // started in the app and still on its way
                 if (DownloadStateTracker.isRunning(p.episodeUrl)) continue
+                // already on disk (e.g. the registry was lost in a reinstall): drop the pending retry, don't refetch
+                if (downloadManager.isDownloaded(p.episode())) {
+                    downloadManager.clearPending(p.episodeUrl)
+                    DownloadStateTracker.removeDownload(p.episodeUrl)
+                    continue
+                }
                 fetch(p.episode(), p.showName, p.directUrl, p.source, p.video)
             }
 
-            val isRetryOnly = inputData.getBoolean("is_retry_only", false)
-            if (!isRetryOnly) {
-                for (show in enabledShows) {
-                    try {
-                        AppLogger.d(TAG, "Fetching episodes for ${show.displayName}")
-                        val episodes = Scraper.fetchEpisodes(show)
-                        backfillThumbnails(episodes)
-                        AppLogger.d(TAG, "${show.displayName}: ${episodes.size} episodes fetched, ${episodes.count { it.date in dates }} in the date window")
-
-                        // Only download recent episodes (today + catch-up window)
-                        val recent = episodes.filter { it.date in dates }
-
-                        for (episode in recent) {
-                            // Skip if already downloaded, currently pending retry, or previously auto-deleted
-                            if (downloadManager.isDownloaded(episode) || pendingUrls.contains(episode.url)) {
-                                AppLogger.d(TAG, "Already downloaded or pending retry: ${episode.title}")
-                                continue
-                            }
-                            if (deletedUrls.contains(episode.url)) {
-                                AppLogger.w(TAG, "Skipping tombstoned episode (was auto-deleted): ${episode.title}")
-                                continue
-                            }
-
-                            fetch(episode, show.displayName)
-                        }
-
-                    } catch (e: Exception) {
-                        AppLogger.e(TAG, "Failed to fetch ${show.displayName}: ${e.message}")
-                    fetchFailed.set(true)
-                    }
-                }
-            }
-
-            val enabledStvrShows = settings.enabledStvrShows()
-            for (show in enabledStvrShows) {
+            for ((channel, show) in enabledShows) {
                 try {
-                    AppLogger.d(TAG, "Fetching episodes for STVR show: ${show.displayName}")
-                    val episodes = StvScraper.fetchEpisodes(show, maxPages = 1)
-                    // STVR's list has no pictures: look them up only for what is about to be downloaded, and for
+                    AppLogger.d(TAG, "Fetching episodes for ${channel.label}: ${show.displayName}")
+                    val episodes = channel.fetch(show, quick = true)
+                    AppLogger.d(TAG, "${show.displayName}: ${episodes.size} episodes fetched, ${episodes.count { it.date in dates }} in the date window")
+                    // a list without pictures: they are looked up only for what is about to be downloaded, and for
                     // older downloads that still lack one
                     try {
-                        backfillThumbnails(StvScraper.withPosters(downloadManager.episodesNeedingThumbnails(episodes), limit = 12))
-                    } catch (e: Exception) { AppLogger.w(TAG, "STVR picture backfill failed: ${e.message}") }
+                        backfillThumbnails(channel.withPictures(downloadManager.episodesNeedingThumbnails(episodes)))
+                    } catch (e: Exception) { AppLogger.w(TAG, "${channel.label} picture backfill failed: ${e.message}") }
 
                     val minDurationSeconds = settings.getMinDurationMinutes(show.name) * 60
-                    // Only download today's episodes that meet duration criteria
-                    val recent = episodes.filter { it.date in dates }
-                        .filter {
-                            if (it.durationSeconds > 0 && it.durationSeconds < minDurationSeconds) {
-                                AppLogger.i(TAG, "Skipping short STVR video (duration ${it.durationSeconds}s < ${minDurationSeconds}s): ${it.title}")
-                                false
-                            } else {
-                                true
+                    // Only recent episodes (today + catch-up window), long enough, that aren't downloaded, about to be
+                    // retried or deleted by the app before
+                    val wanted = episodes.filter { it.date in dates }.filter {
+                        when {
+                            it.durationSeconds in 1 until minDurationSeconds -> {
+                                AppLogger.i(TAG, "Skipping short video (duration ${it.durationSeconds}s < ${minDurationSeconds}s): ${it.title}"); false
                             }
+                            downloadManager.isDownloaded(it) || it.url in pendingUrls -> {
+                                AppLogger.d(TAG, "Already downloaded or pending retry: ${it.title}"); false
+                            }
+                            it.url in deletedUrls -> {
+                                AppLogger.w(TAG, "Skipping tombstoned episode (was auto-deleted): ${it.title}"); false
+                            }
+                            else -> true
                         }
-
-                    val posters = try {
-                        StvScraper.withPosters(
-                            recent.filter { !downloadManager.isDownloaded(it) && !pendingUrls.contains(it.url) && !deletedUrls.contains(it.url) },
-                            limit = 12
-                        ).associate { it.url to it.thumbnailUrl }
-                    } catch (e: Exception) { emptyMap() }
-
-                    for (episode in recent.map { it.copy(thumbnailUrl = posters[it.url] ?: it.thumbnailUrl) }) {
-                        // Skip if already downloaded or currently retrying
-                        if (downloadManager.isDownloaded(episode) || pendingUrls.contains(episode.url)) {
-                            AppLogger.d(TAG, "Already downloaded or pending retry: ${episode.title}")
-                            continue
-                        }
-                        if (deletedUrls.contains(episode.url)) {
-                            AppLogger.w(TAG, "Skipping tombstoned STVR episode (was auto-deleted): ${episode.title}")
-                            continue
-                        }
-
-                        fetch(episode, show.displayName)
                     }
+                    val pictured = try { channel.withPictures(wanted) } catch (e: Exception) { wanted }
+                    for (episode in pictured) fetch(episode, show.displayName)
                 } catch (e: Exception) {
-                    AppLogger.e(TAG, "Failed to fetch STVR ${show.displayName}: ${e.message}")
-                    fetchFailed.set(true)
-                }
-            }
-            
-            // --- Tyzden shows ---
-            val enabledTyzdenShows = settings.enabledTyzdenShows()
-            for (show in enabledTyzdenShows) {
-                try {
-                    AppLogger.d(TAG, "Fetching episodes for .týždeň show: ${show.displayName}")
-                    val episodes = TyzdenScraper.fetchEpisodes(show, maxPages = 1)
-                    backfillThumbnails(episodes)
-                    val recent = episodes.filter { it.date in dates }
-
-                    for (episode in recent) {
-                        // Skip if already downloaded or currently retrying
-                        if (downloadManager.isDownloaded(episode) || pendingUrls.contains(episode.url)) {
-                            AppLogger.d(TAG, "Already downloaded or pending retry: ${episode.title}")
-                            continue
-                        }
-                        if (deletedUrls.contains(episode.url)) {
-                            AppLogger.w(TAG, "Skipping tombstoned .týždeň episode (was auto-deleted): ${episode.title}")
-                            continue
-                        }
-
-                        fetch(episode, show.displayName)
-                    }
-                } catch (e: Exception) {
-                    AppLogger.e(TAG, "Failed to fetch .týždeň ${show.displayName}: ${e.message}")
+                    AppLogger.e(TAG, "Failed to fetch ${channel.label} ${show.displayName}: ${e.message}")
                     fetchFailed.set(true)
                 }
             }

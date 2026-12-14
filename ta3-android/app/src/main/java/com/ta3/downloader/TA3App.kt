@@ -1,6 +1,9 @@
 package com.ta3.downloader
 
 import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class TA3App : Application(), coil.ImageLoaderFactory {
     override fun newImageLoader() = com.ta3.downloader.ui.pictureLoader(this)
@@ -13,6 +16,9 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         com.ta3.downloader.ui.MediaDuration.init(this)
         FirstFrame.start(this)
         BroadcastTimes.init(this)
+        MarkizaProgramme.init(this)
+        CloudflareFetcher.init(this)
+        CoroutineScope(Dispatchers.IO).launch { Cfsolve.init(this@TA3App) }
         com.ta3.downloader.player.OnlineVideo.start(this)
         Thread { StaleTempCleaner.run(this); com.ta3.downloader.player.TvVideos.clear(this) }.start()
         Thread { CustomChannelManager.purgeRetiredChannels().let { if (it > 0) AppLogger.i("TA3App", "Removed $it retired channel(s) from the saved channel list") } }.start()

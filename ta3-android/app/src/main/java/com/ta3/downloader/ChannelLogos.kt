@@ -16,9 +16,7 @@ object ChannelLogos {
     /** A drawable resource id (Int), an image address (String), or null when the show is unknown. */
     fun fixedLogo(showName: String): Any? = when {
         showName == "prehraj" -> R.drawable.logo_prehraj
-        TA3_SHOWS.any { it.name == showName } -> R.drawable.logo_ta3
-        STVR_SHOWS.any { it.name == showName } -> R.drawable.logo_stvr
-        TYZDEN_SHOWS.any { it.name == showName } -> TYZDEN
+        channelOf(showName) != null -> channelOf(showName)?.logo
         CustomChannelManager.getAllYouTubeChannels().any { it.name == showName && Joj24Scraper.handles(it) } -> R.drawable.logo_joj24
         // Markíza and Tn live burn their own logo into the top-left of the picture, so no badge there
         showName in OWN_LOGO_IN_PICTURE -> null

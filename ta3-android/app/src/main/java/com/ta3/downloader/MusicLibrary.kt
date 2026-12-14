@@ -59,14 +59,11 @@ object MusicLibrary {
     }
 
     private fun configuredShowNames(): List<Pair<String, String>> =
-        TA3_SHOWS.map { it.name to it.displayName } + STVR_SHOWS.map { it.name to it.displayName } +
-            TYZDEN_SHOWS.map { it.name to it.displayName } +
+        SHOW_CHANNELS.flatMap { it.shows }.map { it.name to it.displayName } +
             CustomChannelManager.getAllYouTubeChannels().map { it.name to it.displayName }
 
     private suspend fun configured(context: Context, showName: String): Placement? {
-        TA3_SHOWS.find { it.name == showName }?.let { return Placement("TA3", it.displayName, R.drawable.logo_ta3, null) }
-        STVR_SHOWS.find { it.name == showName }?.let { return Placement("STVR", it.displayName, R.drawable.logo_stvr, null) }
-        TYZDEN_SHOWS.find { it.name == showName }?.let { return Placement(".týždeň", it.displayName, ChannelLogos.TYZDEN, null) }
+        channelOf(showName)?.let { return Placement(it.label, it.show(showName)!!.displayName, it.logo, null) }
         CustomChannelManager.getAllYouTubeChannels().find { it.name == showName }?.let { ch ->
             return if (Joj24Scraper.handles(ch)) Placement("JOJ24", ch.displayName, R.drawable.logo_joj24, null)
             // on YouTube every channel is its own album, with the channel's picture as the cover

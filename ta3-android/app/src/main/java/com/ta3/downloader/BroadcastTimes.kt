@@ -45,18 +45,16 @@ object BroadcastTimes {
      * too ("2026-12-11 12:54"): the day in its lists comes from "3 days ago" and can be another one from list to list.
      */
     private fun sourceOf(episodeUrl: String): (suspend (Episode) -> String)? = when {
-        StvScraper.isEpisodeUrl(episodeUrl) -> StvScraper::fetchTime
-        TyzdenScraper.isEpisodeUrl(episodeUrl) -> TyzdenScraper::fetchTime
         YouTubeScraper.isVideoUrl(episodeUrl) -> YouTubeScraper::fetchUploaded
-        else -> null
+        else -> SHOW_CHANNELS.find { it.tellsTime(episodeUrl) }?.let { it::timeOf }
     }
 
     /**
      * An episode's page for its time; null when it was taken down, so there is nothing to ask again. A download waits
      * for it, so it gets less time than [client]'s other pages.
      */
-    internal suspend fun page(client: OkHttpClient, url: String, userAgent: String): String? = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(url).header("User-Agent", userAgent).build()
+    internal suspend fun page(client: OkHttpClient, url: String, userAgent: String?): String? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url).apply { if (userAgent != null) header("User-Agent", userAgent) }.build()
         client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build().newCall(req).execute().use { resp ->
             if (resp.code == 404 || resp.code == 410) return@use null
             if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")

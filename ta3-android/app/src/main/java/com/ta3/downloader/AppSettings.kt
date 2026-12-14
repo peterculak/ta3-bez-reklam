@@ -34,15 +34,8 @@ class AppSettings(context: Context) {
     fun setMinDurationMinutes(showName: String, minutes: Int) =
         prefs.edit { putInt("min_duration_$showName", minutes) }
 
-    /** Returns a list of shows that are enabled for auto-download. */
-    fun enabledShows(): List<Show> =
-        TA3_SHOWS.filter { isShowEnabled(it.name) }
-
-    fun enabledStvrShows(): List<Show> =
-        STVR_SHOWS.filter { isShowEnabled(it.name) }
-
-    fun enabledTyzdenShows(): List<Show> =
-        TYZDEN_SHOWS.filter { isShowEnabled(it.name) }
+    /** The shows of [channel] that are downloaded by themselves. */
+    fun enabledShows(channel: ShowChannel): List<Show> = channel.shows.filter { isShowEnabled(it.name) }
 
     fun enabledYouTubeChannels(): List<YouTubeChannel> =
         CustomChannelManager.getAllYouTubeChannels().filter { isShowEnabled(it.name) }
@@ -70,15 +63,12 @@ class AppSettings(context: Context) {
         get() = prefs.getString("main_tab_order", null)?.split(",")?.filter { it.isNotBlank() } ?: listOf("EPISODES", "STVR", "YOUTUBE", "DOWNLOADS", "PREHRAJ", "SETTINGS")
         set(v) = prefs.edit { putString("main_tab_order", v.joinToString(",")) }
 
-    var ta3ShowOrder: List<String>
-        get() = prefs.getString("ta3_show_order", null)?.split(",")?.filter { it.isNotBlank() } ?: TA3_SHOWS.map { it.name }
-        set(v) = prefs.edit { putString("ta3_show_order", v.joinToString(",")) }
+    /** The user's order of a channel's shows (names); empty when never changed. */
+    fun showOrder(channel: ShowChannel): List<String> =
+        prefs.getString("${channel.key}_show_order", null)?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+    fun setShowOrder(channel: ShowChannel, names: List<String>) = prefs.edit { putString("${channel.key}_show_order", names.joinToString(",")) }
 
-    var stvrShowOrder: List<String>
-        get() = prefs.getString("stvr_show_order", null)?.split(",")?.filter { it.isNotBlank() } ?: STVR_SHOWS.map { it.name }
-        set(v) = prefs.edit { putString("stvr_show_order", v.joinToString(",")) }
-
-    /** Last selected 2nd-level chip per tab ("ta3", "stvr", "tyzden", "yt"). */
+    /** Last selected 2nd-level chip per tab ([ShowChannel.key], "yt"). */
     fun selectedChip(tab: String): String? = prefs.getString("selected_chip_$tab", null)
     fun setSelectedChip(tab: String, name: String) = prefs.edit { putString("selected_chip_$tab", name) }
 
@@ -219,14 +209,12 @@ class AppSettings(context: Context) {
         const val DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES = 10
 
         /**
-         * Minimum episode length used until the user picks one: the built-in channel's own default, 0 for TA3 / STVR /
-         * .týždeň shows, and [DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES] for any other (custom YouTube) channel.
+         * Minimum episode length used until the user picks one: the built-in channel's own default, 0 for the shows
+         * of [SHOW_CHANNELS], and [DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES] for any other (custom YouTube) channel.
          */
         fun defaultMinDurationMinutes(showName: String): Int {
             YOUTUBE_CHANNELS.find { it.name == showName }?.let { return it.defaultMinDurationMinutes }
-            val nonYouTube = TA3_SHOWS.any { it.name == showName } || STVR_SHOWS.any { it.name == showName } ||
-                TYZDEN_SHOWS.any { it.name == showName }
-            return if (nonYouTube) 0 else DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES
+            return if (channelOf(showName) != null) 0 else DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES
         }
         val MIN_DURATION_OPTIONS = listOf(0, 5, 10, 15, 30)
     }

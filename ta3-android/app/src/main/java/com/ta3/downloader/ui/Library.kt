@@ -39,6 +39,7 @@ import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.ShowRef
 import com.ta3.downloader.Tab
 import com.ta3.downloader.UiState
+import com.ta3.downloader.channelAt
 import com.ta3.downloader.player.HeroVideo
 
 /*
@@ -46,25 +47,30 @@ import com.ta3.downloader.player.HeroVideo
  * Nothing here lists channels or shows by hand: they come from UiState.mainTabs and MainViewModel.showsOf.
  */
 
-/** Channels shown in the library: every browsing source the user has, in their order. */
-fun channelsOf(state: UiState): List<Tab> = state.mainTabs.filter { it != Tab.DOWNLOADS && it != Tab.SETTINGS }
+/**
+ * Channels shown in the library: every browsing source the user has, in their order. A feed-backed channel whose
+ * feed loaded but brought no shows (e.g. Markíza's sister channels while episodes carry no channel yet) is hidden
+ * rather than listed with "0 relácií"; it reappears by itself once its feed has shows.
+ */
+fun channelsOf(state: UiState): List<Tab> = state.mainTabs.filter { tab ->
+    tab != Tab.DOWNLOADS && tab != Tab.SETTINGS &&
+        (channelAt(tab)?.feed == null || tab !in state.newest || !state.shows[tab].isNullOrEmpty())
+}
 
 fun channelName(tab: Tab): String = when (tab) {
-    Tab.EPISODES -> "TA3"
-    Tab.STVR -> "STVR"
-    Tab.TYZDEN -> ".týždeň"
     Tab.YOUTUBE -> "YouTube"
     Tab.JOJ24 -> "JOJ24"
     Tab.JOJ -> "JOJ archív"
     Tab.PREHRAJ -> "Prehraj.to"
     Tab.DOWNLOADS -> "Stiahnuté"
     Tab.SETTINGS -> "Nastavenia"
+    else -> channelAt(tab)?.label.orEmpty()
 }
 
-/** The channel's logo, taken from its first show (so a new show source brings its own), or null. */
+/** The channel's logo, or null. */
 fun channelLogo(tab: Tab, vm: MainViewModel): Any? = when (tab) {
     Tab.PREHRAJ -> ChannelLogos.fixedLogo("prehraj")
-    else -> vm.showsOf(tab).firstOrNull()?.let { ChannelLogos.fixedLogo(it.name) }
+    else -> channelAt(tab)?.logo ?: vm.showsOf(tab).firstOrNull()?.let { ChannelLogos.fixedLogo(it.name) }
 }
 
 /** What's under a channel's name: "6 relácií", or what the channel is when it isn't a list of shows. */

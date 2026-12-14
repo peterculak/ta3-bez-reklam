@@ -42,8 +42,8 @@ fun StorageAccessCard() {
             Text("Prístup ku všetkým súborom", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (granted) "Povolený. Aplikácia môže mazať a upratovať aj súbory zo starších inštalácií."
-                else "Nepovolený. Aplikácia nevie zmazať ani upratať súbory, ktoré zostali po predchádzajúcej inštalácii (napr. nedokončené sťahovania).",
+                if (granted) "Povolený. Aplikácia môže spravovať aj súbory zo starších inštalácií."
+                else "Prečo to žiadame: sťahovania ukladáme do zdieľaného priečinka Download. Bez tohto povolenia smie Android aplikácii dovoliť prepisovať a mazať len súbory, ktoré sama vytvorila v aktuálnej inštalácii. Po opätovnej inštalácii preto sťahovanie síce prebehne celé, ale na poslednom kroku zlyhá (nevie prepnúť hotový súbor na miesto existujúceho) a zostávajú po ňom zvyšky. S povolením môže aplikácia spravovať všetky súbory vo svojich priečinkoch na stiahnutie vrátane tých zo staršej inštalácie.",
                 color = if (granted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 fontSize = 12.sp
             )

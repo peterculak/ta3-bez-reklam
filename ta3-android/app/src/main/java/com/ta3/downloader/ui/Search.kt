@@ -66,16 +66,16 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
     val typed = query.trim()
     val q = fold(typed)
     val channels = channelsOf(state)
-    val shows = remember(q, state.mainTabs, state.allYtChannels) {
+    val shows = remember(q, state.mainTabs, state.allYtChannels, state.shows) {
         if (q.length < 2) emptyList() else channels.flatMap { vm.showsOf(it, state) }.filter { fold(it.title).contains(q) }
     }
     val jojShows = remember(q, state.jojShows) { if (q.length < 2) emptyList() else state.jojShows.filter { fold(it.title).contains(q) }.take(20) }
     val files = remember(q, state.downloadedFiles) { if (q.length < 2) emptyList() else sortByBroadcast(state.downloadedFiles).filter { fold(it.title).contains(q) }.take(30) }
-    val episodes = remember(q, state.episodes, state.stvrEpisodes, state.tyzdenEpisodes, state.ytEpisodes) {
+    val episodes = remember(q, state.open, state.newest, state.ytEpisodes) {
         if (q.length < 2) emptyList()
         else {
             val fileUrls = state.downloadedFiles.map { it.episodeUrl }.toSet()
-            loadedLists(state).flatMap { list -> list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && fold(e.title).contains(q)) Triple(e, list, i) else null } }.take(30)
+            loadedLists(state).flatMap { list -> list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && fold(e.title).contains(q)) Triple(e, list, i) else null } }.distinctBy { it.first.url }.take(30)
         }
     }
     val nothingHere = shows.isEmpty() && jojShows.isEmpty() && files.isEmpty() && episodes.isEmpty()

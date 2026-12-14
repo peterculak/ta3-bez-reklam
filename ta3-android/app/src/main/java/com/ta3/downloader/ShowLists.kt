@@ -27,7 +27,7 @@ object ShowLists {
         if (list.isEmpty() || lists[show] == list) return
         lists[show] = list
         writer.execute {
-            try { file(context, show).writeText(JSONArray(list.map(::toJson)).toString()) } catch (e: Exception) { AppLogger.w("ShowLists", "$show: ${e.message}") }
+            try { file(context, show).writeText(JSONArray(list.map { toJson(it, show) }).toString()) } catch (e: Exception) { AppLogger.w("ShowLists", "$show: ${e.message}") }
         }
     }
 
@@ -48,11 +48,12 @@ object ShowLists {
         }
     }
 
-    private fun toJson(e: Episode) = JSONObject().put("title", e.title).put("date", e.date).put("time", e.time).put("url", e.url)
+    /** A list of several shows ([NewestFeed]) says which one each episode is of. */
+    private fun toJson(e: Episode, show: String) = JSONObject().apply { if (e.showName != show) put("show", e.showName) }.put("title", e.title).put("date", e.date).put("time", e.time).put("url", e.url)
         .put("seconds", e.durationSeconds).put("thumb", e.thumbnailUrl ?: "").put("direct", e.directUrl ?: "")
 
     private fun fromJson(o: JSONObject, show: String) = Episode(
-        title = o.getString("title"), date = o.getString("date"), time = o.optString("time"), url = o.getString("url"), showName = show,
+        title = o.getString("title"), date = o.getString("date"), time = o.optString("time"), url = o.getString("url"), showName = o.optString("show").ifBlank { show },
         durationSeconds = o.optInt("seconds"), thumbnailUrl = o.optString("thumb").ifBlank { null }, directUrl = o.optString("direct").ifBlank { null }
     )
 }
