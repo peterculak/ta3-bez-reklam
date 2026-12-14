@@ -120,7 +120,7 @@ class MarkizaChannel(tab: Tab, key: String, label: String, folder: String, logo:
 
 /** The first one also has what was never on TV, only on the site. */
 val MARKIZA_CHANNELS = listOf(
-    MarkizaChannel(Tab.MARKIZA, "markiza", "Markíza", "Markiza", R.drawable.logo_markiza),
+    MarkizaChannel(Tab.MARKIZA, "markiza", "Markíza", "Markiza", R.drawable.logo_markiza_circle),
     MarkizaChannel(Tab.DOMA, "doma", "Doma", "Doma", R.drawable.logo_doma),
     MarkizaChannel(Tab.DAJTO, "dajto", "Dajto", "Dajto", R.drawable.logo_dajto),
     MarkizaChannel(Tab.KRIMI, "krimi", "Krimi", "Krimi", R.drawable.logo_krimi),
