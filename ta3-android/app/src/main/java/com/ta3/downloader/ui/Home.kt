@@ -252,7 +252,9 @@ private fun rememberNewest(feed: NewestFeed, state: UiState): List<Episode>? {
 /** What was on TV on the channels of [feed], newest first. */
 private fun LazyListScope.newestRow(feed: NewestFeed, episodes: List<Episode>?, state: UiState) {
     if (episodes?.isEmpty() == true) return
-    item(key = "h:new:${feed.key}") { RowHeading(feed.title) }
+    // Markíza's tile logo has a solid background; the heading gets just its blue circle (transparent variant)
+    val headingLogo = if (feed.key == "markiza") com.ta3.downloader.R.drawable.logo_markiza_circle else feed.channels.firstOrNull()?.logo
+    item(key = "h:new:${feed.key}") { RowHeading(feed.title, headingLogo) }
     item(key = "r:new:${feed.key}") {
         val context = LocalContext.current
         // its place is kept while the list comes for the first time
@@ -277,14 +279,22 @@ private fun LazyListScope.newestRow(feed: NewestFeed, episodes: List<Episode>?, 
     }
 }
 
-/** Row title; with [onMore] it gets an arrow and opens the full list. */
+/** Row title; with [onMore] it gets an arrow and opens the full list. [logo] (a channel's, left of the title) is optional. */
 @Composable
-fun RowHeading(title: String, onMore: (() -> Unit)? = null) {
+fun RowHeading(title: String, logo: Any? = null, onMore: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().then(if (onMore != null) Modifier.clickable(onClick = onMore) else Modifier)
             .padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (logo != null) {
+            val mod = Modifier.height(22.dp).clip(RoundedCornerShape(5.dp))
+            when (logo) {
+                is Int -> androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(logo), null, contentScale = ContentScale.Fit, modifier = mod)
+                is String -> Picture(logo, mod.aspectRatio(1f), contentScale = ContentScale.Fit)
+            }
+            Spacer(Modifier.width(8.dp))
+        }
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         if (onMore != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onBackground)
     }
