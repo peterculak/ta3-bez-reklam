@@ -140,11 +140,15 @@ object CloudflareFetcher {
                         val hasClearance = cookie1.contains("cf_clearance") || cookie2.contains("cf_clearance")
                         val onChallengeUrl = currentUrl.contains("challenge-platform") || currentUrl.contains("cdn-cgi/challenge")
 
-                        // Check if real page content exists (episode articles, not challenge page)
-                        // Challenge page has no .js-article-load-more or data-tracking-tile-asset
+                        // Check if real page content exists (episode articles, not challenge page).
+                        // The programme page has no episode tiles: its JSON (in its scripts) names the playable
+                        // episodes, which is what MarkizaProgramme.parse reads.
                         val hasRealContent = eval(wv, """
                             (function() {
                                 try {
+                                    if (window.location.pathname.indexOf('/program') !== -1) {
+                                        return document.documentElement.outerHTML.indexOf('playAVOD') !== -1;
+                                    }
                                     return document.querySelectorAll('.js-article-load-more article[data-tracking-tile-asset="episode"]').length > 0;
                                 } catch(e) { return false; }
                             })()

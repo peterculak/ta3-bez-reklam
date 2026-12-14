@@ -19,17 +19,21 @@ class MarkizaProgramme(private val aired: Map<String, List<Airing>>) {
      * there for both, the first one first; one that was on none, only on the site, is Markíza's.
      */
     fun sort(episodes: List<Episode>, now: Instant = Instant.now()): List<Episode> {
-        // a repeat still to come doesn't make it that channel's yet
+        // the list already names a channel (Markíza when the tile names none); this replaces it, so strip any known prefix first
+        fun bare(name: String) = MARKIZA_CHANNELS.firstOrNull { name.startsWith("${it.key}:") }
+            ?.let { name.removePrefix("${it.key}:") } ?: name
+        // a repeat still to come doesn't make it that channel's yet; one whose start can't be read still counts
         fun airings(e: Episode): List<Airing> = aired[idOf(e.url)].orEmpty().let { all ->
-            all.filter { !OffsetDateTime.parse(it.start).toInstant().isAfter(now) }.ifEmpty { all }.sortedBy { it.start }
+            all.filter { runCatching { OffsetDateTime.parse(it.start).toInstant() }.getOrNull()?.let { t -> !t.isAfter(now) } ?: true }
+                .ifEmpty { all }.sortedBy { it.start }
         }
         val ofShow = HashMap<String, MutableSet<String>>()
-        for (e in episodes) airings(e).firstOrNull()?.let { ofShow.getOrPut(e.showName) { linkedSetOf() }.add(it.channel) }
+        for (e in episodes) airings(e).firstOrNull()?.let { ofShow.getOrPut(bare(e.showName)) { linkedSetOf() }.add(it.channel) }
         return episodes.flatMap { e ->
             val airings = airings(e)
-            val channels = airings.map { it.channel }.distinct().ifEmpty { ofShow[e.showName]?.take(1) ?: listOf(MARKIZA_CHANNELS.first().key) }
-            val time = airings.firstOrNull { it.start.startsWith(e.date) }?.start?.substring(11, 16) ?: e.time
-            channels.mapNotNull { key -> MARKIZA_CHANNELS.find { it.key == key } }.map { e.copy(showName = it.showName(e.showName), time = time) }
+            val channels = airings.map { it.channel }.distinct().ifEmpty { ofShow[bare(e.showName)]?.take(1) ?: listOf(MARKIZA_CHANNELS.first().key) }
+            val time = airings.firstOrNull { it.start.startsWith(e.date) }?.start?.takeIf { it.length >= 16 }?.substring(11, 16) ?: e.time
+            channels.mapNotNull { key -> MARKIZA_CHANNELS.find { it.key == key } }.map { e.copy(showName = it.showName(bare(e.showName)), time = time) }
         }
     }
 
@@ -40,20 +44,55 @@ class MarkizaProgramme(private val aired: Map<String, List<Airing>>) {
         private val EPISODE = Regex("""/video-epizoda/(\d+)""")
         private fun idOf(url: String) = EPISODE.find(url)?.groupValues?.get(1)
 
-        /** What is said of a channel, then of each of its programmes: the start, then where it can be played. */
-        private val PARTS = Regex("""\{"id":"([a-z0-9-]+)","url"|"start_at":"([^"]+)"|"type":"playAVOD","url":"[^"]*?video-epizoda\\?/(\d+)""")
-
-        /** Reads the page without building all of its 5 MB of JSON. */
+        /**
+         * Reads the page without building all of its 5 MB of JSON: what is said of a channel, then of each of its
+         * programmes the start, then where it can be played. Scanned by hand — a regex over 5 MB took a minute on
+         * the phone; looking for the three openings in turn is the same reading in well under a second.
+         */
         internal fun parse(html: String): MarkizaProgramme {
             val aired = LinkedHashMap<String, MutableList<Airing>>()
             var channel = ""
             var start = ""
-            for (m in PARTS.findAll(html)) {
-                val (c, s, episode) = m.destructured
-                when {
-                    c.isNotEmpty() -> channel = c
-                    s.isNotEmpty() -> start = s
-                    MARKIZA_CHANNELS.any { it.key == channel } && start.length >= 16 -> aired.getOrPut(episode) { mutableListOf() }.add(Airing(channel, start))
+            val channelOpen = "{\"id\":\""
+            val startOpen = "\"start_at\":\""
+            val playOpen = "\"type\":\"playAVOD\",\"url\":\""
+            // each opening's next place, renewed only when it is the one read: every character is scanned once
+            var atChannel = html.indexOf(channelOpen)
+            var atStart = html.indexOf(startOpen)
+            var atPlay = html.indexOf(playOpen)
+            while (true) {
+                val next = listOf(atChannel, atStart, atPlay).filter { it >= 0 }.minOrNull() ?: break
+                when (next) {
+                    atChannel -> {
+                        val idEnd = html.indexOf('"', atChannel + channelOpen.length)
+                        if (idEnd < 0) break
+                        // a channel object names its address next; a segment's id does not
+                        if (html.startsWith("\",\"url\"", idEnd)) channel = html.substring(atChannel + channelOpen.length, idEnd)
+                        atChannel = html.indexOf(channelOpen, idEnd + 1)
+                    }
+                    atStart -> {
+                        val valueEnd = html.indexOf('"', atStart + startOpen.length)
+                        if (valueEnd < 0) break
+                        start = html.substring(atStart + startOpen.length, valueEnd)
+                        atStart = html.indexOf(startOpen, valueEnd + 1)
+                    }
+                    else -> {
+                        val urlStart = atPlay + playOpen.length
+                        val urlEnd = html.indexOf('"', urlStart)
+                        val epizoda = html.indexOf("video-epizoda", urlStart)
+                        var pos = urlStart
+                        if (epizoda >= 0 && (urlEnd < 0 || epizoda < urlEnd)) {
+                            var d = epizoda + "video-epizoda".length
+                            if (html.getOrNull(d) == '\\') d++
+                            if (html.getOrNull(d) == '/') {
+                                val id = html.substring(d + 1).takeWhile { it.isDigit() }
+                                if (id.isNotEmpty() && MARKIZA_CHANNELS.any { it.key == channel } && start.length >= 16)
+                                    aired.getOrPut(id) { mutableListOf() }.add(Airing(channel, start))
+                                pos = d + 1 + id.length
+                            }
+                        }
+                        atPlay = html.indexOf(playOpen, pos)
+                    }
                 }
             }
             return MarkizaProgramme(aired)
@@ -67,20 +106,40 @@ class MarkizaProgramme(private val aired: Map<String, List<Airing>>) {
         @Volatile private var file: File? = null
         fun init(context: Context) { file = File(context.filesDir, "markiza_programme.txt") }
 
+        /** A programme just read in this process, so reading episodes twice in one load reads the site once. */
+        @Volatile private var memory: Pair<Long, MarkizaProgramme>? = null
+        /** When reading last failed; a fresh failure is not retried straight away (the caller falls back meanwhile). */
+        @Volatile private var failedAt = 0L
+        private const val FAILED_MS = 10 * 60_000L
+
         /** The kept programme, or a new one from [read] when it is old. An old one is better than none when the site fails. */
         internal suspend fun get(read: suspend () -> String): MarkizaProgramme {
+            val now = System.currentTimeMillis()
+            memory?.takeIf { now - it.first in 0 until FRESH_MS }?.let { return it.second }
             val f = file
             val kept = f?.takeIf { it.exists() }?.let { runCatching { fromText(it.readText()) }.getOrNull() }?.takeIf { it.aired.isNotEmpty() }
-            if (kept != null && System.currentTimeMillis() - f.lastModified() in 0 until FRESH_MS) return kept
+            if (kept != null && now - f.lastModified() in 0 until FRESH_MS) {
+                memory = now to kept
+                return kept
+            }
+            if (failedAt != 0L && now - failedAt in 0 until FAILED_MS) {
+                if (kept != null) return kept
+                throw Exception("Programme read failed a moment ago")
+            }
             return try {
-                parse(read()).also {
+                val html = read()
+                val readAt = System.currentTimeMillis()
+                parse(html).also {
                     if (it.aired.isEmpty()) throw Exception("No episodes in the programme")
                     f?.writeText(it.toText())
-                    AppLogger.i("MarkizaProgramme", "${it.aired.size} episodes")
+                    memory = System.currentTimeMillis() to it
+                    failedAt = 0L
+                    AppLogger.i("MarkizaProgramme", "${it.aired.size} episodes (${html.length} chars in ${System.currentTimeMillis() - readAt} ms)")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failedAt = System.currentTimeMillis()
                 AppLogger.w("MarkizaProgramme", "Not read: ${e.message}")
                 kept ?: throw e
             }

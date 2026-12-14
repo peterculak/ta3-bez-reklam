@@ -89,6 +89,16 @@ class MarkizaScraperTest {
         )
     }
 
+    @Test fun theProgrammeReplacesTheChannelTheListNamed() {
+        // the list names Markíza when its tile names no channel; the programme's channel replaces it, not prefixes it
+        val list = listOf(ep("11-a", "markiza:Šport", "2026-12-12"))
+        val now = java.time.Instant.parse("2026-12-13T12:00:00Z")
+        assertEquals(
+            listOf("markiza:Šport 20:15", "dajto:Šport 20:15"),
+            programme.sort(list, now).map { "${it.showName} ${it.time}" }
+        )
+    }
+
     @Test fun everyChannelKnowsItsOwnShows() {
         for (ch in SHOW_CHANNELS) for (show in ch.shows) assertEquals(ch, channelOf(show.name))
         for (ch in MARKIZA_CHANNELS) {

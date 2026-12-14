@@ -26,6 +26,8 @@ object MarkizaScraper {
     private const val TAG = "MarkizaScraper"
     const val BASE = "https://www.markiza.sk"
     private const val LIST = "$BASE/videa/cele-epizody"
+    /** Which channel each episode was on, and when ([MarkizaProgramme]). */
+    private const val PROGRAM = "$BASE/program"
     /** The whole list is this many pages at most, whatever the site says. */
     private const val MAX_PAGES = 30
     private const val FRESH_MS = 10 * 60_000L
@@ -124,7 +126,8 @@ object MarkizaScraper {
     /**
      * Every full episode on the site, newest first. [onFirst] gets the first page's as soon as it is there. Asked again
      * within [FRESH_MS] it answers from memory. Throws when a page can't be read: a list with a hole would lose shows.
-     * Channel and time come from showName (encodes channel) and episode page JSON-LD, not from /program.
+     * Channel and time come from the TV programme (/program, [enrich]); episodes it doesn't know keep the channel
+     * the list tile named.
      */
     suspend fun fetchNewest(onFirst: suspend (List<Episode>) -> Unit = {}): List<Episode> = withContext(Dispatchers.IO) {
         loading.withLock {
@@ -146,8 +149,34 @@ object MarkizaScraper {
         }
     }
 
-    /** Enrichment (channel/time) - skip for now, episodes from list have showName/date. */
-    private suspend fun enrich(episodes: List<Episode>): List<Episode> = episodes
+    /**
+     * Each episode's channel and broadcast time from the TV programme. Never throws the list away: when the
+     * programme can't be read, the episodes keep the channel their tile named (Markíza when it named none).
+     */
+    private suspend fun enrich(episodes: List<Episode>): List<Episode> {
+        if (episodes.isEmpty()) return episodes
+        return try {
+            val programme = MarkizaProgramme.get { get(PROGRAM).also(::logProgramme) }
+            programme.sort(episodes).also {
+                val byChannel = it.groupBy { e -> e.showName.substringBefore(':') }.mapValues { (_, v) -> v.size }
+                AppLogger.i(TAG, "enrich: ${episodes.size} -> ${it.size}, $byChannel")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Programme enrichment failed, keeping the list's channels: ${e.message}")
+            episodes
+        }
+    }
+
+    /** What the programme page the phone received actually holds, so a parse that finds nothing can be seen in logcat. */
+    private fun logProgramme(html: String) {
+        fun count(s: String) = html.split(s).size - 1
+        val at = html.indexOf("playAVOD")
+        val snippet = if (at >= 0) html.substring(maxOf(0, at - 160), minOf(html.length, at + 240)).replace(Regex("\\s+"), " ") else ""
+        val channels = MARKIZA_CHANNELS.joinToString(",") { "${it.key}=${count("\"id\":\"${it.key}\"")}" }
+        AppLogger.i(TAG, "programme: ${html.length} chars, start_at=${count("\"start_at\"")}, playAVOD=${count("playAVOD")}, video-epizoda=${count("video-epizoda")}, $channels; $snippet")
+    }
 
     internal fun parsePageCount(html: String): Int =
         Jsoup.parse(html).select("nav.c-pagination a, nav.c-pagination span").mapNotNull { it.text().trim().toIntOrNull() }.maxOrNull() ?: 1
