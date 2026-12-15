@@ -152,7 +152,7 @@ data class UiState(
     /** How many of TMDB's pages [foundFilms] holds, and whether there are more. */
     val foundFilmsPage: Int = 0,
     val foundFilmsMore: Boolean = false,
-    /** Message shown in UpdateCard (for capture-proxy status, etc.). */
+    /** Message shown in UpdateCard (for the update flow's own status, etc.). */
     val updateCardMessage: String? = null
 )
 
@@ -1758,44 +1758,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         channels.add(toIndex, item)
         settings.ytChannelOrder = channels.map { it.name }
         _state.update { it.copy(allYtChannels = channels) }
-    }
-
-    /** Start recording Markíza Cloudflare challenge profile via capture-proxy + VPN. */
-    fun startMarkizaCapture() {
-        val context: Context = getApplication()
-        val intent = createCaptureIntent(context, "START_CAPTURE")
-        // VpnService must use startService, not startForegroundService
-        context.startService(intent)
-        CaptureProxyVpnService.onStatusChange = { msg ->
-            _state.update { it.copy(updateCardMessage = msg) }
-        }
-        CaptureProxyVpnService.onCaptureComplete = { captureFile ->
-            // TODO: Process capture file into profile
-            AppLogger.i("MainViewModel", "Capture complete: ${captureFile.absolutePath}")
-        }
-    }
-
-    /** Stop recording and process the capture into a Markíza profile. */
-    fun stopMarkizaCapture() {
-        val context: Context = getApplication()
-        val intent = createCaptureIntent(context, "STOP_CAPTURE")
-        context.startService(intent)
-    }
-
-    // Private function using reflection - avoids Kotlin 2.0 type inference issue
-    @Suppress("UNUSED_PARAMETER")
-    private fun createCaptureIntent(context: Context, action: String): android.content.Intent {
-        return try {
-            val intentClass = Class.forName("android.content.Intent")
-            val intent = intentClass.getDeclaredConstructor().newInstance()
-            val setClassName = intentClass.getMethod("setClassName", String::class.java, String::class.java)
-            setClassName.invoke(intent, "com.ta3.downloader", "com.ta3.downloader.CaptureProxyVpnService")
-            val setAction = intentClass.getMethod("setAction", String::class.java)
-            setAction.invoke(intent, action)
-            intent as android.content.Intent
-        } catch (e: Exception) {
-            throw RuntimeException("Failed to create Intent via reflection", e)
-        }
     }
 
     companion object {
