@@ -392,7 +392,13 @@ class DownloadManager(private val context: Context) {
         // the app and the background downloader both start this; the second waits and finds it done
         timesMutex.withLock {
             val without = loadRegistry().filter { it.time == null }
-                .map { Episode(title = it.title, date = it.date, url = it.episodeUrl, showName = it.showName) }
+                .map {
+                    Episode(
+                        title = it.title,
+                        date = it.date.ifBlank { java.time.Instant.ofEpochMilli(it.downloadedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() },
+                        url = it.episodeUrl, showName = it.showName
+                    )
+                }
                 .sortedByDescending { it.date }
             // newest first, a bounded number per pass: failures (offline, a site down) just leave that one for the next launch
             var asked = 0

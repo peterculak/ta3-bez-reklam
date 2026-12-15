@@ -79,6 +79,8 @@ private class InProgress(
     /** When it was last watched (epoch ms, 0 = unknown), for the row's order. */
     val at: Long,
     val logo: Any? = null,
+    /** Seconds left to watch, 0 when the length isn't known. */
+    val remainingSec: Int = 0,
     val play: (android.content.Context) -> Unit,
 )
 
@@ -98,6 +100,14 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
             val total = knownSeconds.takeIf { it > 0 }?.let { it * 1000L } ?: PlaybackPositions.lengthOf(context, id)
             return if (total > 0) (PlaybackPositions.resumeAt(context, id).toFloat() / total).coerceIn(0f, 1f) else null
         }
+        fun remaining(id: String, knownSeconds: Int = 0): Int {
+            val total = knownSeconds.takeIf { it > 0 }?.let { it * 1000L } ?: PlaybackPositions.lengthOf(context, id)
+            if (total <= 0) return 0
+            return (((total - PlaybackPositions.resumeAt(context, id)) / 1000).toInt()).coerceAtLeast(0)
+        }
+        // first, so the one-line subtitle's ellipsis eats the channel/date tail, never the time left
+        fun withRemaining(base: String, remainingSec: Int): String =
+            if (remainingSec > 0) "ešte ${formatDuration(remainingSec)} · $base" else base
         fun started(id: String) = PlaybackPositions.resumeAt(context, id) > 0 && !PlaybackPositions.isFinished(context, id) &&
             !PlaybackPositions.isHidden(context, id)
         val files = sortByBroadcast(state.downloadedFiles).filter { f -> started(java.io.File(f.localPath).absolutePath) || started(f.episodeUrl) }
@@ -110,20 +120,20 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         val prehraj = PrehrajHistory.all(context).mapNotNull { entry ->
             val id = entry.ids.filter { it !in fileUrls && started(it) }.maxByOrNull { at(it) } ?: return@mapNotNull null
             if (entry.seriesId == null) {
-                InProgress(entry.key, entry.ids, entry.title, "Prehraj.to", entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id)) { ctx -> entry.item?.let { vm.openBrowseItem(it, play = true) } ?: vm.resumePrehraj(ctx, entry, null) }
+                InProgress(entry.key, entry.ids, entry.title, withRemaining("Prehraj.to", remaining(id)), entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id), remainingSec = remaining(id)) { ctx -> entry.item?.let { vm.openBrowseItem(it, play = true) } ?: vm.resumePrehraj(ctx, entry, null) }
             } else {
                 val code = Playback.codeOf(id)
                 val ep = entry.episodes.firstOrNull { Playback.seriesKey(entry.seriesId, it) == id }
                 val label = ep?.let { "S${it.season} E${it.episode}" + (it.name.takeIf { n -> n.isNotBlank() }?.let { n -> " · $n" } ?: "") } ?: code
                 // removing a series takes all its episodes out of the row
-                InProgress(entry.key, entry.ids, entry.title, label, entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id)) { ctx -> entry.item?.let { vm.openBrowseItem(it, play = true) } ?: vm.resumePrehraj(ctx, entry, code) }
+                InProgress(entry.key, entry.ids, entry.title, withRemaining(label, remaining(id)), entry.posterUrl ?: entry.artworkUrl, fraction(id), at(id), remainingSec = remaining(id)) { ctx -> entry.item?.let { vm.openBrowseItem(it, play = true) } ?: vm.resumePrehraj(ctx, entry, code) }
             }
         }
         // videos found in Hľadať, which no loaded list has
         val listed = fileUrls + online.map { it.first.url } + PrehrajHistory.all(context).flatMap { it.ids }
         val found = FoundHistory.all(context).filter { it.episode.url !in listed && started(it.episode.url) }.map { v ->
             val e = v.episode
-            InProgress("found:${e.url}", listOf(e.url), e.title, v.channel, e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url)) { ctx ->
+            InProgress("found:${e.url}", listOf(e.url), e.title, withRemaining(v.channel, remaining(e.url, e.durationSeconds)), e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url), remainingSec = remaining(e.url, e.durationSeconds)) { ctx ->
                 Playback.playFound(ctx, v, downloads = state.downloadedFiles)
             }
         }
@@ -131,9 +141,9 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
         (files.map { f ->
             val path = java.io.File(f.localPath).absolutePath
             val id = path.takeIf { started(it) } ?: f.episodeUrl
-            InProgress("file:$path", listOf(path, f.episodeUrl), downloadTitle(f), channelLabel(f).replace(" • ", " · "), downloadedThumbnail(f), fraction(id), at(id), com.ta3.downloader.ChannelLogos.fixedLogo(f.showName)) { ctx -> vm.openDownloaded(ctx, f) }
+            InProgress("file:$path", listOf(path, f.episodeUrl), downloadTitle(f), withRemaining(channelLabel(f).replace(" • ", " · "), remaining(id)), downloadedThumbnail(f), fraction(id), at(id), com.ta3.downloader.ChannelLogos.fixedLogo(f.showName), remainingSec = remaining(id)) { ctx -> vm.openDownloaded(ctx, f) }
         } + online.map { (e, list, i) ->
-            InProgress("ep:${e.url}", listOf(e.url), e.title, formatWhen(e.date, e.time), e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
+            InProgress("ep:${e.url}", listOf(e.url), e.title, withRemaining(formatWhen(e.date, e.time), remaining(e.url, e.durationSeconds)), e.thumbnailUrl, fraction(e.url, e.durationSeconds), at(e.url), remainingSec = remaining(e.url, e.durationSeconds)) { ctx -> Playback.playShow(ctx, list, state.downloadedFiles, i) }
         } + prehraj + found).sortedByDescending { it.at }
     }
 }

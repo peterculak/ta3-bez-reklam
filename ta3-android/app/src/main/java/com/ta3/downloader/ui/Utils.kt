@@ -142,7 +142,8 @@ object MediaDuration {
 
     suspend fun of(path: String, sizeBytes: Long): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val key = "$path|$sizeBytes"
-        known(key)?.let { return@withContext it.takeIf { d -> d > 0 } }
+        // a zero from an earlier failed probe is not an answer: probe again rather than staying length-less forever
+        known(key)?.takeIf { it > 0 }?.let { return@withContext it }
         val seconds = try {
             val r = android.media.MediaMetadataRetriever()
             try {
@@ -154,8 +155,10 @@ object MediaDuration {
         } catch (e: Exception) {
             0
         }
-        cache[key] = seconds
-        if (seconds > 0) saved?.edit()?.putInt(key, seconds)?.apply()
+        if (seconds > 0) {
+            cache[key] = seconds
+            saved?.edit()?.putInt(key, seconds)?.apply()
+        }
         seconds.takeIf { it > 0 }
     }
 }
