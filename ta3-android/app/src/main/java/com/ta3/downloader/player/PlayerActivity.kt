@@ -103,14 +103,13 @@ class PlayerActivity : PipActivity() {
      * lock comes off again, so turning the phone keeps working (as in Prime) when auto-rotate is on.
      */
     private val unlocker by lazy {
+        val hold = SidewaysHold()
         object : android.view.OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) {
-                if (degrees == ORIENTATION_UNKNOWN) return
-                val held = when (requestedOrientation) {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> heldSideways(degrees)
-                    else -> return
-                }
-                if (held && autoRotates(this@PlayerActivity)) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                // settled sideways, not just passing through it: only then does the lock come off
+                if (!hold.on(degrees)) return
+                if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE &&
+                    autoRotates(this@PlayerActivity)) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
     }
@@ -179,8 +178,31 @@ internal fun screenLocked(context: android.content.Context) =
 internal fun autoRotates(context: android.content.Context) =
     android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 0) == 1
 
-internal fun heldSideways(degrees: Int) = degrees in 60..120 || degrees in 240..300
+internal fun heldSideways(degrees: Int) = degrees in 70..110 || degrees in 250..290
 internal fun heldUpright(degrees: Int) = degrees < 30 || degrees > 330
+
+/** How long the phone must stay held sideways before a turn counts as deliberate. */
+internal const val SIDEWAYS_HOLD_MS = 400L
+
+/**
+ * A deliberate turn settles sideways and stays there; a passing tilt (adjusting your grip, the phone
+ * slipping in a reclined hand) only crosses the sideways band for a moment. [on] therefore answers true
+ * only once the phone has been [heldSideways] continuously for [SIDEWAYS_HOLD_MS], and any sample outside
+ * the band — upright, diagonal, or unknown (phone flat) — starts the wait over. It keeps answering true
+ * while the phone stays sideways; callers latch on that and re-arm from upright themselves.
+ */
+internal class SidewaysHold {
+    private var sinceMs = -1L
+
+    fun on(degrees: Int, nowMs: Long = android.os.SystemClock.uptimeMillis()): Boolean {
+        if (!heldSideways(degrees)) {
+            sinceMs = -1L
+            return false
+        }
+        if (sinceMs < 0L) sinceMs = nowMs
+        return nowMs - sinceMs >= SIDEWAYS_HOLD_MS
+    }
+}
 
 internal val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
 
