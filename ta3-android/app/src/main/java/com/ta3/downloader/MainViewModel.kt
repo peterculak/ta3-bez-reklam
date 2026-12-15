@@ -200,10 +200,8 @@ class BrowseScroll {
 /** How long a JOJ show already opened is shown as it was, without asking the site again. */
 private const val JOJ_FRESH_MS = 30 * 60_000L
 
-/** How often the open app asks only for what is newest on markiza.sk ([MarkizaScraper.fetchLatest]). */
+/** How often the open app asks only for what is newest on markiza.sk ([MarkizaScraper.fetchLatest]), and how old the last ask must be before returning to the app asks again. */
 private const val MARKIZA_QUICK_MS = 5 * 60_000L
-/** The quick check asks nothing so often as this, however often the app returns to the foreground. */
-private const val MARKIZA_QUICK_MIN_MS = 60_000L
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -308,22 +306,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var quickJob: kotlinx.coroutines.Job? = null
-    private var lastQuickMs = 0L
 
     /**
      * Only what is newest on markiza.sk since the list already shown ([NewestFeed.quickNew]): a head page or two,
      * merged into that list and saved. What is on screen stays until the merged list is whole, the new cards then
      * slide in at the front of their rows (Home animates them); nothing scrolls the page to them. Skipped while a
-     * full load is running (it reads the head anyway) and until a minute after the last check.
+     * full load is running (it reads the head anyway) and until [MARKIZA_QUICK_MS] after the last ask — the ask
+     * time is kept on the phone, so switching back from another app within five minutes asks nothing (a broadcast
+     * lands far rarer than that), while a pull-to-refresh ([force]) always asks.
      */
     fun quickCheckMarkiza(force: Boolean = false) {
-        // a pull-to-refresh asks now even if a check just ran; otherwise the site is asked at most once a minute
         if (quickJob?.isActive == true || (!force && newestJobs.values.any { it.isActive })) return
         val known = MarkizaFeed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
         if (known.isEmpty()) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastQuickMs < MARKIZA_QUICK_MIN_MS) return
-        lastQuickMs = now
+        if (!force && now - settings.lastMarkizaQuickCheckAt < MARKIZA_QUICK_MS) return
+        settings.lastMarkizaQuickCheckAt = now
         val app = getApplication<Application>()
         _state.update { it.copy(quickChecking = true) }
         quickJob = viewModelScope.launch {
@@ -676,7 +674,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val lists = byChannel(feed, ordered)
                 val pictures = picturesIn(ordered)
                 _state.update { it.copy(newest = it.newest + lists, shows = it.shows + lists.mapValues { l -> showsIn(l.value) }, showPictures = it.showPictures + pictures) }
-                if (done) ShowLists.save(app, newestKey(feed), ordered)
+                if (done) {
+                    ShowLists.save(app, newestKey(feed), ordered)
+                    // a full load read the site's head too: the quick check need not ask again within five minutes
+                    if (feed === MarkizaFeed) settings.lastMarkizaQuickCheckAt = System.currentTimeMillis()
+                }
                 backfillThumbnails(ordered)
             }
             try {
