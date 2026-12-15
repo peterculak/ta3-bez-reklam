@@ -111,7 +111,7 @@ internal fun updateNotice(status: UpdateStatus): UpdateText? = when ((status as?
     )
     UpdateNeeds.CLOSED -> UpdateText("Aktualizácia sa nedokončila. Nová verzia je stále pripravená, stačí ju potvrdiť v okne Androidu.", "Skúsiť znova")
     UpdateNeeds.SCAN -> UpdateText(
-        "Google Play Protect aktualizáciu zastavil. Skús to znova a povoľ kontrolu aplikácie, potom ťukni na inštaláciu.", "Skúsiť znova"
+        "Google Play Protect aktualizáciu zastavil, kým nestihla prebehnúť kontrola aplikácie. Ťukni na Pokračovať a povoľ kontrolu — môže trvať aj minútu, inštalácia potom pokračuje sama.", "Pokračovať"
     )
     UpdateNeeds.FAILED -> UpdateText("Aktualizácia sa nepodarila. Aplikácia funguje ďalej ako doteraz.", "Skúsiť znova")
 }
