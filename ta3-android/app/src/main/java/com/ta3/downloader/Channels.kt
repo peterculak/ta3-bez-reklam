@@ -43,6 +43,8 @@ abstract class ShowChannel(
     open fun tellsTime(episodeUrl: String) = false
     /** For [BroadcastTimes]. */
     open suspend fun timeOf(episode: Episode): String = ""
+    /** The episode's length in seconds from its own page, 0 when the source's list already carries it or it can't be had. */
+    open suspend fun durationOf(episode: Episode): Int = 0
 
     /** The list its shows and episodes come from, when the site has one list for all of them. */
     open val feed: NewestFeed? = null
@@ -57,6 +59,8 @@ object Ta3Channel : ShowChannel(Tab.EPISODES, "ta3", "TA3", "TA3", R.drawable.lo
     override val shows get() = TA3_SHOWS
     override suspend fun fetch(show: Show, quick: Boolean) = Scraper.fetchEpisodes(show)
     override suspend fun resolve(episodeUrl: String) = Scraper.resolveM3u8(episodeUrl)
+    override fun tellsTime(episodeUrl: String) = episodeUrl.startsWith("https://www.ta3.com/")
+    override suspend fun timeOf(episode: Episode) = Scraper.fetchTime(episode)
 }
 
 /** The archive's newest episode of every show of stvr.sk's channels ([StvFeed]) — the whole free archive. */
@@ -109,6 +113,7 @@ class StvrChannel(tab: Tab, key: String, label: String, folder: String, logo: In
     override suspend fun resolve(episodeUrl: String) = StvScraper.resolveM3u8(episodeUrl)
     override fun tellsTime(episodeUrl: String) = StvScraper.isEpisodeUrl(episodeUrl)
     override suspend fun timeOf(episode: Episode) = StvScraper.fetchTime(episode)
+    override suspend fun durationOf(episode: Episode) = StvScraper.fetchDuration(episode)
 
     override fun folderOf(show: Show) =
         if (show.name.startsWith("$key:")) "$folder/${DownloadManager.folderName(show.displayName)}" else "STVR/${show.name}"

@@ -135,6 +135,12 @@ class StvArchiveTest {
         assertEquals(800, nextQuickEstimateMs(900, 100))
     }
 
+    @Test fun theLengthComesFromTheEpisodePagesVideoObject() {
+        assertEquals(3060, StvScraper.parseDuration("""{"duration":"PT51M0S","videoQuality":"HD"}"""))
+        assertEquals(3723, StvScraper.parseDuration("""{"duration":"PT1H2M3S"}"""))
+        assertEquals(0, StvScraper.parseDuration("<html>no length here</html>"))
+    }
+
     @Test fun archiveTextRoundTrips() {
         val episodes = listOf(
             Episode("O 5 minút 12 – 2026-12-13", "2026-12-13", "", "https://www.stvr.sk/televizia/archiv/14036/634396", "jednotka:O 5 minút 12", thumbnailUrl = "https://x/y.jpg"),

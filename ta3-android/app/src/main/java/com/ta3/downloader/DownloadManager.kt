@@ -393,11 +393,14 @@ class DownloadManager(private val context: Context) {
         timesMutex.withLock {
             val without = loadRegistry().filter { it.time == null }
                 .map { Episode(title = it.title, date = it.date, url = it.episodeUrl, showName = it.showName) }
-            var failed = 0
+                .sortedByDescending { it.date }
+            // newest first, a bounded number per pass: failures (offline, a site down) just leave that one for the next launch
+            var asked = 0
             for (e in without.filter { BroadcastTimes.isMissing(context, it) }) {
-                // offline or the site is down: the next pass carries on
-                if (BroadcastTimes.ask(context, e)) failed = 0 else if (++failed == 3) break
-                kotlinx.coroutines.delay(1000)
+                if (asked >= 60) break
+                asked++
+                BroadcastTimes.ask(context, e)
+                kotlinx.coroutines.delay(200)
             }
             // saved together, so the list is put in its new order once
             backfillThumbnails(BroadcastTimes.known(context, without))

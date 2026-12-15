@@ -15,6 +15,14 @@ class Ta3ThumbnailTest {
         assertEquals("https://x.sk/a.png", Scraper.thumbnailFrom("""<img src='//x.sk/a.png'>"""))
     }
 
+    @Test fun theSpanTimeCountsOnlyForItsOwnDay() {
+        assertEquals("17:09", Scraper.parseSpanTime("11.12.2026 17:09", "2026-12-11"))
+        assertEquals("", Scraper.parseSpanTime("11.12.2026 17:09", "2026-12-12"))
+        assertEquals("20:31", Scraper.parseSpanTime("dnes 20:31", java.time.LocalDate.now().toString()))
+        assertEquals("", Scraper.parseSpanTime("včera 20:34", java.time.LocalDate.now().toString()))
+        assertEquals("", Scraper.parseSpanTime("11.12.2026", "2026-12-11"))
+    }
+
     @Test fun noPictureMeansNull() {
         assertNull(Scraper.thumbnailFrom("<div>no image</div>"))
         assertNull(Scraper.thumbnailFrom("""<img src="data-uri-or-relative.jpg">"""))

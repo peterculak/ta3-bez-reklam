@@ -112,6 +112,38 @@ object Scraper {
     }
 
     /**
+     * The broadcast time (HH:MM) of [episode] from its show's list page, where every tile carries its datetime
+     * ("dnes 20:31", "11.12.2026 17:09"); "" when the list no longer carries it or the datetime isn't for [Episode.date].
+     */
+    suspend fun fetchTime(episode: Episode): String = withContext(Dispatchers.IO) {
+        val relacia = Regex("""ta3\.com/relacie/([a-z0-9-]+)/relacia/(\d+)""").find(episode.url) ?: return@withContext ""
+        val (slug, id) = relacia.destructured
+        val html = try { get("https://www.ta3.com/relacie/$slug") } catch (e: Exception) { return@withContext "" }
+        val articleRegex = Regex(
+            """<article[^>]+data-date=["']([^"']+)["'][^>]*>([\s\S]*?)</article>""",
+            RegexOption.IGNORE_CASE
+        )
+        for (m in articleRegex.findAll(html)) {
+            if ("/relacia/$id/" !in m.groupValues[2]) continue
+            val span = Regex("""<span[^>]+class=["'][^"']*article_date[^"']*["'][^>]*>([\s\S]*?)</span>""", RegexOption.IGNORE_CASE)
+                .find(m.groupValues[2])?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), "")?.trim() ?: return@withContext ""
+            return@withContext parseSpanTime(span, episode.date)
+        }
+        ""
+    }
+
+    /** The HH:MM in a list tile's datetime span, when the span's day is [date]. */
+    internal fun parseSpanTime(span: String, date: String): String {
+        val time = Regex("""(\d{1,2}):(\d{2})""").find(span)?.let { "${it.groupValues[1].padStart(2, '0')}:${it.groupValues[2]}" } ?: return ""
+        val day = when {
+            span.contains("dnes") -> java.time.LocalDate.now().toString()
+            span.contains("včera") -> java.time.LocalDate.now().minusDays(1).toString()
+            else -> Regex("""(\d{1,2})\.(\d{1,2})\.(\d{4})""").find(span)?.destructured?.let { (d, mo, y) -> "$y-${mo.padStart(2, '0')}-${d.padStart(2, '0')}" } ?: return ""
+        }
+        return if (day == date) time else ""
+    }
+
+    /**
      * Resolve the m3u8 or mp3 stream URL for an episode.
      * 1. Check for Transistor podcast embed (mp3).
      * 2. Fetch detail page, extract videoId

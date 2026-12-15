@@ -156,6 +156,22 @@ object StvScraper {
     internal suspend fun fetchTime(episode: Episode): String =
         BroadcastTimes.page(client, episode.url, UA)?.let { parseTime(it, episode.date) } ?: ""
 
+    /** The length ("PT51M0S") in the episode page's VideoObject, in seconds; 0 when it has none. */
+    internal fun parseDuration(html: String): Int {
+        val m = Regex(""""duration"\s*:\s*"PT(?:(\d+)H)?\s*(?:(\d+)M)?\s*(?:(\d+)S)?"""").find(html) ?: return 0
+        val (h, min, s) = m.destructured
+        return (h.toIntOrNull() ?: 0) * 3600 + (min.toIntOrNull() ?: 0) * 60 + (s.toIntOrNull() ?: 0)
+    }
+
+    /** For [ShowChannel.durationOf]: the same episode page as [fetchTime], for its length. */
+    internal suspend fun fetchDuration(episode: Episode): Int = try {
+        BroadcastTimes.page(client, episode.url, UA)?.let { parseDuration(it) } ?: 0
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        0
+    }
+
     // ─── The whole archive (the feed) ──────────────────────────────────────────
 
     /** What the archive page itself says: where its list is loaded from, its channels and its letters. */

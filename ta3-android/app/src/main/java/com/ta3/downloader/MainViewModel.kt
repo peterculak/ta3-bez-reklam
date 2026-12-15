@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -725,11 +727,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }.ifEmpty { null }
             suspend fun put(list: List<Episode>, done: Boolean) {
                 // times for the cards come from the programme and the lookups here; the ordering itself is the sites' episode sequence (inOrder).
-                // The lookups cover today and yesterday — the rows' visible head — not just the first few episodes.
-                val yesterday = java.time.LocalDate.now().minusDays(1).toString()
-                val recent = list.filter { it.date >= yesterday }
-                val older = list.filter { it.date < yesterday }
-                val head = BroadcastTimes.fill(app, recent)
+                // The lookups cover the last week — the rows' visible stretch — not just the first few episodes.
+                val windowStart = java.time.LocalDate.now().minusDays(7).toString()
+                val recent = list.filter { it.date >= windowStart }
+                val older = list.filter { it.date < windowStart }
+                val timed = BroadcastTimes.fill(app, recent)
+                // lengths where the list doesn't carry them (STVR's tiles have none): from the episode's own page
+                val head = kotlinx.coroutines.coroutineScope {
+                    timed.map { e ->
+                        async {
+                            if (e.durationSeconds > 0) e else try {
+                                BroadcastTimes.pages.withPermit {
+                                    channelOf(e.showName)?.durationOf(e)?.takeIf { it > 0 }?.let { e.copy(durationSeconds = it) } ?: e
+                                }
+                            } catch (ex: kotlinx.coroutines.CancellationException) {
+                                throw ex
+                            } catch (ex: Exception) {
+                                e
+                            }
+                        }
+                    }.awaitAll()
+                }
                 val ordered = inOrder(ShowLists.keepKnown(head + BroadcastTimes.known(app, older), known), feed.newestByBroadcastTime)
                     .mapIndexed { i, e -> e.copy(feedRank = i) }
                 val lists = byChannel(feed, ordered)
