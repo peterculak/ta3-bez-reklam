@@ -62,6 +62,8 @@ object Ta3Channel : ShowChannel(Tab.EPISODES, "ta3", "TA3", "TA3", R.drawable.lo
 /** The archive's newest episode of every show of stvr.sk's channels ([StvFeed]) — the whole free archive. */
 object StvrFeed : NewestFeed("stvr", "STVR") {
     override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean) = StvScraper.fetchNewest(onFirst, force)
+    override val quickReplacesByShow = true
+    override suspend fun quickNew(known: List<Episode>) = StvScraper.fetchChanged(known)
 }
 
 /**
@@ -141,16 +143,33 @@ abstract class NewestFeed(
     abstract suspend fun load(onFirst: suspend (List<Episode>) -> Unit = {}, force: Boolean = false): List<Episode>
 
     /**
-     * The quick check between full loads: only the episodes whose URLs are not in [knownUrls] yet, newest first —
-     * a head page or two of the site, not the archive a full [load] reads. Empty for feeds with no cheap head.
+     * The quick check between full loads, against the episodes already known ([known] is this feed's saved list):
+     * only what is newest on the site since — a head page or two for Markíza, the archive chunks' newest episode
+     * of every show for STVR — never the archive a full [load] reads. Empty when nothing is new, and empty for
+     * feeds with no cheap head. What it returns merges by [mergeQuick].
      */
-    open suspend fun quickNew(knownUrls: Set<String>): List<Episode> = emptyList()
+    open suspend fun quickNew(known: List<Episode>): List<Episode> = emptyList()
+
+    /**
+     * Whether [quickNew]'s episodes replace [known]'s of the same show (a feed of each show's newest episode,
+     * STVR) instead of joining them (a feed of many episodes per show, Markíza).
+     */
+    open val quickReplacesByShow = false
+}
+
+/** [known] with a quick check's [fresh] merged in (see [NewestFeed.quickReplacesByShow]), newest first. */
+internal fun mergeQuick(feed: NewestFeed, known: List<Episode>, fresh: List<Episode>): List<Episode> {
+    val joined = if (feed.quickReplacesByShow) {
+        val replaced = fresh.map { it.showName }.toSet()
+        known.filter { it.showName !in replaced } + fresh
+    } else known + fresh
+    return inOrder(joined).distinctBy { it.url to it.showName }
 }
 
 /** Every full episode markiza.sk has free now, about two weeks of them. */
 object MarkizaFeed : NewestFeed("markiza", "Nestihli ste v TV") {
     override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean) = MarkizaScraper.fetchNewest(onFirst, force)
-    override suspend fun quickNew(knownUrls: Set<String>) = MarkizaScraper.fetchLatest(knownUrls)
+    override suspend fun quickNew(known: List<Episode>) = MarkizaScraper.fetchLatest(known.map { it.url }.toSet())
 }
 
 /** One of the channels of markiza.sk; [key] is what the site calls it in its TV programme. Played and downloaded by hand only. */

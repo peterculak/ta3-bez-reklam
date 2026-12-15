@@ -251,6 +251,13 @@ object StvScraper {
 
     /** The site read itself: every channel's every letter, then each episode's date from its show's calendar. */
     private suspend fun discover(): List<Episode> {
+        val dated = enrichDates(chunkSnapshot())
+        AppLogger.i(TAG, "archive: ${dated.size} episodes, ${dated.count { it.date.isNotEmpty() }} dated")
+        return dated.sortedByDescending { it.date }
+    }
+
+    /** Every channel's every letter: each show's newest episode as the archive lists it now, without dates. */
+    private suspend fun chunkSnapshot(): List<Episode> {
         val filters = parseArchiveFilters(getPatiently(ARCHIVE_PAGE))
             ?: throw Exception("No archive filters on $ARCHIVE_PAGE")
         val channels = filters.channels.mapNotNull { (id, label) ->
@@ -275,12 +282,45 @@ object StvScraper {
                 }
             }.awaitAll().flatten()
         }
-        val distinct = found.distinctBy { it.showName to it.url }
-        if (distinct.isEmpty()) throw Exception("No shows in the STVR archive")
-        val dated = enrichDates(distinct)
-        AppLogger.i(TAG, "archive: ${dated.size} episodes, ${dated.count { it.date.isNotEmpty() }} dated")
-        return dated.sortedByDescending { it.date }
+        return found.distinctBy { it.showName to it.url }.also {
+            if (it.isEmpty()) throw Exception("No shows in the STVR archive")
+        }
     }
+
+    /**
+     * The quick check: the chunks again, but only what changed since [known] — shows whose newest episode is a
+     * different address than the known one, and shows not known yet. Their dates are looked up (the changed shows
+     * only); the rest keep the dates the full discovery gave them. The merged snapshot is also written over the
+     * kept archive copy (its age is preserved, so a removed show still ages out at the next full discovery).
+     * Empty when nothing changed, and empty without reading the site when [known] is empty. Throws when the
+     * archive can't be read, so a failed check never looks like "nothing new".
+     */
+    suspend fun fetchChanged(known: List<Episode>): List<Episode> = withContext(Dispatchers.IO) {
+        if (known.isEmpty()) return@withContext emptyList()
+        loading.withLock {
+            val changed = changedSince(chunkSnapshot(), known.associateBy { it.showName }.mapValues { it.value.url })
+            if (changed.isEmpty()) {
+                AppLogger.i(TAG, "quick check: no show has a newer episode")
+                return@withLock emptyList()
+            }
+            val enriched = enrichDates(changed)
+            AppLogger.i(TAG, "quick check: ${enriched.size} show(s) with a newer episode")
+            val replaced = enriched.map { it.showName }.toSet()
+            val merged = (enriched + known.filter { it.showName !in replaced }).sortedByDescending { it.date }
+            archiveFile?.let { f ->
+                val age = f.lastModified()
+                f.writeText(archiveToText(merged))
+                if (age > 0) f.setLastModified(age)
+            }
+            archiveMemory?.let { (at, _) -> archiveMemory = at to merged }
+            last?.let { (at, _) -> last = at to merged }
+            enriched
+        }
+    }
+
+    /** The snapshot's episodes that are new for their show (a different address, or a show not known yet). */
+    internal fun changedSince(snapshot: List<Episode>, knownUrlByShow: Map<String, String>): List<Episode> =
+        snapshot.filter { knownUrlByShow[it.showName] != it.url }
 
     /**
      * The broadcast date of each episode from its show's calendar: walk back [DATE_MONTHS] months from now, a month

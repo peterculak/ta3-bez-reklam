@@ -163,7 +163,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
 
     // an extra swipe down at the very top (nowhere left to scroll to) asks only for what's newest on Markíza
-    PullToRefreshBox(isRefreshing = state.quickChecking, onRefresh = { vm.quickCheckMarkiza(force = true) }, modifier = modifier.fillMaxSize()) {
+    PullToRefreshBox(isRefreshing = state.quickChecking, onRefresh = { vm.quickCheckAll(force = true) }, modifier = modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize()
             .onGloballyPositioned { listOrigin = it.positionInRoot() }

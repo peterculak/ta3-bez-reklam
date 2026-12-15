@@ -30,6 +30,6 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         NetworkLogger.start(this)
         UpdateManager.start(this)
         UpdateWorker.sync(this)
-        MarkizaQuickWorker.sync(this)
+        FeedQuickWorker.sync(this)
     }
 }

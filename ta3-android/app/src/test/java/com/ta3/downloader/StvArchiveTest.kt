@@ -99,6 +99,25 @@ class StvArchiveTest {
         assertTrue(STVR_CHANNELS.all { !it.picked })
     }
 
+    @Test fun theQuickCheckTakesOnlyShowsWhoseNewestEpisodeChanged() {
+        fun e(show: String, id: String) = Episode(show, "", "", "https://www.stvr.sk/televizia/archiv/1/$id", show)
+        val snapshot = listOf(e("jednotka:Duel", "2"), e("jednotka:5 proti 5", "1"), e("dvojka:Nová relácia", "1"))
+        val known = mapOf("jednotka:Duel" to "https://www.stvr.sk/televizia/archiv/1/1", "jednotka:5 proti 5" to "https://www.stvr.sk/televizia/archiv/1/1")
+        // Duel's newest is a different address, the new show is unknown yet; 5 proti 5's is the known one
+        assertEquals(listOf("jednotka:Duel", "dvojka:Nová relácia"), StvScraper.changedSince(snapshot, known).map { it.showName })
+        assertEquals(emptyList<Episode>(), StvScraper.changedSince(snapshot, snapshot.associateBy({ it.showName }, { it.url })))
+    }
+
+    @Test fun aQuickCheckReplacesAStvrShowsEpisodeAndAppendsAMarkizas() {
+        fun e(show: String, id: String, date: String) = Episode(show, date, "", "https://x/$id", show)
+        val stvrKnown = listOf(e("jednotka:Duel", "old", "2026-12-14"), e("jednotka:5 proti 5", "b", "2026-12-13"))
+        val replaced = mergeQuick(StvrFeed, stvrKnown, listOf(e("jednotka:Duel", "new", "2026-12-15")))
+        assertEquals(listOf("https://x/new", "https://x/b"), replaced.map { it.url })
+        val markizaKnown = listOf(e("markiza:Noviny", "old", "2026-12-14"))
+        val appended = mergeQuick(MarkizaFeed, markizaKnown, listOf(e("markiza:Noviny", "newer", "2026-12-15"), e("doma:Domov", "d", "2026-12-15")))
+        assertEquals(setOf("https://x/old", "https://x/newer", "https://x/d"), appended.map { it.url }.toSet())
+    }
+
     @Test fun archiveTextRoundTrips() {
         val episodes = listOf(
             Episode("O 5 minút 12 – 2026-12-13", "2026-12-13", "", "https://www.stvr.sk/televizia/archiv/14036/634396", "jednotka:O 5 minút 12", thumbnailUrl = "https://x/y.jpg"),

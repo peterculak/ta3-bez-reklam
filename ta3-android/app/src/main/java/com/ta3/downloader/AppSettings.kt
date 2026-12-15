@@ -18,10 +18,9 @@ class AppSettings(context: Context) {
         get() = prefs.getInt(KEY_INTERVAL_HOURS, DEFAULT_INTERVAL_HOURS)
         set(v) = prefs.edit { putInt(KEY_INTERVAL_HOURS, v.coerceIn(1, 24)) }
 
-    /** When the Markíza quick check last asked the site (epoch ms, 0 = never), kept across restarts so coming back to the app asks again only once it is old. */
-    var lastMarkizaQuickCheckAt: Long
-        get() = prefs.getLong("last_markiza_quick_check_at", 0L)
-        set(v) = prefs.edit { putLong("last_markiza_quick_check_at", v) }
+    /** When [feedKey]'s quick check last asked the site (epoch ms, 0 = never), kept across restarts so coming back to the app asks again only once it is old. */
+    fun lastQuickCheckAt(feedKey: String): Long = prefs.getLong("last_quick_check_at_$feedKey", 0L)
+    fun setLastQuickCheckAt(feedKey: String, at: Long) = prefs.edit { putLong("last_quick_check_at_$feedKey", at) }
 
     // ─── Per-show enable/disable ────────────────────────────────────────────────
 

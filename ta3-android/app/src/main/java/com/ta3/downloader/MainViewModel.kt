@@ -130,7 +130,7 @@ data class UiState(
     val playAllLoading: Tab? = null,
     /** Key of the feed a manual sync (a Markíza channel page's button) is re-reading the site for, null when none. */
     val feedSyncing: String? = null,
-    /** The quick Markíza check (Home's pull-to-refresh, the five-minute poll) is running. */
+    /** A feed's quick check (Home's pull-to-refresh, the five-minute poll) is running. */
     val quickChecking: Boolean = false,
     /** How channel pages order their shows. */
     val showsSort: ShowsSort = ShowsSort.NEWEST,
@@ -200,8 +200,8 @@ class BrowseScroll {
 /** How long a JOJ show already opened is shown as it was, without asking the site again. */
 private const val JOJ_FRESH_MS = 30 * 60_000L
 
-/** How often the open app asks only for what is newest on markiza.sk ([MarkizaScraper.fetchLatest]), and how old the last ask must be before returning to the app asks again. */
-private const val MARKIZA_QUICK_MS = 5 * 60_000L
+/** How often the open app runs each feed's quick check ([NewestFeed.quickNew]), and how old a feed's last ask must be before returning to the app asks it again. */
+private const val FEED_QUICK_MS = 5 * 60_000L
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -270,11 +270,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         loadChannels()
         _state.value.selectedYtChannel?.let { fetchYtEpisodes(it) }
-        // while the app is open, ask every few minutes only for what is newest on markiza.sk and slide it into Home
+        // while the app is open, ask every few minutes only for what is newest on the feeds' sites and slide it into Home
         viewModelScope.launch {
             while (true) {
-                delay(MARKIZA_QUICK_MS)
-                quickCheckMarkiza()
+                delay(FEED_QUICK_MS)
+                quickCheckAll()
             }
         }
         viewModelScope.launch { PrehrajLogin.state.collect { s -> _state.update { it.copy(prehrajLogin = s) } } }
@@ -293,8 +293,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Called when the app returns to the foreground: re-fetch the episode lists if they are a few minutes old. */
     fun refreshIfStale() {
-        // the cheap head check runs even inside the full refresh's window, so coming back can bring what's new
-        quickCheckMarkiza()
+        // the cheap quick checks run even inside the full refresh's window, so coming back can bring what's new
+        quickCheckAll()
         val now = System.currentTimeMillis()
         if (now - lastRefreshMs < 5 * 60_000L) return
         lastRefreshMs = now
@@ -305,45 +305,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         st.selectedYtChannel?.let { fetchYtEpisodes(it) }
     }
 
-    private var quickJob: kotlinx.coroutines.Job? = null
+    private val quickJobs = HashMap<String, kotlinx.coroutines.Job>()
+    private var quickRunning = 0
+
+    /** Every feed's quick check (the five-minute poll, coming back to the app, Home's pull-to-refresh). */
+    fun quickCheckAll(force: Boolean = false) = FEEDS.forEach { quickCheck(it, force) }
 
     /**
-     * Only what is newest on markiza.sk since the list already shown ([NewestFeed.quickNew]): a head page or two,
-     * merged into that list and saved. What is on screen stays until the merged list is whole, the new cards then
-     * slide in at the front of their rows (Home animates them); nothing scrolls the page to them. Skipped while a
-     * full load is running (it reads the head anyway) and until [MARKIZA_QUICK_MS] after the last ask — the ask
-     * time is kept on the phone, so switching back from another app within five minutes asks nothing (a broadcast
-     * lands far rarer than that), while a pull-to-refresh ([force]) always asks.
+     * Only what is newest on [feed]'s site since the list already shown ([NewestFeed.quickNew]), merged into that
+     * list and saved. What is on screen stays until the merged list is whole, the new cards then slide in at the
+     * front of their rows (Home animates them); nothing scrolls the page to them. Skipped while [feed]'s full load
+     * is running (it reads the site anyway) and until [FEED_QUICK_MS] after the feed's last ask — the ask time is
+     * kept on the phone, so switching back from another app within five minutes asks nothing (a broadcast lands
+     * far rarer than that), while a pull-to-refresh ([force]) always asks.
      */
-    fun quickCheckMarkiza(force: Boolean = false) {
-        if (quickJob?.isActive == true || (!force && newestJobs.values.any { it.isActive })) return
-        val known = MarkizaFeed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
+    fun quickCheck(feed: NewestFeed, force: Boolean = false) {
+        if (quickJobs[feed.key]?.isActive == true || (!force && newestJobs[feed.key]?.isActive == true)) return
+        val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
         if (known.isEmpty()) return
         val now = System.currentTimeMillis()
-        if (!force && now - settings.lastMarkizaQuickCheckAt < MARKIZA_QUICK_MS) return
-        settings.lastMarkizaQuickCheckAt = now
+        if (!force && now - settings.lastQuickCheckAt(feed.key) < FEED_QUICK_MS) return
+        settings.setLastQuickCheckAt(feed.key, now)
         val app = getApplication<Application>()
+        quickRunning++
         _state.update { it.copy(quickChecking = true) }
-        quickJob = viewModelScope.launch {
+        quickJobs[feed.key] = viewModelScope.launch {
             try {
-                val fresh = MarkizaFeed.quickNew(known.map { it.url }.toSet())
+                val fresh = feed.quickNew(known)
                 if (fresh.isEmpty()) return@launch
-                // re-read: a full load may have landed while the head page was read
-                val current = MarkizaFeed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
-                val merged = inOrder(ShowLists.keepKnown(BroadcastTimes.known(app, fresh), current) + current)
-                    .distinctBy { it.url to it.showName }
-                val lists = byChannel(MarkizaFeed, merged)
+                // re-read: a full load may have landed while the site was read
+                val current = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
+                val merged = mergeQuick(feed, current, ShowLists.keepKnown(BroadcastTimes.known(app, fresh), current))
+                val lists = byChannel(feed, merged)
                 val pictures = picturesIn(merged)
                 _state.update { it.copy(newest = it.newest + lists, shows = it.shows + lists.mapValues { l -> showsIn(l.value) }, showPictures = it.showPictures + pictures) }
-                ShowLists.save(app, newestKey(MarkizaFeed), merged)
-                AppLogger.i("MainViewModel", "Quick check brought ${fresh.size} new Markíza episode(s) to Home")
+                ShowLists.save(app, newestKey(feed), merged)
+                AppLogger.i("MainViewModel", "Quick check brought ${fresh.size} new ${feed.title} episode(s) to Home")
                 backfillThumbnails(merged)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppLogger.w("MainViewModel", "Quick check failed, keeping what's shown: ${e.message}")
+                AppLogger.w("MainViewModel", "Quick check of ${feed.title} failed, keeping what's shown: ${e.message}")
             } finally {
-                _state.update { it.copy(quickChecking = false) }
+                quickRunning--
+                if (quickRunning <= 0) {
+                    quickRunning = 0
+                    _state.update { it.copy(quickChecking = false) }
+                }
             }
         }
     }
@@ -677,7 +685,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (done) {
                     ShowLists.save(app, newestKey(feed), ordered)
                     // a full load read the site's head too: the quick check need not ask again within five minutes
-                    if (feed === MarkizaFeed) settings.lastMarkizaQuickCheckAt = System.currentTimeMillis()
+                    settings.setLastQuickCheckAt(feed.key, System.currentTimeMillis())
                 }
                 backfillThumbnails(ordered)
             }
