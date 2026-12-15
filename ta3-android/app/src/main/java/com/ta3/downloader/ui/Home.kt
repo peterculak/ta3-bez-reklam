@@ -151,7 +151,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val channelRows = FEEDS.flatMap { feed ->
         feed.channels.drop(1).filter { it.tab in channels }.map { channel ->
             val channelEpisodes = state.newest[channel.tab]
-            channel to remember(channelEpisodes) { channelEpisodes?.let { inOrder(it) } }
+            channel to remember(channelEpisodes) { channelEpisodes?.let { inOrder(it, channel.feed?.newestByBroadcastTime ?: true) } }
         }
     }
     // "Pokračovať" edit mode (hold a card): cards shake and show ✕; back, a tap elsewhere or an empty row ends it
@@ -288,7 +288,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
 @Composable
 private fun rememberNewest(feed: NewestFeed, state: UiState): List<Episode>? {
     val lists = feed.channels.map { state.newest[it.tab] ?: return null }
-    return remember(lists) { inOrder(lists.flatten().distinctBy { it.url }) }
+    return remember(lists) { inOrder(lists.flatten().distinctBy { it.url }, feed.newestByBroadcastTime) }
 }
 
 /** Newest episodes under [title] (a feed's heading, or one of its channels' own name), newest first. */

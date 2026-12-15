@@ -54,6 +54,28 @@ class MarkizaScraperTest {
         assertEquals("f b a c d", inOrder(list).joinToString(" ") { it.title })
     }
 
+    @Test fun timedEpisodesSortAmongThemselvesWhenSomeHaveNoTime() {
+        fun e(name: String, time: String) = Episode(title = name, date = "2026-12-12", time = time, url = name, showName = "x")
+        // the timeless one keeps its place; the timed ones sort newest first around it
+        val list = listOf(e("x", "10:00"), e("y", ""), e("z", "19:00"), e("w", "12:00"))
+        assertEquals("z y w x", inOrder(list).joinToString(" ") { it.title })
+    }
+
+    @Test fun siteOrderKeepsTheOrderEpisodesArrivedIn() {
+        fun e(name: String, time: String) = Episode(title = name, date = "2026-12-12", time = time, url = name, showName = "x")
+        // Markíza's rows follow the site's list, not the clock: a 17:00 episode published last stays first
+        val list = listOf(e("first", "17:00"), e("second", "20:00"), e("third", "19:00"))
+        assertEquals("first second third", inOrder(list, byTime = false).joinToString(" ") { it.title })
+        assertEquals("second third first", inOrder(list).joinToString(" ") { it.title })
+    }
+
+    @Test fun episodesDatedInTheFutureAreNotNewestYet() {
+        fun e(name: String, date: String) = Episode(title = name, date = date, time = "10:00", url = name, showName = "x")
+        // tomorrow morning's show, already published tonight, must not head the row; undated ones stay (last)
+        val list = listOf(e("tomorrow", "2099-01-01"), e("today", "2026-12-12"), e("undated", ""))
+        assertEquals("today undated", inOrder(list).joinToString(" ") { it.title })
+    }
+
     @Test fun theQuickCheckTakesOnlyWhatIsNotKnownYet() {
         fun e(id: String) = Episode(title = id, date = "2026-12-12", url = "https://www.markiza.sk/relacie/x/video-epizoda/$id", showName = "x")
         val known = setOf(e("1").url, e("2").url, e("3").url)

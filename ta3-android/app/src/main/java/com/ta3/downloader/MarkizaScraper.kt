@@ -167,9 +167,9 @@ object MarkizaScraper {
                 val archive = async { gate.withPermit { fetchArchive(force) } }
                 channels.await() + archive.await()
             }
-            // an episode added meanwhile pushes the others on to the next page
-            val merged = (first + rest.flatten() + extra).distinctBy { it.url }.sortedByDescending { it.date }
-            enrich(merged).also {
+            // an episode added meanwhile pushes the others on to the next page; tomorrow's already-published episodes are not newest yet
+            val merged = airedByNow((first + rest.flatten() + extra).distinctBy { it.url }).sortedByDescending { it.date }
+            enrich(merged, forceProgramme = true).also {
                 AppLogger.i(TAG, "${it.size} episodes on $pages pages + ${extra.size} from channel/show pages (${merged.size} before enrichment)")
                 last = System.currentTimeMillis() to it
             }
@@ -202,6 +202,7 @@ object MarkizaScraper {
                 if (page.none { it.url !in knownUrls }) break
             }
             onProgress(0.9f)
+            fresh = airedByNow(fresh)
             if (fresh.isEmpty()) {
                 AppLogger.i(TAG, "quick check: nothing new (${pages.size} page(s) read)")
                 return@withLock emptyList()
@@ -236,10 +237,10 @@ object MarkizaScraper {
      * Each episode's channel and broadcast time from the TV programme. Never throws the list away: when the
      * programme can't be read, the episodes keep the channel their tile named (Markíza when it named none).
      */
-    private suspend fun enrich(episodes: List<Episode>): List<Episode> {
+    private suspend fun enrich(episodes: List<Episode>, forceProgramme: Boolean = false): List<Episode> {
         if (episodes.isEmpty()) return episodes
         return try {
-            val programme = MarkizaProgramme.get { get(PROGRAM).also(::logProgramme) }
+            val programme = MarkizaProgramme.get({ get(PROGRAM).also(::logProgramme) }, forceProgramme)
             programme.sort(episodes).also {
                 val byChannel = it.groupBy { e -> e.showName.substringBefore(':') }.mapValues { (_, v) -> v.size }
                 AppLogger.i(TAG, "enrich: ${episodes.size} -> ${it.size}, $byChannel")
@@ -283,9 +284,12 @@ object MarkizaScraper {
         return out
     }
 
-    /** [picks] at the start of their day in [listed]; their places within it come with their times ([inOrder]). */
+    /**
+     * The page's own order, day by day: the main list first in its document order, then the picks the site puts
+     * on top (they are not part of the list itself). The stable date sort keeps each section's order within its day.
+     */
     private fun mergeDays(picks: List<Episode>, listed: List<Episode>): List<Episode> =
-        (picks + listed).sortedByDescending { it.date }
+        (listed + picks).sortedByDescending { it.date }
 
     /**
      * The free episodes of one sister-channel page (https://www.markiza.sk/klasik and the like), first page only:

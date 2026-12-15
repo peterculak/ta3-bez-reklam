@@ -155,6 +155,14 @@ abstract class NewestFeed(
      * STVR) instead of joining them (a feed of many episodes per show, Markíza).
      */
     open val quickReplacesByShow = false
+
+    /**
+     * Whether a day's episodes order by their broadcast times, or keep the order they arrived in. Markíza's rows
+     * follow the site's own cele-epizody list (its order is publication sequence, not the clock: a 17:00 episode
+     * published at 18:30 heads the list ahead of a 20:00 one published before it aired). STVR has no single list
+     * to follow, so its days order by broadcast time.
+     */
+    open val newestByBroadcastTime = true
 }
 
 /** [known] with a quick check's [fresh] merged in (see [NewestFeed.quickReplacesByShow]), newest first. */
@@ -163,11 +171,12 @@ internal fun mergeQuick(feed: NewestFeed, known: List<Episode>, fresh: List<Epis
         val replaced = fresh.map { it.showName }.toSet()
         known.filter { it.showName !in replaced } + fresh
     } else known + fresh
-    return inOrder(joined).distinctBy { it.url to it.showName }
+    return inOrder(joined, feed.newestByBroadcastTime).distinctBy { it.url to it.showName }
 }
 
 /** Every full episode markiza.sk has free now, about two weeks of them. */
 object MarkizaFeed : NewestFeed("markiza", "Nestihli ste v TV") {
+    override val newestByBroadcastTime = false
     override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean) = MarkizaScraper.fetchNewest(onFirst, force)
     override suspend fun quickNew(known: List<Episode>, onProgress: (Float) -> Unit) = MarkizaScraper.fetchLatest(known.map { it.url }.toSet(), onProgress)
 }
@@ -218,10 +227,26 @@ fun channelAt(tab: Tab?): ShowChannel? = SHOW_CHANNELS.find { it.tab == tab }
 fun channelOf(showName: String): ShowChannel? = SHOW_CHANNELS.find { it.show(showName) != null }
 
 /**
- * [episodes] with each day's in the order of their times. A day with a time missing keeps the site's order, which
- * is the order of broadcast except for the few it puts on top.
+ * [episodes] newest first, by day. Within a day: by broadcast time when [byTime] (the timed ones sort among
+ * themselves, newest first, the timeless keep their places), else in the order they arrived — the site's own
+ * list order for Markíza.
  */
-fun inOrder(episodes: List<Episode>): List<Episode> =
-    episodes.groupBy { it.date }.toSortedMap(reverseOrder()).values.flatMap { day ->
-        if (day.any { it.time.isBlank() }) day else day.sortedByDescending { it.time }
+fun inOrder(episodes: List<Episode>, byTime: Boolean = true): List<Episode> =
+    airedByNow(episodes).groupBy { it.date }.toSortedMap(reverseOrder()).values.flatMap { day ->
+        if (!byTime) day else {
+            val timed = day.filter { it.time.isNotBlank() }.sortedByDescending { it.time }.iterator()
+            day.map { if (it.time.isBlank()) it else timed.next() }
+        }
     }
+
+/**
+ * [episodes] without the ones dated in the future: a morning show's next episode is often published the evening
+ * before, and sorting by date would put tomorrow's Teleráno ahead of tonight's news. Undated ones stay (they sort
+ * last), as do dates that don't parse. Tomorrow they are picked up again like any new episode.
+ */
+internal fun airedByNow(episodes: List<Episode>): List<Episode> {
+    val today = java.time.LocalDate.now()
+    return episodes.filter { e ->
+        e.date.isBlank() || runCatching { java.time.LocalDate.parse(e.date) }.getOrNull()?.let { !it.isAfter(today) } ?: true
+    }
+}

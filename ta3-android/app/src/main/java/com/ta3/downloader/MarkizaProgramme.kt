@@ -117,13 +117,17 @@ class MarkizaProgramme(private val aired: Map<String, List<Airing>>) {
         @Volatile private var failedAt = 0L
         private const val FAILED_MS = 10 * 60_000L
 
-        /** The kept programme, or a new one from [read] when it is old. An old one is better than none when the site fails. */
-        internal suspend fun get(read: suspend () -> String): MarkizaProgramme {
+        /**
+         * The kept programme, or a new one from [read] when it is old (or when [force]: a full sync re-reads it, because
+         * episodes broadcast since the kept copy was read are in it with their times only once the site links their pages).
+         * An old one is better than none when the site fails.
+         */
+        internal suspend fun get(read: suspend () -> String, force: Boolean = false): MarkizaProgramme {
             val now = System.currentTimeMillis()
-            memory?.takeIf { now - it.first in 0 until FRESH_MS }?.let { return it.second }
+            if (!force) memory?.takeIf { now - it.first in 0 until FRESH_MS }?.let { return it.second }
             val f = file
             val kept = f?.takeIf { it.exists() }?.let { runCatching { fromText(it.readText()) }.getOrNull() }?.takeIf { it.aired.isNotEmpty() }
-            if (kept != null && now - f.lastModified() in 0 until FRESH_MS) {
+            if (!force && kept != null && now - f.lastModified() in 0 until FRESH_MS) {
                 memory = now to kept
                 return kept
             }

@@ -724,9 +724,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         newestJobs[feed.key] = viewModelScope.launch {
             val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }.ifEmpty { null }
             suspend fun put(list: List<Episode>, done: Boolean) {
-                // the first ones' places in their day come from their times; the rest are in order already
+                // times for the cards come from the programme and the lookups here; the ordering itself is the sites' episode sequence (inOrder)
                 val head = BroadcastTimes.fill(app, list.take(NEWEST_TIMED))
-                val ordered = inOrder(ShowLists.keepKnown(head + BroadcastTimes.known(app, list.drop(NEWEST_TIMED)), known))
+                val ordered = inOrder(ShowLists.keepKnown(head + BroadcastTimes.known(app, list.drop(NEWEST_TIMED)), known), feed.newestByBroadcastTime)
                 val lists = byChannel(feed, ordered)
                 val pictures = picturesIn(ordered)
                 _state.update { it.copy(newest = it.newest + lists, shows = it.shows + lists.mapValues { l -> showsIn(l.value) }, showPictures = it.showPictures + pictures) }
