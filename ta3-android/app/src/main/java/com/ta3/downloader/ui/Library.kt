@@ -13,7 +13,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.*
@@ -36,6 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.ChannelLogos
 import com.ta3.downloader.MainViewModel
+import com.ta3.downloader.MarkizaFeed
+import com.ta3.downloader.ShowsSort
+import com.ta3.downloader.sortedFor
 import com.ta3.downloader.ShowRef
 import com.ta3.downloader.Tab
 import com.ta3.downloader.UiState
@@ -270,6 +275,34 @@ fun PlayAllButton(loading: Boolean = false, modifier: Modifier = Modifier, onCli
     }
 }
 
+/** The Markíza channels' manual sync: re-reads the site (central list and show archive) now instead of waiting for the caches to age out. */
+@Composable
+fun SyncFeedButton(syncing: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = !syncing) {
+        if (syncing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Icon(Icons.Filled.Refresh, "Synchronizovať", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** How a channel page orders its shows: alphabetical either way, or the newest episode first. */
+@Composable
+fun ShowsSortButton(sort: ShowsSort, onSort: (ShowsSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.AutoMirrored.Filled.Sort, "Zoradiť relácie", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ShowsSort.entries.forEach { s ->
+                DropdownMenuItem(
+                    text = { Text(s.label, fontWeight = if (s == sort) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = { open = false; onSort(s) }
+                )
+            }
+        }
+    }
+}
+
 /**
  * The channel's logo with a name and one grey line beside it: on the channel's page and on its shows' pages, so that
  * going from one to the other nothing moves, only the words change. A long name goes on below, the logo staying put.
@@ -327,7 +360,7 @@ val UnderListHeading = 16.dp
 @Composable
 fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val shows = vm.showsOf(tab, state)
+    val shows = vm.showsOf(tab, state).sortedFor(state.showsSort)
     val logo = channelLogo(tab, vm)
     // a newer one that comes while the page is open waits for the next visit
     val kept = remember(tab) { mutableStateOf<String?>(null) }
@@ -338,7 +371,13 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
             LogoHeading(logo, channelName(tab), showCount(shows.size))
             PlayAllButton(loading = state.playAllLoading == tab) { vm.playChannel(context, tab) }
             UnderPlay { Text("Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            ListHeading("Relácie") { GridToggle(state.gridView, vm::setGridView) }
+            ListHeading("Relácie") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (channelAt(tab)?.feed === MarkizaFeed) SyncFeedButton(syncing = state.feedSyncing == MarkizaFeed.key) { vm.syncFeed(tab) }
+                    ShowsSortButton(state.showsSort, vm::setShowsSort)
+                    GridToggle(state.gridView, vm::setGridView)
+                }
+            }
         }
     }
     val asGrid = LocalScroll.current.grid("channel:${tab.name}")

@@ -16,7 +16,8 @@ class MarkizaProgramme(private val aired: Map<String, List<Airing>>) {
 
     /**
      * [episodes] (with the bare titles of their shows) with their channels and times. One that was on two channels is
-     * there for both, the first one first; one that was on none, only on the site, is Markíza's.
+     * there for both, the first one first; one the programme doesn't know keeps the channel its tile named, and
+     * one that named none is Markíza's.
      */
     fun sort(episodes: List<Episode>, now: Instant = Instant.now()): List<Episode> {
         // the list already names a channel (Markíza when the tile names none); this replaces it, so strip any known prefix first
@@ -31,7 +32,11 @@ class MarkizaProgramme(private val aired: Map<String, List<Airing>>) {
         for (e in episodes) airings(e).firstOrNull()?.let { ofShow.getOrPut(bare(e.showName)) { linkedSetOf() }.add(it.channel) }
         return episodes.flatMap { e ->
             val airings = airings(e)
-            val channels = airings.map { it.channel }.distinct().ifEmpty { ofShow[bare(e.showName)]?.take(1) ?: listOf(MARKIZA_CHANNELS.first().key) }
+            // no airing of its own: where its show is, then the channel its tile named (a channel page's headline),
+            // then Markíza, which also has what was never on TV
+            val named = MARKIZA_CHANNELS.firstOrNull { e.showName.startsWith("${it.key}:") }?.key
+            val channels = airings.map { it.channel }.distinct()
+                .ifEmpty { listOf(ofShow[bare(e.showName)]?.firstOrNull() ?: named ?: MARKIZA_CHANNELS.first().key) }
             val time = airings.firstOrNull { it.start.startsWith(e.date) }?.start?.takeIf { it.length >= 16 }?.substring(11, 16) ?: e.time
             channels.mapNotNull { key -> MARKIZA_CHANNELS.find { it.key == key } }.map { e.copy(showName = it.showName(bare(e.showName)), time = time) }
         }

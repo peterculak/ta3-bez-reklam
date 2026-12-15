@@ -99,6 +99,60 @@ class MarkizaScraperTest {
         )
     }
 
+    /** A tile as the site writes it; [href] defaults to the episode's own page on markiza.sk. */
+    private fun tile(show: String, name: String, id: String, slug: String, cls: String = "", href: String? = null) =
+        """<article data-tracking-tile-show-name="$show" data-tracking-tile-name="$name" data-tracking-tile-id="$id" data-tracking-tile-asset="episode" class="c-article $cls">""" +
+            """<a href="${href ?: "https://www.markiza.sk/relacie/$slug/video-epizoda/$id"}" class="img"><img data-src="https://img.example/r314x175n/x.jpg">""" +
+            """<time class="duration" datetime="PT 40M 00S">40:00</time></a><time class="date" datetime="2026-12-10">x</time></article>"""
+
+    @Test fun aChannelPageCarriesItsOwnHeadlineAndNoVoyo() {
+        val html = "<html><body>" +
+            """<section data-tracking-section-name="">""" + tile("Čarodejnice", "7. epizóda", "211471-x", "carodejnice") + "</section>" +
+            """<section data-tracking-section-name="Nové epizódy už teraz na Voyo">""" +
+            tile("Vraždy v Karibiku", "2. epizóda", "383726-x", "vrazdy-v-karibiku", cls = "-voyo sssp-hide -oneplay", href = "https://voyo.markiza.sk/serialy/9839-vrazdy-v-karibiku/epizoda/383726-x") + "</section>" +
+            """<section data-tracking-section-name="Nestihli ste v TV">""" + tile("Polícia Chicago", "22. epizóda", "382085-x", "policia-chicago") + "</section>" +
+            "</body></html>"
+        val all = MarkizaScraper.parseChannelPage(html, "klasik")
+        assertEquals(listOf("klasik:Čarodejnice", "markiza:Polícia Chicago"), all.map { it.showName })
+        assertFalse(all.any { it.url.contains("voyo") })
+    }
+
+    @Test fun aShowPageCarriesOnlyItsOwnFreeEpisodes() {
+        val html = "<html><body>" +
+            """<section data-tracking-section-name="">""" + tile("Walker, texaský ranger", "5. epizóda", "328686-x", "walker-texasky-ranger") + "</section>" +
+            """<section data-tracking-section-name="Najnovšie videá zo seriálu Walker, texaský ranger">""" +
+            tile("Walker, texaský ranger", "13. epizóda", "330000-x", "walker-texasky-ranger", cls = "-voyo -oneplay", href = "https://voyo.markiza.sk/x") +
+            tile("Walker, texaský ranger", "12. epizóda", "329999-x", "walker-texasky-ranger") +
+            tile("Walker, texaský ranger", "5. epizóda", "328686-x", "walker-texasky-ranger") + "</section>" +
+            """<section data-tracking-section-name="Nestihli ste v TV">""" + tile("Góóól!", "18. epizóda", "382122-x", "goool") + "</section>" +
+            "</body></html>"
+        val all = MarkizaScraper.parseShowPage(html)
+        assertEquals(listOf("12. epizóda", "5. epizóda"), all.map { it.title })
+        assertEquals(listOf("markiza:Walker, texaský ranger"), all.map { it.showName }.distinct())
+    }
+
+    @Test fun theIndexListsEveryShowOnce() {
+        val html = "<html><body>" +
+            """<a href="https://www.markiza.sk/relacie/walker-texasky-ranger" class="c-show" data-tracking-tile-asset="show" data-tracking-tile-show-name="Walker, texaský ranger">W</a>""" +
+            """<a href="https://www.markiza.sk/relacie/carodejnice" class="c-show" data-tracking-tile-asset="show" data-tracking-tile-show-name="Čarodejnice">Č</a>""" +
+            """<a href="https://www.markiza.sk/relacie/walker-texasky-ranger" class="c-show" data-tracking-tile-asset="show" data-tracking-tile-show-name="Walker, texaský ranger">W2</a>""" +
+            "</body></html>"
+        assertEquals(listOf("walker-texasky-ranger", "carodejnice"), MarkizaScraper.parseShowSlugs(html))
+    }
+
+    @Test fun theArchiveSurvivesBeingKept() {
+        val kept = Episode(title = "12. epizóda\t- Tigrovo oko", date = "2026-12-01", url = "https://www.markiza.sk/relacie/w/video-epizoda/329996-x", showName = "markiza:Walker, texaský ranger", durationSeconds = 2400, thumbnailUrl = "https://img.example/x.jpg")
+        assertEquals(listOf(kept), MarkizaScraper.archiveFromText(MarkizaScraper.archiveToText(listOf(kept))))
+    }
+
+    @Test fun anEpisodeTheProgrammeDoesNotKnowKeepsItsTilesChannel() {
+        val now = java.time.Instant.parse("2026-12-13T12:00:00Z")
+        assertEquals(
+            listOf("klasik:Čarodejnice"),
+            programme.sort(listOf(ep("55-e", "klasik:Čarodejnice", "2026-12-13")), now).map { it.showName }
+        )
+    }
+
     @Test fun everyChannelKnowsItsOwnShows() {
         for (ch in SHOW_CHANNELS) for (show in ch.shows) assertEquals(ch, channelOf(show.name))
         for (ch in MARKIZA_CHANNELS) {

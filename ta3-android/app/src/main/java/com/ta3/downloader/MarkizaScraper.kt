@@ -2,6 +2,7 @@
 
 package com.ta3.downloader
 
+import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -16,11 +17,17 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
  * markiza.sk: "Najnovšie celé epizódy" (https://www.markiza.sk/videa/cele-epizody), newest broadcast first, and the
  * streams of its episodes. Which channel each was on says [MarkizaProgramme]. Everything there plays without signing in and without a subscription.
+ *
+ * The central list only carries about two weeks of the daily flow, so weekly shows lose their older episodes there.
+ * Those still sit free on their show pages, so the feed also merges the sister-channel pages (/klasik, /krimi, … —
+ * their headline episodes) and every show page listed at /relacie ([fetchArchive]). Tiles the site marks for Voyo
+ * (class `-voyo`, link to voyo.markiza.sk) are subscription, never merged.
  */
 object MarkizaScraper {
     private const val TAG = "MarkizaScraper"
@@ -31,6 +38,16 @@ object MarkizaScraper {
     /** The whole list is this many pages at most, whatever the site says. */
     private const val MAX_PAGES = 30
     private const val FRESH_MS = 10 * 60_000L
+    /** Every show the site lists (https://www.markiza.sk/relacie): the registry of the show pages in [fetchArchive]. */
+    private const val INDEX = "$BASE/relacie"
+    /** The show-page archive changes slowly (a weekly show adds an episode a week), so it is kept a day. */
+    private const val ARCHIVE_FRESH_MS = 24 * 60 * 60_000L
+
+    @Volatile private var archiveFile: File? = null
+    fun init(context: Context) { archiveFile = File(context.filesDir, "markiza_archive.txt") }
+
+    /** A show archive just read in this process. */
+    @Volatile private var archiveMemory: Pair<Long, List<Episode>>? = null
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -125,13 +142,14 @@ object MarkizaScraper {
 
     /**
      * Every full episode on the site, newest first. [onFirst] gets the first page's as soon as it is there. Asked again
-     * within [FRESH_MS] it answers from memory. Throws when a page can't be read: a list with a hole would lose shows.
+     * within [FRESH_MS] it answers from memory, unless [force] (the channel page's sync button) re-reads the site and
+     * the show archive at once. Throws when a page can't be read: a list with a hole would lose shows.
      * Channel and time come from the TV programme (/program, [enrich]); episodes it doesn't know keep the channel
      * the list tile named.
      */
-    suspend fun fetchNewest(onFirst: suspend (List<Episode>) -> Unit = {}): List<Episode> = withContext(Dispatchers.IO) {
+    suspend fun fetchNewest(onFirst: suspend (List<Episode>) -> Unit = {}, force: Boolean = false): List<Episode> = withContext(Dispatchers.IO) {
         loading.withLock {
-            last?.takeIf { System.currentTimeMillis() - it.first < FRESH_MS }?.let { return@withLock it.second }
+            if (!force) last?.takeIf { System.currentTimeMillis() - it.first < FRESH_MS }?.let { return@withLock it.second }
             val html = getPatiently(LIST)
             val first = parseList(html, withPicks = true)
             if (first.isEmpty()) throw Exception("No episodes on $LIST")
@@ -141,9 +159,16 @@ object MarkizaScraper {
             val rest = coroutineScope {
                 (2..pages).map { n -> async { gate.withPermit { parseList(getPatiently("$LIST/strana-$n"), withPicks = false) } } }.awaitAll()
             }
+            // The channel pages and the show-page archive only ever add episodes; a source that fails keeps the list.
+            val extra = coroutineScope {
+                val channels = async { gate.withPermit { runCatching { fetchChannelPages() }.getOrElse { AppLogger.w(TAG, "Channel pages failed: ${it.message}"); emptyList() } } }
+                val archive = async { gate.withPermit { fetchArchive(force) } }
+                channels.await() + archive.await()
+            }
             // an episode added meanwhile pushes the others on to the next page
-            enrich((first + rest.flatten()).distinctBy { it.url }).also {
-                AppLogger.i(TAG, "${it.size} episodes on $pages pages")
+            val merged = (first + rest.flatten() + extra).distinctBy { it.url }.sortedByDescending { it.date }
+            enrich(merged).also {
+                AppLogger.i(TAG, "${it.size} episodes on $pages pages + ${extra.size} from channel/show pages (${merged.size} before enrichment)")
                 last = System.currentTimeMillis() to it
             }
         }
@@ -204,7 +229,134 @@ object MarkizaScraper {
     private fun mergeDays(picks: List<Episode>, listed: List<Episode>): List<Episode> =
         (picks + listed).sortedByDescending { it.date }
 
-    private fun parseTile(a: org.jsoup.nodes.Element): Episode? {
+    /**
+     * The free episodes of one sister-channel page (https://www.markiza.sk/klasik and the like), first page only:
+     * its later pages paginate the site's articles, not episodes. The page's own headline carousel is the unnamed
+     * section — those tiles are that channel's; the catch-up sections further down ("Nestihli ste v TV", "Posledná
+     * šanca vidieť") are the same on every page and name no channel. Voyo tiles never pass [parseTile].
+     */
+    internal fun parseChannelPage(html: String, channel: String): List<Episode> {
+        val doc = Jsoup.parse(html, BASE)
+        val out = doc.select("article[data-tracking-tile-asset=episode]").mapNotNull { a ->
+            parseTile(a, defaultChannel = if (sectionNameOf(a).isEmpty()) channel else "markiza")
+        }.distinctBy { it.url }
+        AppLogger.i(TAG, "parseChannelPage($channel): ${out.size} episodes")
+        return out
+    }
+
+    /**
+     * One show's page (https://www.markiza.sk/relacie/<show>): the free episodes of its own newest list,
+     * "Najnovšie videá …". Every other section there is recommendations, catch-up or Voyo and is left out;
+     * [parseTile] already drops the Voyo tiles inside the list itself.
+     */
+    internal fun parseShowPage(html: String): List<Episode> {
+        val doc = Jsoup.parse(html, BASE)
+        val out = doc.select("article[data-tracking-tile-asset=episode]")
+            .filter { sectionNameOf(it).startsWith("Najnovšie videá") }
+            .mapNotNull { parseTile(it) }.distinctBy { it.url }
+        AppLogger.i(TAG, "parseShowPage: ${out.size} episodes")
+        return out
+    }
+
+    /** The address of every show at [INDEX], as its slug, in the order the site lists them. */
+    internal fun parseShowSlugs(html: String): List<String> {
+        val doc = Jsoup.parse(html, BASE)
+        val slug = Regex("""/relacie/([a-z0-9-]+)/?$""")
+        return doc.select("a[data-tracking-tile-asset=show][href]")
+            .mapNotNull { slug.find(it.attr("abs:href"))?.groupValues?.get(1) }.distinct()
+    }
+
+    /** The sister-channel pages (all but Markíza itself, which has none). A page that fails adds nothing. */
+    private suspend fun fetchChannelPages(): List<Episode> = coroutineScope {
+        val gate = Semaphore(3)
+        MARKIZA_CHANNELS.filter { it.key != "markiza" }.map { ch ->
+            async {
+                gate.withPermit {
+                    runCatching { parseChannelPage(getPatiently("$BASE/${ch.key}"), ch.key) }
+                        .onFailure { AppLogger.w(TAG, "Channel page ${ch.key} failed: ${it.message}") }
+                        .getOrDefault(emptyList())
+                }
+            }
+        }.awaitAll().flatten()
+    }
+
+    /**
+     * Every show's newest free episodes, from the show pages [INDEX] lists — the archive the central list loses
+     * weekly shows from. Kept on the phone for [ARCHIVE_FRESH_MS] (the site is read again only when it is older);
+     * an old copy beats none when the site fails, and never throws: [fetchNewest] keeps the central list without it.
+     */
+    private suspend fun fetchArchive(force: Boolean = false): List<Episode> {
+        val now = System.currentTimeMillis()
+        if (!force) archiveMemory?.takeIf { now - it.first in 0 until ARCHIVE_FRESH_MS }?.let { return it.second }
+        val f = archiveFile
+        val kept = f?.takeIf { it.exists() }?.let { runCatching { archiveFromText(it.readText()) }.getOrNull() }?.takeIf { it.isNotEmpty() }
+        if (!force && kept != null && now - f.lastModified() in 0 until ARCHIVE_FRESH_MS) {
+            archiveMemory = now to kept
+            return kept
+        }
+        return try {
+            val slugs = parseShowSlugs(getPatiently(INDEX))
+            if (slugs.isEmpty()) throw Exception("No shows at $INDEX")
+            val gate = Semaphore(3)
+            val episodes = coroutineScope {
+                slugs.map { slug ->
+                    async {
+                        gate.withPermit {
+                            runCatching { parseShowPage(getPatiently("$BASE/relacie/$slug", tries = 2)) }
+                                .onFailure { AppLogger.w(TAG, "Show page $slug failed: ${it.message}") }
+                                .getOrDefault(emptyList())
+                        }
+                    }
+                }.awaitAll().flatten()
+            }.distinctBy { it.url }
+            if (episodes.isEmpty()) throw Exception("No episodes in the show archive")
+            f?.writeText(archiveToText(episodes))
+            archiveMemory = System.currentTimeMillis() to episodes
+            AppLogger.i(TAG, "archive: ${episodes.size} episodes from ${slugs.size} shows")
+            episodes
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "Show archive not read, keeping the kept copy: ${e.message}")
+            kept ?: emptyList()
+        }
+    }
+
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+    private fun unesc(s: String): String {
+        val out = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length) {
+                out.append(when (s[i + 1]) { 'n' -> '\n'; 't' -> '\t'; else -> s[i + 1] })
+                i += 2
+            } else out.append(s[i++])
+        }
+        return out.toString()
+    }
+
+    internal fun archiveToText(episodes: List<Episode>) = episodes.joinToString("\n") { e ->
+        listOf(e.title, e.date, e.url, e.showName, e.durationSeconds.toString(), e.thumbnailUrl.orEmpty()).joinToString("\t") { esc(it) }
+    }
+
+    internal fun archiveFromText(text: String): List<Episode> = text.lines().filter { it.isNotBlank() }.mapNotNull { line ->
+        val p = line.split('\t').map(::unesc)
+        if (p.size < 6) null else Episode(title = p[0], date = p[1], url = p[2], showName = p[3], durationSeconds = p[4].toIntOrNull() ?: 0, thumbnailUrl = p[5].ifEmpty { null })
+    }
+
+    /** The tracking name of the section holding [a] ("" when the site leaves the section unnamed, e.g. a channel's headline). */
+    internal fun sectionNameOf(a: org.jsoup.nodes.Element): String =
+        a.closest("[data-tracking-section-name]")?.attr("data-tracking-section-name") ?: ""
+
+    /**
+     * [defaultChannel] is the channel of the page the tile was found on, used when the tile names none and the
+     * caller knows the tile is that channel's own (a channel page's headline); the programme mapping can still
+     * correct it later. Tiles the site marks for Voyo — class `-voyo`, or in a Voyo section, linking off to
+     * voyo.markiza.sk — are subscription, never episodes of the free feed.
+     */
+    private fun parseTile(a: org.jsoup.nodes.Element, defaultChannel: String = "markiza"): Episode? {
+        if (a.className().split(Regex("\\s+")).any { it.contains("voyo", ignoreCase = true) }) return null
+        if (sectionNameOf(a).contains("Voyo")) return null
         val url = a.selectFirst("a.img[href]")?.attr("abs:href")?.takeIf(::isEpisodeUrl) ?: return null
         val show = a.attr("data-tracking-tile-show-name").trim().ifEmpty { return null }
         val name = a.attr("data-tracking-tile-name").trim()
@@ -214,7 +366,7 @@ object MarkizaScraper {
         // and a showName channelOf() can't recognise makes the show invisible in its tab. Normalise to a known
         // channel key, else fall back to Markíza (the programme mapping can still correct it later).
         val rawChannel = a.attr("data-tracking-tile-channel").trim()
-        val channel = channelKey(rawChannel) ?: "markiza"
+        val channel = channelKey(rawChannel) ?: defaultChannel
 
         return Episode(
             // news are called by their day alone

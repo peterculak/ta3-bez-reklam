@@ -47,6 +47,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("grid_view", true)
         set(v) = prefs.edit { putBoolean("grid_view", v) }
 
+    /** How channel pages order their shows ([ShowsSort.ordinal]); absent means the newest first. */
+    var showsSort: ShowsSort
+        get() = ShowsSort.entries.getOrElse(prefs.getInt("shows_sort", ShowsSort.NEWEST.ordinal)) { ShowsSort.NEWEST }
+        set(v) = prefs.edit { putInt("shows_sort", v.ordinal) }
+
     /** Stiahnuté's tip about swiping a row to delete it has been read or followed. */
     var swipeTipSeen: Boolean
         get() = prefs.getBoolean("swipe_delete_tip_seen", false)

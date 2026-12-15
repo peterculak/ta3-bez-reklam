@@ -127,6 +127,10 @@ data class UiState(
     val showPictures: Map<String, String> = emptyMap(),
     /** Channel whose "Play all" queue is being put together. */
     val playAllLoading: Tab? = null,
+    /** Key of the feed a manual sync (a Markíza channel page's button) is re-reading the site for, null when none. */
+    val feedSyncing: String? = null,
+    /** How channel pages order their shows. */
+    val showsSort: ShowsSort = ShowsSort.NEWEST,
     /** Stiahnuté's channel pill (null = all). */
     val downloadsChannel: String? = null,
     /** Where Nastavenia was opened from by a notice: back leads there. */
@@ -163,6 +167,17 @@ enum class Dest { HOME, CHANNELS, DOWNLOADED, SEARCH, SETTINGS }
 
 /** One show of a channel, whatever the source: its key (Episode.showName) and its name on screen. */
 data class ShowRef(val channel: Tab, val name: String, val title: String)
+
+/** How a channel page orders its shows. [NEWEST] is the order they arrive in: the show with the newest episode first. */
+enum class ShowsSort(val label: String) {
+    NAME_ASC("Podľa názvu A–Z"), NAME_DESC("Podľa názvu Z–A"), NEWEST("Najnovšie")
+}
+
+internal fun List<ShowRef>.sortedFor(sort: ShowsSort): List<ShowRef> = when (sort) {
+    ShowsSort.NEWEST -> this
+    ShowsSort.NAME_ASC -> sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale("sk"))) { it.title })
+    ShowsSort.NAME_DESC -> sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale("sk"))) { it.title }).reversed()
+}
 
 enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24, MARKIZA, DOMA, DAJTO, KRIMI, KLASIK }
 
@@ -212,6 +227,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             prehrajPassword = settings.prehrajPassword,
             loggingEnabled = settings.loggingEnabled,
             gridView = settings.gridView,
+            showsSort = settings.showsSort,
             swipeTip = !settings.swipeTipSeen,
             downloadedFiles = FirstFrame.downloads().orEmpty()
         ).let { st ->
@@ -368,6 +384,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setGridView(grid: Boolean) {
         settings.gridView = grid
         _state.update { it.copy(gridView = grid) }
+    }
+
+    fun setShowsSort(sort: ShowsSort) {
+        settings.showsSort = sort
+        _state.update { it.copy(showsSort = sort) }
     }
 
     /** Shows of a channel, in the user's order; empty for channels that are not lists of shows (JOJ archív, Prehraj). */
@@ -571,10 +592,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Loads [feed], and with it which shows its channels have. The list kept from last time stays until the fresh one
      * is whole and in order, so nothing on the page moves twice.
      */
-    private fun loadNewest(feed: NewestFeed) {
-        if (newestJobs[feed.key]?.isActive == true) return
+    /** The channel page's sync button: re-read the feed's site now, caches aside. Only feeds have one. */
+    fun syncFeed(tab: Tab) {
+        val feed = channelAt(tab)?.feed ?: return
+        if (_state.value.feedSyncing == feed.key) return
+        loadNewest(feed, force = true)
+    }
+
+    private fun loadNewest(feed: NewestFeed, force: Boolean = false) {
+        if (newestJobs[feed.key]?.isActive == true) {
+            if (!force) return
+            newestJobs[feed.key]?.cancel()
+        }
         val app = getApplication<Application>()
-        AppLogger.i("MainViewModel", "loadNewest: ${feed.title} (${feed.key})")
+        AppLogger.i("MainViewModel", "loadNewest: ${feed.title} (${feed.key})${if (force) " (forced)" else ""}")
+        if (force) _state.update { it.copy(feedSyncing = feed.key) }
         newestJobs[feed.key] = viewModelScope.launch {
             val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }.ifEmpty { null }
             suspend fun put(list: List<Episode>, done: Boolean) {
@@ -588,13 +620,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 backfillThumbnails(ordered)
             }
             try {
-                put(feed.load(onFirst = { if (known == null) put(it, done = false) }), done = true)
+                put(feed.load(onFirst = { if (known == null) put(it, done = false) }, force = force), done = true)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 AppLogger.w("MainViewModel", "${feed.title} failed: ${e.message}")
-                // nothing to show and nothing to wait for
-                _state.update { st -> st.copy(newest = feed.channels.associate { it.tab to emptyList<Episode>() } + st.newest) }
+                // nothing to show and nothing to wait for; what is already shown stays when there is some
+                if (known == null) _state.update { st -> st.copy(newest = feed.channels.associate { it.tab to emptyList<Episode>() } + st.newest) }
+            } finally {
+                if (force) _state.update { st -> if (st.feedSyncing == feed.key) st.copy(feedSyncing = null) else st }
             }
         }
     }

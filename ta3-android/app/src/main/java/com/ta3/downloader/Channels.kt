@@ -91,12 +91,12 @@ abstract class NewestFeed(
      * The newest first, each with the show of its channel ([ShowChannel.show]); one that was on two channels is there
      * for both. [onFirst] gets the first of them while the rest load.
      */
-    abstract suspend fun load(onFirst: suspend (List<Episode>) -> Unit = {}): List<Episode>
+    abstract suspend fun load(onFirst: suspend (List<Episode>) -> Unit = {}, force: Boolean = false): List<Episode>
 }
 
 /** Every full episode markiza.sk has free now, about two weeks of them. */
 object MarkizaFeed : NewestFeed("markiza", "Nestihli ste v TV") {
-    override suspend fun load(onFirst: suspend (List<Episode>) -> Unit) = MarkizaScraper.fetchNewest(onFirst)
+    override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean) = MarkizaScraper.fetchNewest(onFirst, force)
 }
 
 /** One of the channels of markiza.sk; [key] is what the site calls it in its TV programme. Played and downloaded by hand only. */
