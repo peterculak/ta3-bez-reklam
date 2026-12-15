@@ -202,11 +202,14 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
     DisposableEffect(activity, open) {
         if (activity == null || !open) return@DisposableEffect onDispose {}
         var ready = true
+        val hold = SidewaysHold()
         val turns = object : android.view.OrientationEventListener(activity) {
             override fun onOrientationChanged(degrees: Int) {
-                if (degrees == ORIENTATION_UNKNOWN) return
-                if (heldUpright(degrees)) ready = true
-                else if (ready && heldSideways(degrees) && c.playWhenReady && c.mediaItemCount > 0 && autoRotates(activity) &&
+                // every sample goes through the hold, so leaving the sideways band (or the phone going flat,
+                // degrees unknown) restarts the wait: a passing tilt no longer opens full screen on its own
+                val settled = hold.on(degrees)
+                if (degrees != ORIENTATION_UNKNOWN && heldUpright(degrees)) ready = true
+                else if (ready && settled && c.playWhenReady && c.mediaItemCount > 0 && autoRotates(activity) &&
                     lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) { ready = false; fullScreen() }
             }
         }
