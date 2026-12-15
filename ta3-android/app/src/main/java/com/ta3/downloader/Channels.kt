@@ -253,6 +253,11 @@ fun inOrder(episodes: List<Episode>, byTime: Boolean = true): List<Episode> =
  * before, and sorting by date would put tomorrow's Teleráno ahead of tonight's news. Undated ones stay (they sort
  * last), as do dates that don't parse. Tomorrow they are picked up again like any new episode.
  */
+private val EPISODE_ID = Regex("""(?:video-epizoda|archiv/\d+)/(\d+)""")
+
+/** The episode's number in its site's own sequence (Markíza's video-epizoda id, STVR's archive id), 0 when its address has none. */
+internal fun episodeIdOf(url: String): Long = EPISODE_ID.find(url)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+
 internal fun airedByNow(episodes: List<Episode>): List<Episode> {
     val today = java.time.LocalDate.now()
     return episodes.filter { e ->

@@ -168,11 +168,17 @@ object MarkizaScraper {
                 channels.await() + archive.await()
             }
             // an episode added meanwhile pushes the others on to the next page; tomorrow's already-published episodes are not newest yet
-            val rankByUrl = extra.groupBy({ it.url }, { it.channelRank }).mapValues { (_, ranks) -> ranks.minOrNull() ?: Int.MAX_VALUE }
-            val merged = airedByNow((first + rest.flatten() + extra).distinctBy { it.url })
-                .map { e -> if (e.channelRank == Int.MAX_VALUE) rankByUrl[e.url]?.let { r -> e.copy(channelRank = r) } ?: e else e }
-                .sortedByDescending { it.date }
-            enrich(merged, forceProgramme = true).also {
+            val merged = airedByNow((first + rest.flatten() + extra).distinctBy { it.url }).sortedByDescending { it.date }
+            // the channel page that headlines an episode is authoritative for it: once the programme has settled
+            // each episode's channel, its headline place (and that page's date for it) apply within that channel only
+            val headlineByChannelId = extra.filter { it.channelRank != Int.MAX_VALUE && episodeIdOf(it.url) > 0 }
+                .groupBy { channelOf(it.showName)?.key to episodeIdOf(it.url) }
+                .mapValues { (_, list) -> list.minByOrNull { it.channelRank }!! }
+            val ranked = enrich(merged, forceProgramme = true).map { e ->
+                val x = headlineByChannelId[channelOf(e.showName)?.key to episodeIdOf(e.url)] ?: return@map e
+                e.copy(date = x.date.ifBlank { e.date }, channelRank = x.channelRank)
+            }
+            airedByNow(ranked).sortedByDescending { it.date }.also {
                 AppLogger.i(TAG, "${it.size} episodes on $pages pages + ${extra.size} from channel/show pages (${merged.size} before enrichment)")
                 last = System.currentTimeMillis() to it
             }
@@ -302,8 +308,12 @@ object MarkizaScraper {
      */
     internal fun parseChannelPage(html: String, channel: String): List<Episode> {
         val doc = Jsoup.parse(html, BASE)
+        var headline = 0
         val out = doc.select("article[data-tracking-tile-asset=episode]").mapNotNull { a ->
-            parseTile(a, defaultChannel = if (sectionNameOf(a).isEmpty()) channel else "markiza")
+            val isHeadline = sectionNameOf(a).isEmpty()
+            val ep = parseTile(a, defaultChannel = if (isHeadline) channel else "markiza") ?: return@mapNotNull null
+            // only the headline carousel's places rank (among themselves); the shared catch-up rails are the central list's business
+            if (isHeadline) ep.copy(channelRank = headline++) else ep
         }.distinctBy { it.url }
         AppLogger.i(TAG, "parseChannelPage($channel): ${out.size} episodes")
         return out
@@ -337,7 +347,7 @@ object MarkizaScraper {
         MARKIZA_CHANNELS.filter { it.key != "markiza" }.map { ch ->
             async {
                 gate.withPermit {
-                    runCatching { parseChannelPage(getPatiently("$BASE/${ch.key}"), ch.key).mapIndexed { i, e -> e.copy(channelRank = i) } }
+                    runCatching { parseChannelPage(getPatiently("$BASE/${ch.key}"), ch.key) }
                         .onFailure { AppLogger.w(TAG, "Channel page ${ch.key} failed: ${it.message}") }
                         .getOrDefault(emptyList())
                 }

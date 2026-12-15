@@ -164,6 +164,9 @@ class MarkizaScraperTest {
         val all = MarkizaScraper.parseChannelPage(html, "klasik")
         assertEquals(listOf("klasik:Čarodejnice", "markiza:Polícia Chicago"), all.map { it.showName })
         assertFalse(all.any { it.url.contains("voyo") })
+        // only the headline carousel's places rank; the shared rail's don't
+        assertEquals(0, all[0].channelRank)
+        assertEquals(Int.MAX_VALUE, all[1].channelRank)
     }
 
     @Test fun aShowPageCarriesOnlyItsOwnFreeEpisodes() {
