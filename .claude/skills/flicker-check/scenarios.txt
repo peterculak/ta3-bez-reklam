@@ -4,7 +4,7 @@
 # Q = force-stop the app; A = start it; P = pause. Positions are for a Pixel 6 (1080x2400, font scale 1.5).
 tabs | H; sleep 1; K; sleep 1.5; D; sleep 1.5; K; sleep 1.5; D; sleep 1.5; H; sleep 1.5; D; sleep 1.5; K; sleep 1; E 'Jednotka'
 cold | Q; sleep 0.5; A; sleep 4; K; sleep 1.5; D; sleep 2; S; sleep 1.5; N; sleep 1.5; H; sleep 1.5; D; sleep 1.5; E 'Vymazať všetko'
-shows | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 552; sleep 2; t 282 1437; sleep 4; B; sleep 1.5; B; sleep 1.5; t 780 1040; sleep 2; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; E 'JOJ archív'
+shows | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 552; sleep 2; t 282 1437; sleep 4; B; sleep 1.5; B; sleep 1.5; t 780 1040; sleep 2; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; E 'JOJ24'
 channels | K; sleep 1; t 258 1040; sleep 2; t 800 1400; sleep 4; B; sleep 1.5; B; sleep 1.5; t 258 1520; sleep 1.5; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; t 258 2000; sleep 4; t 220 1350; sleep 6; B; sleep 1.5; B; sleep 1; E 'Jednotka'
 pills | D; sleep 1.2; E 'Vymazať všetko'; t 420 880; sleep 1.5; t 660 880; sleep 1.5; t 100 880; sleep 1.5; K; sleep 1; D; sleep 1.2; t 420 880; sleep 1.2; t 100 880; sleep 1.2
 fast | H; sleep 1; K; D; H; S; N; D; K; D; K; H; D; S; H; sleep 1.5; D; sleep 0.05; K; sleep 0.05; D; sleep 2; E 'Vymazať všetko'
@@ -24,7 +24,7 @@ browse | Q; sleep 0.5; A; sleep 2; K; sleep 1; t 258 2000; sleep 4; t 1060 930; 
 @tile growjoj+growback+channels posterR 555,1098,1034,1832
 @page top 0,0,1080,607
 # grow: a show's tile to its page and back; growjoj: a JOJ poster's
-grow | K; sleep 1; t 258 552; sleep 2; E Relácie; t 282 1437; sleep 2; B; sleep 1.5; t 796 1437; sleep 2; B; sleep 1.5; t 282 1850; sleep 2; B; sleep 1.5; B; sleep 1; E 'JOJ archív'
+grow | K; sleep 1; t 258 552; sleep 2; E Relácie; t 282 1437; sleep 2; B; sleep 1.5; t 796 1437; sleep 2; B; sleep 1.5; t 282 1850; sleep 2; B; sleep 1.5; B; sleep 1; E 'JOJ24'
 growjoj | K; sleep 1; t 258 1040; sleep 2; E 'Hľadať relácie'; t 800 1400; sleep 2.5; B; sleep 1.5; t 282 1400; sleep 2.5; B; sleep 1.5; E 'Hľadať relácie'
 # growback: Back in the middle of opening, at different moments, then the tile again in the middle of going back
 growback | K; sleep 1; t 258 552; sleep 2; t 282 1437; B; sleep 1.5; t 282 1437; sleep 0.06; B; sleep 1.5; t 282 1437; sleep 0.12; B; sleep 1.5; t 282 1437; sleep 1.5; B; sleep 0.05; t 282 1437; sleep 1.5; B; sleep 1.5; B; sleep 1; t 258 1040; sleep 2; t 800 1400; sleep 2.5; B; sleep 1.5; t 800 1400; sleep 0.06; B; sleep 1.5; t 800 1400; sleep 0.12; B; sleep 1.5; E 'Hľadať relácie'
