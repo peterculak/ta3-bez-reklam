@@ -2,10 +2,10 @@
 # B = Back; T 'text' = tap the thing with this text or description; E 'text' = stop unless this is on the screen (the taps went astray);
 # the checks of a test, FAIL if not so: HAS 'text', NOT 'text', PLAYS, QUIET (the app's player; cards that play silently don't count);
 # Q = force-stop the app; A = start it; P = pause. Positions are for a Pixel 6 (1080x2400, font scale 1.5).
-tabs | H; sleep 1; K; sleep 1.5; D; sleep 1.5; K; sleep 1.5; D; sleep 1.5; H; sleep 1.5; D; sleep 1.5; K; sleep 1; E 'JOJ archív'
+tabs | H; sleep 1; K; sleep 1.5; D; sleep 1.5; K; sleep 1.5; D; sleep 1.5; H; sleep 1.5; D; sleep 1.5; K; sleep 1; E 'Jednotka'
 cold | Q; sleep 0.5; A; sleep 4; K; sleep 1.5; D; sleep 2; S; sleep 1.5; N; sleep 1.5; H; sleep 1.5; D; sleep 1.5; E 'Vymazať všetko'
-shows | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 552; sleep 2; t 282 1437; sleep 4; B; sleep 1.5; B; sleep 1.5; t 780 1040; sleep 2; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; E 'JOJ archív'
-channels | K; sleep 1; t 258 1040; sleep 2; t 800 1400; sleep 4; B; sleep 1.5; B; sleep 1.5; t 258 1520; sleep 1.5; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; t 258 2000; sleep 4; t 220 1350; sleep 6; B; sleep 1.5; B; sleep 1; E 'JOJ archív'
+shows | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 552; sleep 2; t 282 1437; sleep 4; B; sleep 1.5; B; sleep 1.5; t 780 1040; sleep 2; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; E 'JOJ24'
+channels | K; sleep 1; t 258 1040; sleep 2; t 800 1400; sleep 4; B; sleep 1.5; B; sleep 1.5; t 258 1520; sleep 1.5; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; t 258 2000; sleep 4; t 220 1350; sleep 6; B; sleep 1.5; B; sleep 1; E 'Jednotka'
 pills | D; sleep 1.2; E 'Vymazať všetko'; t 420 880; sleep 1.5; t 660 880; sleep 1.5; t 100 880; sleep 1.5; K; sleep 1; D; sleep 1.2; t 420 880; sleep 1.2; t 100 880; sleep 1.2
 fast | H; sleep 1; K; D; H; S; N; D; K; D; K; H; D; S; H; sleep 1.5; D; sleep 0.05; K; sleep 0.05; D; sleep 2; E 'Vymazať všetko'
 back | H; sleep 1; K; sleep 1; t 258 552; sleep 0.02; B; sleep 1.2; t 258 552; sleep 1.2; t 282 1437; B; sleep 1.5; B; sleep 1.2; D; sleep 0.1; B; sleep 1.5; D; sleep 1; input keyevent 3; sleep 1.5; A; sleep 2; E 'Vymazať všetko'
@@ -24,12 +24,12 @@ browse | Q; sleep 0.5; A; sleep 2; K; sleep 1; t 258 2000; sleep 4; t 1060 930; 
 @tile growjoj+growback+channels posterR 555,1098,1034,1832
 @page top 0,0,1080,607
 # grow: a show's tile to its page and back; growjoj: a JOJ poster's
-grow | K; sleep 1; t 258 552; sleep 2; E Relácie; t 282 1437; sleep 2; B; sleep 1.5; t 796 1437; sleep 2; B; sleep 1.5; t 282 1850; sleep 2; B; sleep 1.5; B; sleep 1; E 'JOJ archív'
+grow | K; sleep 1; t 258 552; sleep 2; E Relácie; t 282 1437; sleep 2; B; sleep 1.5; t 796 1437; sleep 2; B; sleep 1.5; t 282 1850; sleep 2; B; sleep 1.5; B; sleep 1; E 'JOJ24'
 growjoj | K; sleep 1; t 258 1040; sleep 2; E 'Hľadať relácie'; t 800 1400; sleep 2.5; B; sleep 1.5; t 282 1400; sleep 2.5; B; sleep 1.5; E 'Hľadať relácie'
 # growback: Back in the middle of opening, at different moments, then the tile again in the middle of going back
 growback | K; sleep 1; t 258 552; sleep 2; t 282 1437; B; sleep 1.5; t 282 1437; sleep 0.06; B; sleep 1.5; t 282 1437; sleep 0.12; B; sleep 1.5; t 282 1437; sleep 1.5; B; sleep 0.05; t 282 1437; sleep 1.5; B; sleep 1.5; B; sleep 1; t 258 1040; sleep 2; t 800 1400; sleep 2.5; B; sleep 1.5; t 800 1400; sleep 0.06; B; sleep 1.5; t 800 1400; sleep 0.12; B; sleep 1.5; E 'Hľadať relácie'
 # growhome: a show opened from Home's row goes back to its channel
-growhome | Q; sleep 0.5; A; sleep 4; input swipe 540 1900 540 900 600; sleep 1.5; t 282 1300; sleep 2; B; sleep 1.5; E Relácie; H; sleep 1.5
+growhome | Q; sleep 0.5; A; sleep 4; K; sleep 1.5; T 'Jednotka'; sleep 2; T '5 proti 5'; sleep 2; B; sleep 1.5; E 'Relácie'; H; sleep 1.5
 # cards: a show's cards play one after the other as they are scrolled into view, back again, and one grows into the player;
 # cardsjoj: a JOJ show, whose cards are under a top picture. Video playing is reported as changes: look at the pictures
 cards | K; sleep 1; t 258 552; sleep 2; E Relácie; t 282 1437; sleep 4; input swipe 540 1700 540 900 600; sleep 4; input swipe 540 900 540 1700 600; sleep 3; t 540 1600; sleep 3; B; sleep 1.5; T 'Zavrieť'; sleep 1.5; B; sleep 1; E Relácie
@@ -37,7 +37,7 @@ cardsjoj | K; sleep 1; t 258 1040; sleep 2; E 'Hľadať relácie'; t 800 1400; s
 # gridlist: grid to list and back, on Kanály and on a channel, with a show opened from the list. It begins and ends as a grid
 gridlist | K; sleep 1; T 'Zobraziť ako zoznam'; sleep 1; T 'Zobraziť ako mriežku'; sleep 1; T 'TA3'; sleep 1.2; T 'Zobraziť ako zoznam'; sleep 1; T 'Téma dňa'; sleep 1.5; B; sleep 1; T 'Zobraziť ako mriežku'; sleep 1; E 'Relácie'
 # intochannel: a channel's tile into the picture on top of its page and back: one per kind of page, then from the list
-intochannel | K; sleep 1; T 'TA3'; sleep 1.2; E 'Relácie'; B; sleep 1.2; T 'YouTube'; sleep 1.2; B; sleep 1.2; T 'JOJ archív'; sleep 1.5; B; sleep 1.2; T 'Prehraj.to'; sleep 3; B; sleep 1.2; T 'Zobraziť ako zoznam'; sleep 1; T 'STVR'; sleep 1.2; B; sleep 1.2; T 'Zobraziť ako mriežku'; sleep 1; E 'JOJ archív'
+intochannel | K; sleep 1; T 'TA3'; sleep 1.2; E 'Relácie'; B; sleep 1.2; T 'Markíza'; sleep 1.2; B; sleep 1.2; T 'Klasik'; sleep 1.5; B; sleep 1.2; T 'Jednotka'; sleep 1.5; B; sleep 1.2; T 'Zobraziť ako zoznam'; sleep 1; T 'Dvojka'; sleep 1.2; B; sleep 1.2; T 'Zobraziť ako mriežku'; sleep 1; E 'Jednotka'
 # again: an episode closed in the small player: the page stays quiet; opened again its cards are still while the top picture
 # plays, and the first one plays once it is scrolled to. Moves the user's place in the newest episode
 again | K; sleep 1; T 'TA3'; sleep 1.5; T 'Téma dňa'; sleep 4; t 540 1650; sleep 4; B; sleep 2; T 'Zavrieť'; sleep 4; NOT 'Zapnúť zvuk'; B; sleep 1.5; T 'Téma dňa'; sleep 3; NOT 'Zapnúť zvuk'; input swipe 540 1700 540 1100 500; sleep 4; HAS 'Zapnúť zvuk'

@@ -35,7 +35,7 @@ class AppSettings(context: Context) {
         prefs.edit { putInt("min_duration_$showName", minutes) }
 
     /** The shows of [channel] that are downloaded by themselves. */
-    fun enabledShows(channel: ShowChannel): List<Show> = channel.shows.filter { isShowEnabled(it.name) }
+    fun enabledShows(channel: ShowChannel): List<Show> = channel.autoShows.filter { isShowEnabled(it.name) }
 
     fun enabledYouTubeChannels(): List<YouTubeChannel> =
         CustomChannelManager.getAllYouTubeChannels().filter { isShowEnabled(it.name) }

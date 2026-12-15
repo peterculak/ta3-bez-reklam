@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.ChannelLogos
 import com.ta3.downloader.MainViewModel
-import com.ta3.downloader.MarkizaFeed
+import com.ta3.downloader.R
 import com.ta3.downloader.ShowsSort
 import com.ta3.downloader.sortedFor
 import com.ta3.downloader.ShowRef
@@ -65,7 +65,7 @@ fun channelsOf(state: UiState): List<Tab> = state.mainTabs.filter { tab ->
 fun channelName(tab: Tab): String = when (tab) {
     Tab.YOUTUBE -> "YouTube"
     Tab.JOJ24 -> "JOJ24"
-    Tab.JOJ -> "JOJ archív"
+    Tab.JOJ -> "JOJ"
     Tab.PREHRAJ -> "Prehraj.to"
     Tab.DOWNLOADS -> "Stiahnuté"
     Tab.SETTINGS -> "Nastavenia"
@@ -75,6 +75,7 @@ fun channelName(tab: Tab): String = when (tab) {
 /** The channel's logo, or null. */
 fun channelLogo(tab: Tab, vm: MainViewModel): Any? = when (tab) {
     Tab.PREHRAJ -> ChannelLogos.fixedLogo("prehraj")
+    Tab.JOJ -> R.drawable.logo_joj
     else -> channelAt(tab)?.logo ?: vm.showsOf(tab).firstOrNull()?.let { ChannelLogos.fixedLogo(it.name) }
 }
 
@@ -371,7 +372,7 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     val header: @Composable (Dp) -> Unit = { pad ->
         Column(Modifier.fillMaxWidth().padding(horizontal = pad).morphSame("header")) {
             LogoHeading(logo, channelName(tab), showCount(shows.size)) {
-                if (channelAt(tab)?.feed === MarkizaFeed) SyncFeedButton(syncing = state.feedSyncing == MarkizaFeed.key) { vm.syncFeed(tab) }
+                channelAt(tab)?.feed?.let { feed -> SyncFeedButton(syncing = state.feedSyncing == feed.key) { vm.syncFeed(tab) } }
             }
             PlayAllButton(loading = state.playAllLoading == tab) { vm.playChannel(context, tab) }
             UnderPlay { Text("Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }

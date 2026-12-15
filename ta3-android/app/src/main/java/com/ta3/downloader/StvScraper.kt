@@ -1,20 +1,58 @@
 package com.ta3.downloader
 
+import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
+import java.io.File
 import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+/**
+ * stvr.sk: the whole free archive (https://www.stvr.sk/televizia/archiv), newest episode of every show of its
+ * channels (Jednotka, Dvojka, :24, Šport — [StvScraper.parseArchiveFilters] reads them and the archive's letters
+ * from the page itself), and the episodes of one show from its calendar.
+ */
 object StvScraper {
+
+    const val BASE = "https://www.stvr.sk"
+    private const val TAG = "StvScraper"
+    private const val ARCHIVE_PAGE = "$BASE/televizia/archiv"
+    private const val FEED_FRESH_MS = 10 * 60_000L
+    /** The discovered archive changes slowly, so it is kept a day (like Markíza's). */
+    private const val ARCHIVE_FRESH_MS = 24 * 60 * 60_000L
+    /** How many months back a discovered episode's date is looked for in its show's calendar. */
+    private const val DATE_MONTHS = 3
+
+    @Volatile private var archiveFile: File? = null
+    fun init(context: Context) { archiveFile = File(context.filesDir, "stvr_archive.txt") }
+
+    /** An archive just read in this process. */
+    @Volatile private var archiveMemory: Pair<Long, List<Episode>>? = null
+    private val loading = Mutex()
+    @Volatile private var last: Pair<Long, List<Episode>>? = null
+
+    /** Show name (as in [Episode.showName]) -> its series id in /televizia/archiv/<id>: a show page's address. */
+    private val seriesIdByShowName = ConcurrentHashMap<String, String>()
+
+    internal fun seriesIdFor(showName: String): String? = seriesIdByShowName[showName]
+
+    internal fun seriesIdIn(episodeUrl: String): String? =
+        Regex("""televizia/archiv/(\d+)/\d+""").find(episodeUrl)?.groupValues?.get(1)
 
     private val UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     private val gson = Gson()
@@ -34,6 +72,15 @@ object StvScraper {
             if (!resp.isSuccessful) throw Exception("HTTP ${resp.code} for $url")
             resp.body?.string() ?: ""
         }
+    }
+
+    /** The archive's server fails now and then for a moment, then answers. */
+    private suspend fun getPatiently(url: String, tries: Int = 2): String {
+        for (n in 1 until tries) try { return get(url) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            AppLogger.w(TAG, "Try $n: ${e.message}")
+            delay(n * 1000L)
+        }
+        return get(url)
     }
 
     /**
@@ -109,68 +156,283 @@ object StvScraper {
     internal suspend fun fetchTime(episode: Episode): String =
         BroadcastTimes.page(client, episode.url, UA)?.let { parseTime(it, episode.date) } ?: ""
 
-    suspend fun fetchEpisodes(show: Show, maxPages: Int = 5): List<Episode> = withContext(Dispatchers.IO) {
-        val showId = show.url.substringAfterLast("/")
-        val episodes = mutableListOf<Episode>()
+    // ─── The whole archive (the feed) ──────────────────────────────────────────
 
-        val cal = Calendar.getInstance()
+    /** What the archive page itself says: where its list is loaded from, its channels and its letters. */
+    internal data class ArchiveFilters(
+        /** Where a filtered list comes from ("/chunk/tv-archiv"), as the page names it. */
+        val chunkUrl: String,
+        /** The page's own base params for that list ("charindex=001:008&path_url=televizia/archiv"). */
+        val baseParams: String,
+        /** (the site's channel value, its name) for every channel button: ("1", "Jednotka") and the like. */
+        val channels: List<Pair<String, String>>,
+        /** Every letter button's value ("9" for 0-9, then a-z), in the page's order. */
+        val letters: List<String>
+    )
 
-        for (monthOffset in 0 until maxPages) {
-            val year = cal.get(Calendar.YEAR)
-            val month = cal.get(Calendar.MONTH) + 1  // 1-indexed
+    internal fun parseArchiveFilters(html: String): ArchiveFilters? {
+        val doc = Jsoup.parse(html, BASE)
+        val results = doc.selectFirst("#tv-archiv-results") ?: return null
+        fun labelOf(b: org.jsoup.nodes.Element): String =
+            b.attr("aria-label").removePrefix("Zobraziť: ").ifBlank { b.attr("data-datalayer-item") }.trim()
+        val channels = doc.select("[data-archive-filter=ch] [data-filter-value]")
+            .map { it.attr("data-filter-value") to labelOf(it) }
+            .filter { it.first.isNotEmpty() }.distinctBy { it.first }
+        val letters = doc.select("[data-archive-filter=l] [data-filter-value]")
+            .map { it.attr("data-filter-value") }.filter { it.isNotEmpty() }.distinct()
+        return ArchiveFilters(
+            chunkUrl = results.attr("data-chunk-url").ifEmpty { "/chunk/tv-archiv" },
+            baseParams = results.attr("data-chunk-base-params"),
+            channels = channels,
+            letters = letters
+        )
+    }
 
-            val apiUrl = "https://www.stvr.sk/json/snippet_archive_series_calendar.json?id=$showId&m=$year-$month"
-            val rawJson = try {
-                get(apiUrl)
-            } catch (e: Exception) {
-                cal.add(Calendar.MONTH, -1)
-                continue
-            }
-
-            // Parse the JSON wrapper to get the calendar HTML snippet
-            val calHtml: String = try {
-                val json = gson.fromJson(rawJson, JsonObject::class.java)
-                json.getAsJsonObject("snippets")
-                    ?.get("snippet-calendar-calendar")?.asString ?: ""
-            } catch (e: Exception) {
-                // Fallback: treat raw response as HTML directly
-                rawJson
-            }
-
-            if (calHtml.isEmpty()) {
-                cal.add(Calendar.MONTH, -1)
-                continue
-            }
-
-            // Extract episode links and their day numbers
-            // Pattern: <a href='/televizia/archiv/<showId>/<episodeId>' ...>DAY</a>
-            val linkRegex = Regex(
-                """href=['"/]+televizia/archiv/$showId/(\d+)['">\s][^>]*>(\d+)<""",
-                RegexOption.IGNORE_CASE
+    /**
+     * One chunk of the archive list for [channel]: its shows, each with its newest episode. A tile's link is that
+     * episode, its name the show's; the date is not in the tile ([enrichDates] looks it up in the show's calendar).
+     */
+    internal fun parseChunkItems(html: String, channel: StvrChannel): List<Episode> {
+        val doc = Jsoup.parse(html, BASE)
+        return doc.select("[data-list-item][data-series-id]").mapNotNull { item ->
+            val a = item.selectFirst("a[href]") ?: return@mapNotNull null
+            val url = a.attr("abs:href").takeIf(::isEpisodeUrl) ?: return@mapNotNull null
+            val title = a.attr("data-item-name").ifBlank { item.selectFirst("h3")?.text().orEmpty() }.trim()
+            if (title.isEmpty()) return@mapNotNull null
+            val showName = channel.showName(title)
+            seriesIdByShowName[showName] = item.attr("data-series-id")
+            Episode(
+                title = title, date = "", url = url, showName = showName,
+                thumbnailUrl = item.selectFirst("img[src]")?.attr("src")?.takeIf { it.startsWith("http") }
             )
-            val monthStr = month.toString().padStart(2, '0')
+        }.distinctBy { it.url }
+    }
 
-            for (match in linkRegex.findAll(calHtml)) {
-                val episodeId = match.groupValues[1]
-                val day = match.groupValues[2].padStart(2, '0')
-                val dateStr = "$year-$monthStr-$day"
-                val episodeUrl = "https://www.stvr.sk/televizia/archiv/$showId/$episodeId"
-
-                episodes.add(
-                    Episode(
-                        title = "${show.displayName} – $dateStr",
-                        date = dateStr,
-                        time = "",
-                        url = episodeUrl,
-                        showName = show.name
-                    )
-                )
+    /**
+     * Every show of every channel, newest first: the archive page's own filters ([parseArchiveFilters]) give the
+     * channels and letters, and each (channel, letter) chunk lists that channel's shows under that letter.
+     * [onFirst] gets the kept copy at once when there is one. Asked again within [FEED_FRESH_MS] it answers from
+     * memory; the discovered archive is kept on the phone for [ARCHIVE_FRESH_MS] unless [force] (the channel
+     * page's sync button) re-reads the site. A failing read keeps the kept copy; with none it throws.
+     */
+    suspend fun fetchNewest(onFirst: suspend (List<Episode>) -> Unit = {}, force: Boolean = false): List<Episode> = withContext(Dispatchers.IO) {
+        loading.withLock {
+            val now = System.currentTimeMillis()
+            if (!force) {
+                last?.takeIf { now - it.first in 0 until FEED_FRESH_MS }?.let { return@withLock it.second }
+                archiveMemory?.takeIf { now - it.first in 0 until ARCHIVE_FRESH_MS }?.let {
+                    last = now to it.second
+                    return@withLock it.second
+                }
             }
+            val f = archiveFile
+            val kept = f?.takeIf { it.exists() }?.let { runCatching { archiveFromText(it.readText()) }.getOrNull() }?.takeIf { it.isNotEmpty() }
+            if (!force && kept != null && f?.let { now - it.lastModified() in 0 until ARCHIVE_FRESH_MS } == true) {
+                archiveMemory = now to kept
+                last = now to kept
+                return@withLock kept
+            }
+            if (kept != null) onFirst(kept)
+            try {
+                val fresh = discover()
+                f?.writeText(archiveToText(fresh))
+                val readAt = System.currentTimeMillis()
+                archiveMemory = readAt to fresh
+                last = readAt to fresh
+                fresh
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Archive not read, keeping the kept copy: ${e.message}")
+                kept ?: throw e
+            }
+        }
+    }
 
+    /** The site read itself: every channel's every letter, then each episode's date from its show's calendar. */
+    private suspend fun discover(): List<Episode> {
+        val filters = parseArchiveFilters(getPatiently(ARCHIVE_PAGE))
+            ?: throw Exception("No archive filters on $ARCHIVE_PAGE")
+        val channels = filters.channels.mapNotNull { (id, label) ->
+            STVR_CHANNELS.firstOrNull { it.siteId == id || it.label == label }?.let { it to id }
+        }.ifEmpty { STVR_CHANNELS.map { it to it.siteId } }
+        val letters = filters.letters.ifEmpty { listOf("9") + ('a'..'z').map { it.toString() } }
+        val chunkBase = if (filters.chunkUrl.startsWith("http")) filters.chunkUrl else "$BASE${filters.chunkUrl}"
+        val reads = channels.size * letters.size
+        AppLogger.i(TAG, "discover: ${channels.size} channels x ${letters.size} letters = $reads chunk reads")
+        val gate = Semaphore(6)
+        val found = coroutineScope {
+            channels.flatMap { (channel, id) ->
+                letters.map { letter ->
+                    async {
+                        gate.withPermit {
+                            runCatching {
+                                parseChunkItems(getPatiently("$chunkBase?${filters.baseParams}&ch=$id&l=$letter"), channel)
+                            }.onFailure { AppLogger.w(TAG, "Chunk ${channel.key}/$letter failed: ${it.message}") }
+                                .getOrDefault(emptyList())
+                        }
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+        val distinct = found.distinctBy { it.showName to it.url }
+        if (distinct.isEmpty()) throw Exception("No shows in the STVR archive")
+        val dated = enrichDates(distinct)
+        AppLogger.i(TAG, "archive: ${dated.size} episodes, ${dated.count { it.date.isNotEmpty() }} dated")
+        return dated.sortedByDescending { it.date }
+    }
+
+    /**
+     * The broadcast date of each episode from its show's calendar: walk back [DATE_MONTHS] months from now, a month
+     * at a time for the shows still unresolved. One whose episode is older keeps no date (it sorts last).
+     */
+    private suspend fun enrichDates(episodes: List<Episode>): List<Episode> = coroutineScope {
+        val bySeries = episodes.groupBy { seriesIdIn(it.url) }
+        val dates = ConcurrentHashMap<String, String>() // episode url -> date
+        val gate = Semaphore(6)
+        val cal = Calendar.getInstance()
+        var unresolved = bySeries.keys.filterNotNull().toSet()
+        for (offset in 0 until DATE_MONTHS) {
+            if (unresolved.isEmpty()) break
+            val year = cal.get(Calendar.YEAR)
+            val month = cal.get(Calendar.MONTH) + 1
+            val found = coroutineScope {
+                unresolved.map { sid ->
+                    async {
+                        gate.withPermit {
+                            sid to runCatching { parseCalendarLinks(calendarHtml(sid, year, month), sid, year, month) }
+                                .onFailure { AppLogger.w(TAG, "Calendar $sid $year-$month failed: ${it.message}") }
+                                .getOrDefault(emptyMap())
+                        }
+                    }
+                }.awaitAll()
+            }
+            for ((sid, links) in found) {
+                bySeries[sid].orEmpty().forEach { e ->
+                    val epId = e.url.substringAfterLast("/")
+                    if (epId in links) dates[e.url] = links.getValue(epId)
+                }
+            }
+            unresolved = unresolved.filter { sid -> bySeries[sid].orEmpty().none { dates.containsKey(it.url) } }.toSet()
             cal.add(Calendar.MONTH, -1)
         }
+        episodes.map { e ->
+            val date = dates[e.url] ?: return@map e
+            e.copy(date = date, title = if (e.title.endsWith(date)) e.title else "${e.title} – $date")
+        }
+    }
 
-        episodes.sortedByDescending { it.date }
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+    private fun unesc(s: String): String {
+        val out = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length) {
+                out.append(when (s[i + 1]) { 'n' -> '\n'; 't' -> '\t'; else -> s[i + 1] })
+                i += 2
+            } else out.append(s[i++])
+        }
+        return out.toString()
+    }
+
+    internal fun archiveToText(episodes: List<Episode>) = episodes.joinToString("\n") { e ->
+        listOf(e.title, e.date, e.url, e.showName, e.durationSeconds.toString(), e.thumbnailUrl.orEmpty()).joinToString("\t") { esc(it) }
+    }
+
+    internal fun archiveFromText(text: String): List<Episode> = text.lines().filter { it.isNotBlank() }.mapNotNull { line ->
+        val p = line.split('\t').map(::unesc)
+        if (p.size < 6) null else Episode(title = p[0], date = p[1], url = p[2], showName = p[3], durationSeconds = p[4].toIntOrNull() ?: 0, thumbnailUrl = p[5].ifEmpty { null })
+            .also { e -> seriesIdIn(e.url)?.let { seriesIdByShowName[e.showName] = it } }
+    }
+
+    // ─── One show's episodes (its calendar) ────────────────────────────────────
+
+    /** The calendar HTML of one month of one series, from its snippet JSON. */
+    private fun calendarHtml(seriesId: String, year: Int, month: Int): String {
+        val rawJson = get("https://www.stvr.sk/json/snippet_archive_series_calendar.json?id=$seriesId&m=$year-$month")
+        return try {
+            gson.fromJson(rawJson, JsonObject::class.java).getAsJsonObject("snippets")
+                ?.get("snippet-calendar-calendar")?.asString ?: ""
+        } catch (e: Exception) {
+            rawJson // the response was the HTML itself
+        }
+    }
+
+    /** Episode id -> its date ("yyyy-MM-dd") in one month's calendar HTML. */
+    internal fun parseCalendarLinks(calHtml: String, seriesId: String, year: Int, month: Int): Map<String, String> {
+        val linkRegex = Regex(
+            """href=['"/]+televizia/archiv/$seriesId/(\d+)['">\s][^>]*>(\d+)<""",
+            RegexOption.IGNORE_CASE
+        )
+        val monthStr = month.toString().padStart(2, '0')
+        return linkRegex.findAll(calHtml).associate {
+            it.groupValues[1] to "$year-$monthStr-${it.groupValues[2].padStart(2, '0')}"
+        }
+    }
+
+    /** The broadcast date ("yyyy-MM-dd") an episode page names, or null when it names none. */
+    internal fun parseAiredDate(episodeHtml: String): String? {
+        val aired = Jsoup.parse(episodeHtml).select("article.episode__info .episode__meta p")
+            .firstNotNullOfOrNull { AIRED.find(it.text().trim()) } ?: return null
+        val (day, month, year) = aired.destructured
+        return "$year-${month.padStart(2, '0')}-${day.padStart(2, '0')}"
+    }
+
+    suspend fun fetchEpisodes(show: Show, maxPages: Int = 5): List<Episode> =
+        fetchEpisodes(show.name, show.displayName, show.url.substringAfterLast("/"), maxPages)
+
+    /**
+     * [maxPages] months of [seriesId]'s calendar back from now, newest first: one episode a day a show aired.
+     * A month that can't be read is skipped (an old show's calendar is not one hole in the list).
+     *
+     * [latest] is the show's newest episode as the archive lists it: a show that ended before the window would
+     * otherwise come back empty (its hero still plays [latest]). When it is missing, its own page says when it was
+     * broadcast, and that month and the [maxPages] before it are read too; when even that fails, [latest] itself
+     * joins the list.
+     */
+    suspend fun fetchEpisodes(showName: String, displayName: String, seriesId: String, maxPages: Int = 5, latest: Episode? = null): List<Episode> = withContext(Dispatchers.IO) {
+        seriesIdByShowName[showName] = seriesId
+        val episodes = mutableListOf<Episode>()
+
+        fun readMonths(from: Calendar, count: Int) {
+            val cal = from.clone() as Calendar
+            repeat(count) {
+                val year = cal.get(Calendar.YEAR)
+                val month = cal.get(Calendar.MONTH) + 1 // 1-indexed
+                val links = try {
+                    parseCalendarLinks(calendarHtml(seriesId, year, month), seriesId, year, month)
+                } catch (e: Exception) {
+                    emptyMap()
+                }
+                for ((episodeId, dateStr) in links) {
+                    episodes.add(
+                        Episode(
+                            title = "$displayName – $dateStr",
+                            date = dateStr,
+                            time = "",
+                            url = "https://www.stvr.sk/televizia/archiv/$seriesId/$episodeId",
+                            showName = showName
+                        )
+                    )
+                }
+                cal.add(Calendar.MONTH, -1)
+            }
+        }
+
+        readMonths(Calendar.getInstance(), maxPages)
+
+        if (latest != null && episodes.none { it.url == latest.url }) {
+            val aired = try { parseAiredDate(get(latest.url)) } catch (e: Exception) { null }
+            if (aired != null) {
+                val from = Calendar.getInstance().apply {
+                    set(aired.substring(0, 4).toInt(), aired.substring(5, 7).toInt() - 1, 1)
+                }
+                runCatching { readMonths(from, maxPages) }
+            }
+            if (episodes.none { it.url == latest.url }) episodes.add(latest)
+        }
+
+        episodes.distinctBy { it.url }.sortedByDescending { it.date }
     }
 
     /**
