@@ -96,6 +96,8 @@ object UpdateManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     /** When a version was last handed to Android. */
     @Volatile private var handedMs = 0L
+    /** Android's confirm/verification window for the pending session, to bring back on a retry instead of starting the session over. */
+    @Volatile private var pendingConfirm: Intent? = null
     /** Android has it; after a while without a word, its window was left unanswered. */
     private val installing get() = _status.value is UpdateStatus.Installing && System.currentTimeMillis() - handedMs < ASKED_MS
     /** One check, download or hand-over at a time. */
@@ -316,6 +318,12 @@ object UpdateManager {
         scope.launch {
             val before = _status.value
             if (before is UpdateStatus.Checking || before is UpdateStatus.Downloading) return@launch
+            if (before is UpdateStatus.Installing) {
+                // Android's window for this very session (confirm, or Play Protect scanning) is what a retry wants,
+                // not a new session that abandons it mid-scan
+                pendingConfirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return@launch
+            }
             if (withContext(Dispatchers.IO) { readyFile(app) } == null) {
                 val info = (before as? UpdateStatus.Available)?.info ?: checkForUpdate(app) ?: return@launch
                 if (!prepare(app, info)) return@launch
@@ -397,6 +405,7 @@ object UpdateManager {
     internal fun needsTap(context: Context, session: Int, confirm: Intent) {
         val asked = System.currentTimeMillis() - AppSettings(context).updateAskedMs < ASKED_MS
         if (asked && screens > 0) {
+            pendingConfirm = confirm
             context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
@@ -409,6 +418,7 @@ object UpdateManager {
     internal fun installFailed(context: Context, message: String) {
         val s = AppSettings(context)
         val asked = s.updateAskedMs != 0L
+        pendingConfirm = null
         s.updateSession = -1
         s.updateAskedMs = 0L
         setNeeds(context, needsAfter(message, asked))
@@ -440,6 +450,7 @@ object UpdateManager {
     /** The new version runs. */
     internal fun updated(context: Context) {
         val s = AppSettings(context)
+        pendingConfirm = null
         NotificationHelper.clearUpdates(context)
         if (System.currentTimeMillis() - s.updateAskedMs < ASKED_MS) NotificationHelper.notifyAppUpdated(context)
         s.updateAskedMs = 0L

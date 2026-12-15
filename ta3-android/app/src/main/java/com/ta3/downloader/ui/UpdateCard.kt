@@ -17,8 +17,8 @@ import com.ta3.downloader.player.Tv
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** How long Android may take over its window before the app offers to open it again. */
-private const val UNANSWERED_MS = 20_000L
+/** How long Android may take over its window before the app offers to open it again. Play Protect scanning an update can take the better part of a minute; offering "try again" sooner would abandon the session mid-scan and restart it. */
+private const val UNANSWERED_MS = 90_000L
 
 /** What an update has to wait for now, as the end of "Počká, kým sa skončí …"; null: it can go in. */
 @Composable
