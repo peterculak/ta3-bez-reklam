@@ -139,11 +139,18 @@ abstract class NewestFeed(
      * for both. [onFirst] gets the first of them while the rest load.
      */
     abstract suspend fun load(onFirst: suspend (List<Episode>) -> Unit = {}, force: Boolean = false): List<Episode>
+
+    /**
+     * The quick check between full loads: only the episodes whose URLs are not in [knownUrls] yet, newest first —
+     * a head page or two of the site, not the archive a full [load] reads. Empty for feeds with no cheap head.
+     */
+    open suspend fun quickNew(knownUrls: Set<String>): List<Episode> = emptyList()
 }
 
 /** Every full episode markiza.sk has free now, about two weeks of them. */
 object MarkizaFeed : NewestFeed("markiza", "Nestihli ste v TV") {
     override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean) = MarkizaScraper.fetchNewest(onFirst, force)
+    override suspend fun quickNew(knownUrls: Set<String>) = MarkizaScraper.fetchLatest(knownUrls)
 }
 
 /** One of the channels of markiza.sk; [key] is what the site calls it in its TV programme. Played and downloaded by hand only. */

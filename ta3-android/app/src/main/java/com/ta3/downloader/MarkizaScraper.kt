@@ -37,6 +37,8 @@ object MarkizaScraper {
     private const val PROGRAM = "$BASE/program"
     /** The whole list is this many pages at most, whatever the site says. */
     private const val MAX_PAGES = 30
+    /** A quick check reads at most this many head pages of the list — new broadcasts land on the first of them. */
+    private const val QUICK_MAX_PAGES = 3
     private const val FRESH_MS = 10 * 60_000L
     /** Every show the site lists (https://www.markiza.sk/relacie): the registry of the show pages in [fetchArchive]. */
     private const val INDEX = "$BASE/relacie"
@@ -172,6 +174,60 @@ object MarkizaScraper {
                 last = System.currentTimeMillis() to it
             }
         }
+    }
+
+    /**
+     * The quick check: only what broadcast since the episodes whose URLs are in [knownUrls] were last known.
+     * Reads the head pages of [LIST] one by one and stops at the first page that holds nothing new (the overlap
+     * with what is already known), at most [QUICK_MAX_PAGES]. No channel pages, no show archive, no other page of
+     * the list than the head — that is the full sync's job; this is one or two requests. The new ones are enriched
+     * (channel and time from the programme, which is cached for hours) and returned newest first; empty when
+     * nothing is new, and empty without reading the site when [knownUrls] is empty (nothing to compare against —
+     * the next full sync lays the baseline). [last] is kept current when a full list is already in memory, so a
+     * quick find is not lost by the next [fetchNewest] inside its fresh window. Throws when the head page can't
+     * be read, so a failed check never looks like "nothing new".
+     */
+    suspend fun fetchLatest(knownUrls: Set<String>): List<Episode> = withContext(Dispatchers.IO) {
+        if (knownUrls.isEmpty()) return@withContext emptyList()
+        loading.withLock {
+            val pages = mutableListOf<List<Episode>>()
+            var fresh: List<Episode> = emptyList()
+            for (n in 1..QUICK_MAX_PAGES) {
+                val html = getPatiently(if (n == 1) LIST else "$LIST/strana-$n")
+                val page = parseList(html, withPicks = n == 1)
+                if (page.isEmpty()) throw Exception("No episodes on $LIST (page $n)")
+                pages += page
+                fresh = newSince(pages, knownUrls)
+                if (page.none { it.url !in knownUrls }) break
+            }
+            if (fresh.isEmpty()) {
+                AppLogger.i(TAG, "quick check: nothing new (${pages.size} page(s) read)")
+                return@withLock emptyList()
+            }
+            val enriched = enrich(fresh).distinctBy { it.url to it.showName }.sortedByDescending { it.date }
+            AppLogger.i(TAG, "quick check: ${enriched.size} new episode(s) from ${pages.size} page(s)")
+            last?.let { (at, known) ->
+                val merged = (enriched + known).distinctBy { it.url to it.showName }
+                last = System.currentTimeMillis() to merged
+            }
+            enriched
+        }
+    }
+
+    /**
+     * What the head [pages] hold that [knownUrls] doesn't, page by page: pages after the first one with nothing
+     * unseen in it are not looked at (everything older was already known when that was the head). Empty when
+     * [knownUrls] is empty — with no baseline every old episode would count as new.
+     */
+    internal fun newSince(pages: List<List<Episode>>, knownUrls: Set<String>): List<Episode> {
+        if (knownUrls.isEmpty()) return emptyList()
+        val out = mutableListOf<Episode>()
+        for (page in pages) {
+            val fresh = page.filter { it.url !in knownUrls }
+            out += fresh
+            if (fresh.isEmpty()) break
+        }
+        return out.distinctBy { it.url }
     }
 
     /**

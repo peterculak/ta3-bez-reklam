@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -137,6 +138,7 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
 }
 
 /** Home, Prime style: what you were watching, the newest downloads, then each channel's shows in a row. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -160,8 +162,10 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
     LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
 
+    // an extra swipe down at the very top (nowhere left to scroll to) asks only for what's newest on Markíza
+    PullToRefreshBox(isRefreshing = state.quickChecking, onRefresh = { vm.quickCheckMarkiza(force = true) }, modifier = modifier.fillMaxSize()) {
     LazyColumn(
-        modifier.fillMaxSize()
+        Modifier.fillMaxSize()
             .onGloballyPositioned { listOrigin = it.positionInRoot() }
             .pointerInput(editing) {
                 if (!editing) return@pointerInput
@@ -249,6 +253,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             }
         }
     }
+    }
 }
 
 /** A feed's episodes, each once, in order; null until they are known. */
@@ -261,13 +266,15 @@ private fun rememberNewest(feed: NewestFeed, state: UiState): List<Episode>? {
 /** Newest episodes under [title] (a feed's heading, or one of its channels' own name), newest first. */
 private fun LazyListScope.newestRow(key: String, title: String, logo: Any?, episodes: List<Episode>?, state: UiState, onMore: (() -> Unit)? = null) {
     if (episodes?.isEmpty() == true) return
-    item(key = "h:new:$key") { RowHeading(title, logo, onMore) }
+    // a row that appears (or, with the quick check, grows) moves in its place: nothing scrolls the page to it,
+    // and rows below slide rather than jump when it arrives above them
+    item(key = "h:new:$key") { Box(Modifier.animateItem(placementSpec = Motion.move())) { RowHeading(title, logo, onMore) } }
     item(key = "r:new:$key") {
         val context = LocalContext.current
         // its place is kept while the list comes for the first time
-        if (episodes == null) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), userScrollEnabled = false) {
+        if (episodes == null) LazyRow(Modifier.animateItem(placementSpec = Motion.move()), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), userScrollEnabled = false) {
             items(3) { MediaCard(null, "", "Načítavam…", null, 240.dp, pending = true) {} }
-        } else LazyRow(state = rememberRowFromStart(episodes.map { it.url }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        } else LazyRow(Modifier.animateItem(placementSpec = Motion.move()), state = rememberRowFromStart(episodes.map { it.url }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(episodes, key = { it.url }) { e ->
                 val channel = channelOf(e.showName)
                 val show = channel?.show(e.showName)?.displayName.orEmpty()
@@ -275,6 +282,11 @@ private fun LazyListScope.newestRow(key: String, title: String, logo: Any?, epis
                 val about = e.title.takeUnless { it.startsWith(show) }
                 MediaCard(
                     e.thumbnailUrl, show, listOfNotNull(formatWhen(e.date, e.time), about).joinToString(" · "), null, 240.dp,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(Motion.MEDIUM1, easing = Motion.StandardDecelerate),
+                        fadeOutSpec = tween(Motion.SHORT4, easing = Motion.StandardAccelerate),
+                        placementSpec = Motion.move()
+                    ),
                     length = e.durationSeconds.takeIf { it > 0 }?.let(::formatDuration), logo = channel?.logo
                 ) {
                     // after it come the older ones of the same show

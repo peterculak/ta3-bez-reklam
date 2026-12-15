@@ -54,6 +54,21 @@ class MarkizaScraperTest {
         assertEquals("f b a c d", inOrder(list).joinToString(" ") { it.title })
     }
 
+    @Test fun theQuickCheckTakesOnlyWhatIsNotKnownYet() {
+        fun e(id: String) = Episode(title = id, date = "2026-12-12", url = "https://www.markiza.sk/relacie/x/video-epizoda/$id", showName = "x")
+        val known = setOf(e("1").url, e("2").url, e("3").url)
+        // a new one on the head page, the rest already known there and on the next page
+        assertEquals(listOf("9"), MarkizaScraper.newSince(listOf(listOf(e("9"), e("1"), e("2")), listOf(e("3"))), known).map { it.title })
+        // several new ones spread over the head pages, up to the first page with nothing new
+        assertEquals(listOf("9", "8", "7"), MarkizaScraper.newSince(listOf(listOf(e("9"), e("1")), listOf(e("8"), e("7"), e("2")), listOf(e("3"))), known).map { it.title })
+        // nothing new on the head page: the pages after it are not looked at
+        assertEquals(emptyList<Episode>(), MarkizaScraper.newSince(listOf(listOf(e("1"), e("2")), listOf(e("9"))), known))
+        // no baseline: nothing counts as new (the full sync lays the baseline)
+        assertEquals(emptyList<Episode>(), MarkizaScraper.newSince(listOf(listOf(e("9"))), emptySet()))
+        // the same episode claimed by two pages is taken once
+        assertEquals(listOf("9"), MarkizaScraper.newSince(listOf(listOf(e("9")), listOf(e("9"), e("1"))), known).map { it.title })
+    }
+
     @Test fun thePlayerAndItsStream() {
         val html = """<div class="iframe-wrap js-login-player"><iframe data-src="https://media.cms.markiza.sk/embed/A" data-disabled-purpose-src="https://media.cms.markiza.sk/embed/B"></iframe></div>"""
         assertEquals("https://media.cms.markiza.sk/embed/B", MarkizaScraper.parsePlayer(html))
