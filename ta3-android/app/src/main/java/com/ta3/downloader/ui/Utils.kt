@@ -120,6 +120,12 @@ fun episodeTitle(title: String, showTitle: String, today: java.time.LocalDate = 
 /** A downloaded episode's title as the show page would show it (show name dropped, bare dates spelled out). */
 fun downloadTitle(file: DownloadedFile): String = episodeTitle(file.title, channelLabel(file.showName).substringAfter(" • ", ""))
 
+/** When a download was broadcast ("Dnes 20:31"), its download day standing in for a missing stored date. */
+fun DownloadedFile.whenText(): String = formatWhen(
+    date.ifBlank { java.time.Instant.ofEpochMilli(downloadedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() },
+    time ?: ""
+)
+
 /** Reads a downloaded file's length from the file itself; cached per path+size so scrolling stays cheap. */
 object MediaDuration {
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Int>()

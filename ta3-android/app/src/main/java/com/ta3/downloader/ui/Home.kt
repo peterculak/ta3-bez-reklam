@@ -235,7 +235,15 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             item {
                 LazyRow(state = rememberRowFromStart(newest.map { it.episodeUrl }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(newest, key = { it.episodeUrl }) { f ->
-                        MediaCard(downloadedThumbnail(f), downloadTitle(f), channelLabel(f).replace(" • ", " · "), null, 240.dp, logo = com.ta3.downloader.ChannelLogos.fixedLogo(f.showName)) {
+                        val durationSec = MediaDuration.cached(f.localPath, f.fileSizeBytes) ?: produceState<Int?>(null, f.localPath, f.fileSizeBytes) {
+                            if (f.localPath.isNotEmpty()) value = MediaDuration.of(f.localPath, f.fileSizeBytes)
+                        }.value
+                        MediaCard(
+                            downloadedThumbnail(f), downloadTitle(f),
+                            listOfNotNull(f.whenText().takeIf { it.isNotBlank() }, channelLabel(f).replace(" • ", " · ")).joinToString(" · "),
+                            null, 240.dp, length = durationSec?.let(::formatDuration),
+                            logo = com.ta3.downloader.ChannelLogos.fixedLogo(f.showName)
+                        ) {
                             vm.openDownloaded(context, f)
                         }
                     }

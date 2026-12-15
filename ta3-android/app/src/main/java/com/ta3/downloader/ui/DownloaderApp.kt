@@ -1028,10 +1028,7 @@ fun DownloadedFileCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(channelInfo.replace(" • ", " · "), fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val whenText = formatWhen(
-                    file.date.ifBlank { java.time.Instant.ofEpochMilli(file.downloadedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString() },
-                    file.time ?: ""
-                )
+                val whenText = file.whenText()
                 if (whenText.isNotBlank()) Text(whenText, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
                 if (active != null) Text(progressText(active), fontSize = 12.sp, lineHeight = 16.sp,
                     color = if (active.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else accent, maxLines = 2)
