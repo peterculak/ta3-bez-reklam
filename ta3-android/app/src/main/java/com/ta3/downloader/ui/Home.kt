@@ -170,7 +170,9 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         indicator = {
             // brighter than the default container, which all but vanishes on Home's black ground
             androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                state = ptrState, isRefreshing = state.quickChecking, modifier = Modifier.align(Alignment.TopCenter),
+                state = ptrState, isRefreshing = state.quickChecking,
+                // clear of the status bar (and the band drawn over it), instead of clipping at the screen's top edge
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 color = MaterialTheme.colorScheme.primary
             )
