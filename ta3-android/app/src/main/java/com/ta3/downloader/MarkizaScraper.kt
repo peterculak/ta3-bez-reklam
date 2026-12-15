@@ -168,7 +168,10 @@ object MarkizaScraper {
                 channels.await() + archive.await()
             }
             // an episode added meanwhile pushes the others on to the next page; tomorrow's already-published episodes are not newest yet
-            val merged = airedByNow((first + rest.flatten() + extra).distinctBy { it.url }).sortedByDescending { it.date }
+            val rankByUrl = extra.groupBy({ it.url }, { it.channelRank }).mapValues { (_, ranks) -> ranks.minOrNull() ?: Int.MAX_VALUE }
+            val merged = airedByNow((first + rest.flatten() + extra).distinctBy { it.url })
+                .map { e -> if (e.channelRank == Int.MAX_VALUE) rankByUrl[e.url]?.let { r -> e.copy(channelRank = r) } ?: e else e }
+                .sortedByDescending { it.date }
             enrich(merged, forceProgramme = true).also {
                 AppLogger.i(TAG, "${it.size} episodes on $pages pages + ${extra.size} from channel/show pages (${merged.size} before enrichment)")
                 last = System.currentTimeMillis() to it
@@ -334,7 +337,7 @@ object MarkizaScraper {
         MARKIZA_CHANNELS.filter { it.key != "markiza" }.map { ch ->
             async {
                 gate.withPermit {
-                    runCatching { parseChannelPage(getPatiently("$BASE/${ch.key}"), ch.key) }
+                    runCatching { parseChannelPage(getPatiently("$BASE/${ch.key}"), ch.key).mapIndexed { i, e -> e.copy(channelRank = i) } }
                         .onFailure { AppLogger.w(TAG, "Channel page ${ch.key} failed: ${it.message}") }
                         .getOrDefault(emptyList())
                 }

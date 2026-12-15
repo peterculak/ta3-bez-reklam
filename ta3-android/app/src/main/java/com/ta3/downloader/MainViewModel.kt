@@ -727,6 +727,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // times for the cards come from the programme and the lookups here; the ordering itself is the sites' episode sequence (inOrder)
                 val head = BroadcastTimes.fill(app, list.take(NEWEST_TIMED))
                 val ordered = inOrder(ShowLists.keepKnown(head + BroadcastTimes.known(app, list.drop(NEWEST_TIMED)), known), feed.newestByBroadcastTime)
+                    .mapIndexed { i, e -> e.copy(feedRank = i) }
                 val lists = byChannel(feed, ordered)
                 val pictures = picturesIn(ordered)
                 _state.update { it.copy(newest = it.newest + lists, shows = it.shows + lists.mapValues { l -> showsIn(l.value) }, showPictures = it.showPictures + pictures) }
@@ -1805,7 +1806,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private const val NEWEST_TIMED = 24
         private fun newestKey(feed: NewestFeed) = "newest:${feed.key}"
         private fun byChannel(feed: NewestFeed, episodes: List<Episode>): Map<Tab, List<Episode>> =
-            episodes.groupBy { channelOf(it.showName) }.let { by -> feed.channels.associate { it.tab to by[it].orEmpty() } }
+            episodes.groupBy { channelOf(it.showName) }.let { by ->
+                feed.channels.associate { ch ->
+                    val list = by[ch].orEmpty()
+                    ch.tab to if (feed.newestByBroadcastTime) list else channelOrder(list)
+                }
+            }
         /** The shows of a list of several shows' episodes, the one with the newest episode first. */
         internal fun showsIn(episodes: List<Episode>): List<Show> =
             episodes.map { it.showName }.distinct().mapNotNull { channelOf(it)?.show(it) }

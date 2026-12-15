@@ -288,7 +288,10 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
 @Composable
 private fun rememberNewest(feed: NewestFeed, state: UiState): List<Episode>? {
     val lists = feed.channels.map { state.newest[it.tab] ?: return null }
-    return remember(lists) { inOrder(lists.flatten().distinctBy { it.url }, feed.newestByBroadcastTime) }
+    return remember(lists) {
+        val gathered = lists.flatten().distinctBy { it.url }
+        if (feed.newestByBroadcastTime) inOrder(gathered) else com.ta3.downloader.combinedOrder(gathered)
+    }
 }
 
 /** Newest episodes under [title] (a feed's heading, or one of its channels' own name), newest first. */

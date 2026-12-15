@@ -172,7 +172,16 @@ internal fun mergeQuick(feed: NewestFeed, known: List<Episode>, fresh: List<Epis
         known.filter { it.showName !in replaced } + fresh
     } else known + fresh
     return inOrder(joined, feed.newestByBroadcastTime).distinctBy { it.url to it.showName }
+        .mapIndexed { i, e -> e.copy(feedRank = i) }
 }
+
+/** A feed's combined list rebuilt from its per-channel lists: by day, then the feed order the episodes were saved in (the site's list order for Markíza). */
+internal fun combinedOrder(episodes: List<Episode>): List<Episode> =
+    airedByNow(episodes).sortedWith(compareByDescending<Episode> { it.date }.thenBy { it.feedRank })
+
+/** One channel's list as its own page headlines it: by day, then channel-page headline place, then feed order. */
+internal fun channelOrder(episodes: List<Episode>): List<Episode> =
+    episodes.sortedWith(compareByDescending<Episode> { it.date }.thenBy { it.channelRank }.thenBy { it.feedRank })
 
 /** Every full episode markiza.sk has free now, about two weeks of them. */
 object MarkizaFeed : NewestFeed("markiza", "Nestihli ste v TV") {

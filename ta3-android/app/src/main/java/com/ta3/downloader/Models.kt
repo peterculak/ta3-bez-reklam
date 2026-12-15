@@ -23,7 +23,11 @@ data class Episode(
     val durationSeconds: Int = 0,
     val thumbnailUrl: String? = null,
     /** Set when the episode is a plain downloadable file (e.g. joj24 articles): skips stream resolution. Not persisted. */
-    val directUrl: String? = null
+    val directUrl: String? = null,
+    /** Its place in its feed's list as last ordered (the site's list order for Markíza); combined rows rebuild that order from it. */
+    val feedRank: Int = 0,
+    /** Its place on its own channel page's headline list, or [Int.MAX_VALUE] when the channel page doesn't headline it. Sister-channel rows lead with these. */
+    val channelRank: Int = Int.MAX_VALUE
 )
 
 /** A video found online in Hľadať. Its [episode] has no date: the exact one is only known once the video is looked up. */

@@ -20,7 +20,7 @@ object ShowLists {
     /** The list of [show] (its [Episode.showName]) as last loaded; null when it never was. */
     fun of(context: Context, show: String): List<Episode>? = lists[show] ?: try {
         val arr = JSONArray(file(context, show).readText())
-        (0 until arr.length()).map { fromJson(arr.getJSONObject(it), show) }.takeIf { it.isNotEmpty() }?.also { lists[show] = it }
+        (0 until arr.length()).map { fromJson(arr.getJSONObject(it), show, it) }.takeIf { it.isNotEmpty() }?.also { lists[show] = it }
     } catch (e: Exception) { null }
 
     fun save(context: Context, show: String, list: List<Episode>) {
@@ -50,11 +50,12 @@ object ShowLists {
 
     /** A list of several shows ([NewestFeed]) says which one each episode is of. */
     private fun toJson(e: Episode, show: String) = JSONObject().apply { if (e.showName != show) put("show", e.showName) }.put("title", e.title).put("date", e.date).put("time", e.time).put("url", e.url)
-        .put("seconds", e.durationSeconds).put("thumb", e.thumbnailUrl ?: "").put("direct", e.directUrl ?: "")
+        .put("seconds", e.durationSeconds).put("thumb", e.thumbnailUrl ?: "").put("direct", e.directUrl ?: "").put("frank", e.feedRank).put("crank", e.channelRank)
 
-    private fun fromJson(o: JSONObject, show: String) = Episode(
+    private fun fromJson(o: JSONObject, show: String, index: Int = 0) = Episode(
         title = o.getString("title"), date = o.getString("date"), time = o.optString("time"), url = o.getString("url"), showName = o.optString("show").ifBlank { show },
-        durationSeconds = o.optInt("seconds"), thumbnailUrl = o.optString("thumb").ifBlank { null }, directUrl = o.optString("direct").ifBlank { null }
+        durationSeconds = o.optInt("seconds"), thumbnailUrl = o.optString("thumb").ifBlank { null }, directUrl = o.optString("direct").ifBlank { null },
+        feedRank = o.optInt("frank", index), channelRank = o.optInt("crank", Int.MAX_VALUE)
     )
 }
 

@@ -69,6 +69,18 @@ class MarkizaScraperTest {
         assertEquals("second third first", inOrder(list).joinToString(" ") { it.title })
     }
 
+    @Test fun combinedOrderRestoresTheFeedOrderWithinADay() {
+        fun e(name: String, rank: Int) = Episode(title = name, date = "2026-12-12", url = name, showName = "x", feedRank = rank)
+        // per-channel lists flattened back together shuffle the day; the saved feed ranks put it right
+        assertEquals("a b c", combinedOrder(listOf(e("c", 2), e("a", 0), e("b", 1))).joinToString(" ") { it.title })
+    }
+
+    @Test fun channelOrderLeadsWithTheChannelPageHeadlines() {
+        fun e(name: String, date: String, crank: Int, frank: Int) = Episode(title = name, date = date, url = name, showName = "dajto:X", feedRank = frank, channelRank = crank)
+        val list = listOf(e("central", "2026-12-15", Int.MAX_VALUE, 0), e("headline", "2026-12-15", 0, 5), e("older-headline", "2026-12-14", 0, 9))
+        assertEquals("headline central older-headline", channelOrder(list).joinToString(" ") { it.title })
+    }
+
     @Test fun episodesDatedInTheFutureAreNotNewestYet() {
         fun e(name: String, date: String) = Episode(title = name, date = date, time = "10:00", url = name, showName = "x")
         // tomorrow morning's show, already published tonight, must not head the row; undated ones stay (last)
