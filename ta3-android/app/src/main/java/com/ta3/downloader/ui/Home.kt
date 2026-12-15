@@ -163,7 +163,19 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
 
     // an extra swipe down at the very top (nowhere left to scroll to) asks only for what's newest on Markíza
-    PullToRefreshBox(isRefreshing = state.quickChecking, onRefresh = { vm.quickCheckAll(force = true) }, modifier = modifier.fillMaxSize()) {
+    val ptrState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = state.quickChecking, onRefresh = { vm.quickCheckAll(force = true) }, modifier = modifier.fillMaxSize(),
+        state = ptrState,
+        indicator = {
+            // brighter than the default container, which all but vanishes on Home's black ground
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = ptrState, isRefreshing = state.quickChecking, modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    ) {
     LazyColumn(
         Modifier.fillMaxSize()
             .onGloballyPositioned { listOrigin = it.positionInRoot() }
