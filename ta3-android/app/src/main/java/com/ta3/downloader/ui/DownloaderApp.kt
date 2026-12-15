@@ -236,10 +236,11 @@ private fun screenOf(st: UiState): Screen {
     val channel = if (inChannels) st.openChannel else null
     return Screen(
         st.dest, channel,
-        show = channel != null && channel != Tab.JOJ && st.showOpen,
+        show = channel != null && channel != Tab.JOJ && channel != Tab.TA3_ARCHIVE && st.showOpen,
         // which show is open, so opening another one is a new screen (not a switch back to the old page)
         page = when {
             channel == Tab.JOJ -> st.jojSelectedShow?.id?.toString()
+            channel == Tab.TA3_ARCHIVE -> st.ta3SelectedShow?.slug
             !st.showOpen -> null
             channel == Tab.YOUTUBE || channel == Tab.JOJ24 -> st.selectedYtChannel?.name
             else -> st.open[channel]?.show?.name
@@ -435,6 +436,8 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 tab == null -> ChannelsScreen(state, viewModel, pad)
                 tab == Tab.JOJ && state.jojSelectedShow != null -> JojShowDetailScreen(state = state, viewModel = viewModel, modifier = pad)
                 tab == Tab.JOJ -> JojTab(state, viewModel, pad)
+                tab == Tab.TA3_ARCHIVE && state.ta3SelectedShow != null -> Ta3ArchiveShowScreen(state = state, viewModel = viewModel, modifier = pad)
+                tab == Tab.TA3_ARCHIVE -> Ta3ArchiveTab(state, viewModel, pad)
                 tab == Tab.PREHRAJ -> ChannelWithBar(tab, state, viewModel, pad) {
                     PrehrajBrowse(
                         state,

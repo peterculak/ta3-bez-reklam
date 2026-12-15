@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Download
@@ -33,6 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -88,7 +91,14 @@ fun ShowPage(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     /** The channel's, beside the name, as on the channel's page. */
-    logo: Any? = null
+    logo: Any? = null,
+    /** Whether the show is subscribed to (auto-downloaded); null hides the subscribe button. */
+    subscribed: Boolean? = null,
+    onSubscribe: (() -> Unit)? = null,
+    /** More of the show's episodes wait beyond these (the archive walks the list a page at a time). */
+    hasMoreEpisodes: Boolean = false,
+    loadingMoreEpisodes: Boolean = false,
+    onLoadMoreEpisodes: (() -> Unit)? = null
 ) {
     // while another show's list is still loading, the old show's episodes are still in the state: don't show them
     @Suppress("NAME_SHADOWING")
@@ -112,7 +122,11 @@ fun ShowPage(
             item(key = "hero") { ShowHero(picture, logoFor = showName, pending = loading && episodes.isEmpty()) { ShowHighlights(showName, newest, state, cards) } }
             item(key = "head") {
                 val meta = listOfNotNull(channel.takeIf { it.isNotBlank() }, if (loading && episodes.isEmpty()) null else episodeCount(episodes.size)).joinToString(" · ")
-                Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(logo, title, meta) }
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    LogoHeading(logo, title, meta, trailing = {
+                        if (subscribed != null && onSubscribe != null) SubscribeIconButton(subscribed, onSubscribe)
+                    })
+                }
             }
             when {
                 loading && episodes.isEmpty() -> episodesLoading()
@@ -125,11 +139,23 @@ fun ShowPage(
                         Button(onClick = onRetry) { Text("Opakovať") }
                     }
                 }
-                else -> showEpisodes(
-                    sorted, state, cards, showTitle = title, afterLoading = waited,
-                    onDownload = onDownload, onCancelDownload = onCancelDownload,
-                    search = EpisodeSearch(query, onQuery)
-                )
+                else -> {
+                    showEpisodes(
+                        sorted, state, cards, showTitle = title, afterLoading = waited,
+                        onDownload = onDownload, onCancelDownload = onCancelDownload,
+                        search = EpisodeSearch(query, onQuery)
+                    )
+                    if (onLoadMoreEpisodes != null && hasMoreEpisodes && episodes.isNotEmpty()) {
+                        item(key = "more") {
+                            LaunchedEffect(episodes.size) { onLoadMoreEpisodes() }
+                            if (loadingMoreEpisodes) {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
@@ -318,6 +344,42 @@ fun ShowDescription(description: String?, pending: Boolean) {
                 )
                 if (pending && description.isNullOrBlank()) Column { GhostLine(20.sp, 0.95f); GhostLine(20.sp, 0.9f); GhostLine(20.sp, 0.6f) }
             }
+        }
+    }
+}
+
+/**
+ * Subscribe to the show (its newest episodes then download by themselves), or that it is subscribed:
+ * just the bell, on the title's line. Subscribing swings the bell once, like a struck one, and fills
+ * it; unsubscribing morphs it back to the outline. Downloads already made stay put — this only
+ * starts and stops future ones.
+ */
+@Composable
+private fun SubscribeIconButton(subscribed: Boolean, onClick: () -> Unit) {
+    val swing = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(subscribed) {
+        if (subscribed) {
+            swing.animateTo(0f, animationSpec = androidx.compose.animation.core.keyframes {
+                durationMillis = 600
+                0f at 0
+                -20f at 110
+                15f at 270
+                -9f at 410
+                0f at 600
+            })
+        }
+    }
+    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
+        androidx.compose.animation.Crossfade(subscribed, animationSpec = Motion.touched(), label = "subscribe bell") { on ->
+            Icon(
+                if (on) Icons.Filled.Notifications else Icons.Outlined.Notifications,
+                contentDescription = if (on) "Odobraté" else "Odoberať reláciu",
+                modifier = Modifier.size(24.dp).graphicsLayer {
+                    rotationZ = swing.value
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                },
+                tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

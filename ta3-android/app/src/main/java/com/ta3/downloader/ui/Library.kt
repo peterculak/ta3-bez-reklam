@@ -66,6 +66,7 @@ fun channelName(tab: Tab): String = when (tab) {
     Tab.YOUTUBE -> "YouTube"
     Tab.JOJ24 -> "JOJ24"
     Tab.JOJ -> "JOJ"
+    Tab.TA3_ARCHIVE -> "TA3 archív"
     Tab.PREHRAJ -> "Prehraj.to"
     Tab.DOWNLOADS -> "Stiahnuté"
     Tab.SETTINGS -> "Nastavenia"
@@ -76,12 +77,14 @@ fun channelName(tab: Tab): String = when (tab) {
 fun channelLogo(tab: Tab, vm: MainViewModel): Any? = when (tab) {
     Tab.PREHRAJ -> ChannelLogos.fixedLogo("prehraj")
     Tab.JOJ -> R.drawable.logo_joj
+    Tab.TA3_ARCHIVE -> R.drawable.logo_ta3
     else -> channelAt(tab)?.logo ?: vm.showsOf(tab).firstOrNull()?.let { ChannelLogos.fixedLogo(it.name) }
 }
 
 /** What's under a channel's name: "6 relácií", or what the channel is when it isn't a list of shows. */
 fun channelSubtitle(tab: Tab, vm: MainViewModel, state: UiState): String = when (tab) {
     Tab.JOJ -> if (state.jojShows.isNotEmpty()) showCount(state.jojShows.size) else "Archív relácií"
+    Tab.TA3_ARCHIVE -> if (state.ta3Shows.isNotEmpty()) showCount(state.ta3Shows.size) else "Archív relácií"
     Tab.PREHRAJ -> "Filmy a seriály"
     else -> showCount(vm.showsOf(tab, state).size)
 }
@@ -184,6 +187,7 @@ fun ChannelsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modif
 /** A channel's picture: the newest picture of one of its shows (Prehraj.to: of its top film), else none (the tile shows the logo). */
 fun channelPicture(tab: Tab, vm: MainViewModel, state: UiState): String? = when (tab) {
     Tab.JOJ -> state.jojShows.firstOrNull()?.let { state.showPictures["joj:${it.id}"] ?: it.posterUrl }
+    Tab.TA3_ARCHIVE -> state.ta3Shows.firstOrNull { it.posterUrl != null }?.posterUrl
     Tab.PREHRAJ -> state.showPictures[MainViewModel.PREHRAJ_PICTURE]
     else -> vm.showsOf(tab, state).let { shows -> shows.firstNotNullOfOrNull { state.showPictures[it.name] } ?: shows.firstNotNullOfOrNull { showPicture(it, state) } }
 }

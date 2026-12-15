@@ -16,6 +16,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         com.ta3.downloader.ui.MediaDuration.init(this)
         FirstFrame.start(this)
         BroadcastTimes.init(this)
+        Ta3Shows.init(this)
         MarkizaProgramme.init(this)
         MarkizaScraper.init(this)
         StvScraper.init(this)

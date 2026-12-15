@@ -210,7 +210,136 @@ data class PrehrajMovie(
     val hd: Boolean = false
 )
 
-// ─── TA3 Show Definitions (same URLs as ta3-cli/config.json) ─────────────────
+// ─── TA3 archive (ta3.com/archiv) ──────────────────────────────────────────────
+
+/** The address of a TA3 show's page, by its slug (the segment after /relacie/). */
+fun ta3ShowUrl(slug: String) = "https://www.ta3.com/relacie/$slug"
+
+/**
+ * A show from TA3's archive page (https://www.ta3.com/archiv) — discovered by scraping, like
+ * [JojShow]. Its slug doubles as [Episode.showName], so downloads of an archived show land in the
+ * same folder (`TA3/<slug>`) as a subscribed one's. [posterUrl] is null when TA3 has only its
+ * generic poster for the show; the newest episode's picture stands in then.
+ */
+data class Ta3ArchiveShow(
+    @field:SerializedName(value = "slug", alternate = ["a"]) val slug: String,
+    @field:SerializedName(value = "title", alternate = ["b"]) val title: String,
+    @field:SerializedName(value = "posterUrl", alternate = ["c"]) val posterUrl: String? = null,
+    @field:SerializedName(value = "description", alternate = ["d"]) val description: String = "",
+    /** Under "Aktuálne relácie" on the archive page, not "Archívne relácie". */
+    @field:SerializedName(value = "current", alternate = ["e"]) val current: Boolean = true
+) {
+    val url: String get() = ta3ShowUrl(slug)
+    fun toShow() = Show(name = slug, displayName = title, url = url)
+}
+
+/**
+ * On-disk cache of [Scraper.fetchArchiveShows]'s result, so the TA3 archív tab shows something
+ * instantly on cold start — the same pattern as [JojShowCache].
+ */
+object Ta3ArchiveCache {
+    private const val FILE_NAME = "ta3_archive_cache.json"
+    const val MAX_AGE_MS = 3 * 60 * 60 * 1000L
+    private val gson = Gson()
+
+    data class Cached(
+        @field:SerializedName(value = "shows", alternate = ["a"]) val shows: List<Ta3ArchiveShow>,
+        @field:SerializedName(value = "savedAt", alternate = ["b"]) val savedAt: Long
+    )
+
+    private fun file(context: android.content.Context) = File(context.filesDir, FILE_NAME)
+
+    fun load(context: android.content.Context): Cached? = try {
+        val f = file(context)
+        if (!f.exists()) {
+            null
+        } else {
+            val cached = gson.fromJson(f.readText(), Cached::class.java)
+            val shows: List<Ta3ArchiveShow>? = cached?.shows
+            if (shows == null) {
+                f.delete()
+                null
+            } else {
+                cached
+            }
+        }
+    } catch (e: Exception) {
+        try { file(context).delete() } catch (_: Exception) { }
+        null
+    }
+
+    fun save(context: android.content.Context, shows: List<Ta3ArchiveShow>) {
+        try {
+            file(context).writeText(gson.toJson(Cached(shows, System.currentTimeMillis())))
+        } catch (e: Exception) {
+            AppLogger.w("Ta3ArchiveCache", "save failed: ${e.message}")
+        }
+    }
+
+    fun isStale(cached: Cached): Boolean = System.currentTimeMillis() - cached.savedAt > MAX_AGE_MS
+}
+
+/**
+ * TA3 shows the user subscribes to, persisted on the phone — the list [Ta3Channel] is made of, in
+ * place of the old fixed [TA3_SHOWS]. Seeded with those shows the first time, so an update changes
+ * nothing until the user unsubscribes. A subscribed show is auto-downloaded like any picked show.
+ * Also remembers the titles of archive shows ever seen, so a download of an unsubscribed show
+ * still reports the show's name instead of its slug.
+ */
+object Ta3Shows {
+    private const val PREFS = "ta3_shows"
+    private const val KEY = "subscribed"
+
+    @Volatile private var app: android.content.Context? = null
+    @Volatile private var subscribed: List<Show>? = null
+    private val knownTitles = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    @Synchronized
+    fun init(context: android.content.Context) {
+        if (subscribed != null) return
+        app = context.applicationContext
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY)) prefs.edit().putString(KEY, serializeShows(TA3_SHOWS)).apply()
+        subscribed = parseShows(prefs.getString(KEY, "") ?: "")
+    }
+
+    /** The subscribed shows; the seed list until [init] has run. */
+    fun subscribedShows(): List<Show> = subscribed ?: TA3_SHOWS
+
+    fun isSubscribed(slug: String): Boolean = subscribedShows().any { it.name == slug }
+
+    fun remember(show: Ta3ArchiveShow) {
+        knownTitles[show.slug] = show.title
+    }
+
+    fun rememberAll(shows: List<Ta3ArchiveShow>) = shows.forEach { remember(it) }
+
+    /** A show for [slug] from the archive's titles, or null when it was never seen there. */
+    fun knownShow(slug: String): Show? = knownTitles[slug]?.let { Show(slug, it, ta3ShowUrl(slug)) }
+
+    @Synchronized
+    fun setSubscribed(show: Show, on: Boolean) {
+        knownTitles[show.name] = show.displayName
+        val cur = subscribedShows().toMutableList()
+        cur.removeAll { it.name == show.name }
+        if (on) cur.add(show)
+        subscribed = cur
+        app?.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            ?.edit()?.putString(KEY, serializeShows(cur))?.apply()
+    }
+
+    internal fun serializeShows(shows: List<Show>): String =
+        shows.joinToString("\n") { "${it.name}\t${it.displayName}" }
+
+    internal fun parseShows(text: String): List<Show> = text.lines().mapNotNull { line ->
+        val slug = line.substringBefore("\t").trim()
+        if (slug.isEmpty()) null else Show(slug, line.substringAfter("\t", slug).trim().ifEmpty { slug }, ta3ShowUrl(slug))
+    }
+}
+
+// ─── TA3 default subscriptions (the shows picked before the archive) ───────────
+// The seed for [Ta3Shows]: what a fresh install subscribes to, and what an install updated from
+// before the archive keeps. Same URLs as ta3-cli/config.json (ta3.com redirects them to /relacie/).
 
 val TA3_SHOWS = listOf(
     Show(
