@@ -168,14 +168,27 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         isRefreshing = state.quickChecking, onRefresh = { vm.quickCheckAll(force = true) }, modifier = modifier.fillMaxSize(),
         state = ptrState,
         indicator = {
-            // brighter than the default container, which all but vanishes on Home's black ground
-            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                state = ptrState, isRefreshing = state.quickChecking,
-                // clear of the status bar (and the band drawn over it), instead of clipping at the screen's top edge
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                color = MaterialTheme.colorScheme.primary
-            )
+            // clear of the status bar (and the band drawn over it), instead of clipping at the screen's top edge
+            val indModifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp)
+            if (state.quickChecking) {
+                // a determinate circle paced by how long these checks usually take (see MainViewModel.quickProgress)
+                Box(
+                    indModifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        progress = { state.quickProgress }, modifier = Modifier.size(28.dp),
+                        color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                }
+            } else {
+                // brighter than the default container, which all but vanishes on Home's black ground
+                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                    state = ptrState, isRefreshing = false, modifier = indModifier,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
     ) {
     LazyColumn(

@@ -30,12 +30,7 @@ class DownloadEpisodeWorker(
 
         AppLogger.i(TAG, "UI download START: $title (id=$id, attempt=$runAttemptCount, network=${NetworkLogger.describe(applicationContext)})")
         
-        try {
-            NotificationHelper.createChannel(applicationContext)
-            setForeground(NotificationHelper.createForegroundInfo(applicationContext, "Downloading: $title"))
-        } catch (e: Exception) {
-            // Ignore if foreground service fails
-        }
+        val tray = trayWatch("Downloading: $title")
 
         val source = inputData.getString(KEY_SOURCE) ?: "manual"
         val directUrl = inputData.getString(KEY_DIRECT_URL)
@@ -108,6 +103,8 @@ class DownloadEpisodeWorker(
             DownloadStateTracker.updateError(episodeUrl, null)
             setProgress(workDataOf(KEY_STATUS to "failed", KEY_ERROR to (e.message ?: "Unknown error"), KEY_TITLE to title))
             Result.failure(workDataOf(KEY_STATUS to "failed", KEY_ERROR to (e.message ?: "Unknown error"), KEY_TITLE to title))
+        } finally {
+            tray.cancel()
         }
     }
 

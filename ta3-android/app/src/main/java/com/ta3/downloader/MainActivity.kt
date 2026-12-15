@@ -32,6 +32,17 @@ class MainActivity : PipActivity() {
         viewModel.refreshIfStale()
     }
 
+    /** While the app is on screen, downloads show their progress in it; their tray icon waits until it closes (see NotificationHelper.trayWatch). */
+    override fun onResume() {
+        super.onResume()
+        AppVisible.isVisible = true
+    }
+
+    override fun onPause() {
+        AppVisible.isVisible = false
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

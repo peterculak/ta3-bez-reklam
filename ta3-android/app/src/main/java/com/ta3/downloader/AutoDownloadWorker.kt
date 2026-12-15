@@ -34,6 +34,7 @@ class AutoDownloadWorker(
         AppLogger.init(applicationContext)
         AppLogger.isEnabled = settings.loggingEnabled
         AppLogger.i(TAG, "Worker START id=$id tags=$tags attempt=$runAttemptCount retryOnly=${inputData.getBoolean("is_retry_only", false)} network=${NetworkLogger.describe(applicationContext)}")
+        val tray = trayWatch("TA3: Checking for new episodes...")
         try {
             if (runLock.isLocked) AppLogger.i(TAG, "Worker id=$id waiting for another run to finish")
             return runLock.withLock { doWorkInner() }
@@ -46,18 +47,12 @@ class AutoDownloadWorker(
             if (!cancelledByApp && inFlight.isNotEmpty()) scheduleWifiRetry(applicationContext)
             throw e
         } finally {
+            tray.cancel()
             AppLogger.i(TAG, "Worker END id=$id after ${(System.currentTimeMillis() - startMs) / 1000}s")
         }
     }
 
     private suspend fun doWorkInner(): Result {
-        
-        try {
-            NotificationHelper.createChannel(applicationContext)
-            setForeground(NotificationHelper.createForegroundInfo(applicationContext, "TA3: Checking for new episodes..."))
-        } catch (e: Exception) {
-            // Ignore if foreground service fails
-        }
 
         // Honour the master auto-download toggle
         if (!settings.autoDownloadEnabled) {

@@ -132,6 +132,8 @@ data class UiState(
     val feedSyncing: String? = null,
     /** A feed's quick check (Home's pull-to-refresh, the five-minute poll) is running. */
     val quickChecking: Boolean = false,
+    /** How far the running quick checks have got against how long they usually take (0..1); 1 = just finished. */
+    val quickProgress: Float = 0f,
     /** How channel pages order their shows. */
     val showsSort: ShowsSort = ShowsSort.NEWEST,
     /** Stiahnuté's channel pill (null = all). */
@@ -202,6 +204,10 @@ private const val JOJ_FRESH_MS = 30 * 60_000L
 
 /** How often the open app runs each feed's quick check ([NewestFeed.quickNew]), and how old a feed's last ask must be before returning to the app asks it again. */
 private const val FEED_QUICK_MS = 5 * 60_000L
+
+/** The next estimate of a feed's quick-check length from its last ones: the two averaged, never under a blink. */
+internal fun nextQuickEstimateMs(previousMs: Long, durationMs: Long): Long =
+    if (previousMs <= 0) durationMs.coerceAtLeast(800) else ((previousMs + durationMs) / 2).coerceAtLeast(800)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -307,6 +313,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val quickJobs = HashMap<String, kotlinx.coroutines.Job>()
     private var quickRunning = 0
+    /** The current batch of quick checks: when it started, how long it is expected to take (the slowest feed's usual length). */
+    private var quickSession = 0
+    private var quickSessionStartMs = 0L
+    private var quickSessionEstimateMs = 1L
+
+    /** How long [feed]'s quick check usually takes: the last ones kept on the phone, else a first guess per feed. */
+    private fun quickEstimateMs(feed: NewestFeed): Long =
+        settings.lastQuickDurationMs(feed.key).takeIf { it > 0 } ?: if (feed === StvrFeed) 12_000L else 2_500L
+
+    /** Paces [UiState.quickProgress] by elapsed time against the batch's estimate, holding at 95% until it really finishes. */
+    private fun startQuickTicker(session: Int) {
+        viewModelScope.launch {
+            while (quickRunning > 0 && session == quickSession) {
+                val frac = ((System.currentTimeMillis() - quickSessionStartMs).toFloat() / quickSessionEstimateMs).coerceIn(0f, 0.95f)
+                _state.update { if (it.quickChecking) it.copy(quickProgress = frac) else it }
+                delay(50)
+            }
+        }
+    }
 
     /** Every feed's quick check (the five-minute poll, coming back to the app, Home's pull-to-refresh). */
     fun quickCheckAll(force: Boolean = false) = FEEDS.forEach { quickCheck(it, force) }
@@ -327,9 +352,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!force && now - settings.lastQuickCheckAt(feed.key) < FEED_QUICK_MS) return
         settings.setLastQuickCheckAt(feed.key, now)
         val app = getApplication<Application>()
+        if (quickRunning == 0) {
+            quickSession++
+            quickSessionStartMs = now
+            quickSessionEstimateMs = quickEstimateMs(feed)
+            startQuickTicker(quickSession)
+        } else {
+            quickSessionEstimateMs = maxOf(quickSessionEstimateMs, quickEstimateMs(feed))
+        }
         quickRunning++
-        _state.update { it.copy(quickChecking = true) }
+        _state.update { it.copy(quickChecking = true, quickProgress = 0f) }
         quickJobs[feed.key] = viewModelScope.launch {
+            var failed = false
             try {
                 val fresh = feed.quickNew(known)
                 if (fresh.isEmpty()) return@launch
@@ -343,14 +377,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 AppLogger.i("MainViewModel", "Quick check brought ${fresh.size} new ${feed.title} episode(s) to Home")
                 backfillThumbnails(merged)
             } catch (e: kotlinx.coroutines.CancellationException) {
+                failed = true
                 throw e
             } catch (e: Exception) {
+                failed = true
                 AppLogger.w("MainViewModel", "Quick check of ${feed.title} failed, keeping what's shown: ${e.message}")
             } finally {
+                // how long this one really took teaches the next one's estimate
+                if (!failed) settings.setLastQuickDurationMs(feed.key, nextQuickEstimateMs(settings.lastQuickDurationMs(feed.key), System.currentTimeMillis() - now))
                 quickRunning--
                 if (quickRunning <= 0) {
                     quickRunning = 0
-                    _state.update { it.copy(quickChecking = false) }
+                    // full for a breath, then gone — sooner than waiting out an estimate that overshot
+                    val done = quickSession
+                    viewModelScope.launch {
+                        _state.update { if (quickSession == done) it.copy(quickProgress = 1f) else it }
+                        delay(300)
+                        if (quickSession == done) _state.update { it.copy(quickChecking = false, quickProgress = 0f) }
+                    }
                 }
             }
         }

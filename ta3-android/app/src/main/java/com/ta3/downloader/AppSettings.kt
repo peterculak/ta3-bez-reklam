@@ -22,6 +22,10 @@ class AppSettings(context: Context) {
     fun lastQuickCheckAt(feedKey: String): Long = prefs.getLong("last_quick_check_at_$feedKey", 0L)
     fun setLastQuickCheckAt(feedKey: String, at: Long) = prefs.edit { putLong("last_quick_check_at_$feedKey", at) }
 
+    /** How long [feedKey]'s quick checks usually take (ms, 0 = never), kept so the progress circle can pace itself by it. */
+    fun lastQuickDurationMs(feedKey: String): Long = prefs.getLong("last_quick_duration_ms_$feedKey", 0L)
+    fun setLastQuickDurationMs(feedKey: String, ms: Long) = prefs.edit { putLong("last_quick_duration_ms_$feedKey", ms) }
+
     // ─── Per-show enable/disable ────────────────────────────────────────────────
 
     /** Returns whether a given show is enabled for auto-download. Default: true. */

@@ -412,16 +412,7 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                     saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }
                 }
                 // dark band behind the status bar so scrolled content never runs under the clock (channels' and shows' pages have a picture there)
-                if (layer.screen.channel == null) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f))) {
-                    // while a quick check runs, a strip of progress rides along the status bar's lower edge
-                    AnimatedVisibility(
-                        active && layer.frame.state.quickChecking,
-                        enter = Motion.fadeIn, exit = Motion.fadeOut,
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    ) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = MaterialTheme.colorScheme.primary, trackColor = Color.Transparent)
-                    }
-                }
+                if (layer.screen.channel == null) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
             }
             layer.flight?.let { f -> key(f) { FlightHost(f, Modifier.zIndex(layer.z + 0.5f), way = { layer.shown }, fade = { layer.alpha }) } }
         }

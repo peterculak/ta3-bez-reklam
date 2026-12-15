@@ -128,6 +128,13 @@ class StvArchiveTest {
         assertEquals(setOf("https://x/old", "https://x/newer", "https://x/d"), appended.map { it.url }.toSet())
     }
 
+    @Test fun quickEstimatesLearnFromTheLastChecks() {
+        assertEquals(800, nextQuickEstimateMs(0, 100))
+        assertEquals(5000, nextQuickEstimateMs(0, 5000))
+        assertEquals(7000, nextQuickEstimateMs(6000, 8000))
+        assertEquals(800, nextQuickEstimateMs(900, 100))
+    }
+
     @Test fun archiveTextRoundTrips() {
         val episodes = listOf(
             Episode("O 5 minút 12 – 2026-12-13", "2026-12-13", "", "https://www.stvr.sk/televizia/archiv/14036/634396", "jednotka:O 5 minút 12", thumbnailUrl = "https://x/y.jpg"),

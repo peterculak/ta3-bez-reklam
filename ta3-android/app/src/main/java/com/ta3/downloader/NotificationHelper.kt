@@ -5,6 +5,11 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.work.CoroutineWorker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 object NotificationHelper {
 
@@ -91,6 +96,31 @@ object NotificationHelper {
             androidx.work.ForegroundInfo(1002, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             androidx.work.ForegroundInfo(1002, notif)
+        }
+    }
+}
+
+/** Whether the app's screen is open right now (set by MainActivity). While it is, downloads show their progress in the app and need no icon in the system tray. */
+object AppVisible {
+    @Volatile var isVisible = false
+}
+
+/**
+ * The tray notification for a download/check run, but only while the app isn't on screen: the worker runs
+ * quietly while the app is open and is promoted to foreground (icon in the tray) the moment the app closes
+ * or the screen locks. Cancel the returned job when the run ends.
+ */
+fun CoroutineWorker.trayWatch(title: String): Job {
+    NotificationHelper.createChannel(applicationContext)
+    return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob()).launch {
+        while (isActive) {
+            if (!AppVisible.isVisible) {
+                runCatching { setForeground(NotificationHelper.createForegroundInfo(applicationContext, title)) }
+                    .onFailure { AppLogger.w("NotificationHelper", "Tray promotion failed for '$title': ${it.message}") }
+                    .onSuccess { AppLogger.i("NotificationHelper", "Tray promoted for '$title'") }
+                return@launch
+            }
+            delay(2_000)
         }
     }
 }
