@@ -256,7 +256,8 @@ val TA3_SHOWS = listOf(
     )
 )
 
-// ─── STVR Show Definitions ──────────────────────────────────────────────────
+// ─── STVR Shows Downloaded By Themselves ────────────────────────────────────
+// The shows picked before the full archive (see StvrChannel): still auto-downloaded under these names.
 
 val STVR_SHOWS = listOf(
     Show(

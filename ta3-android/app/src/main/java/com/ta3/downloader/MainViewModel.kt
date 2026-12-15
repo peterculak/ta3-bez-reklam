@@ -115,7 +115,7 @@ data class UiState(
     // Ordering
     val mainTabs: List<Tab> = emptyList(),
     val sectionOrder: List<String> = emptyList(),
-    val expandedSections: Set<String> = SHOW_CHANNELS.map { it.key }.toSet() + setOf("yt", "joj24", "tabs"),
+    val expandedSections: Set<String> = SHOW_CHANNELS.map { it.key }.toSet() + setOf("yt", "joj24", "tabs", "stvr"),
     val expandedItems: Set<String> = emptySet(),
     // Navigation (bottom bar): where the user is, which channel and whether a show page is open over it
     val dest: Dest = Dest.HOME,
@@ -179,7 +179,7 @@ internal fun List<ShowRef>.sortedFor(sort: ShowsSort): List<ShowRef> = when (sor
     ShowsSort.NAME_DESC -> sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale("sk"))) { it.title }).reversed()
 }
 
-enum class Tab { EPISODES, STVR, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24, MARKIZA, DOMA, DAJTO, KRIMI, KLASIK }
+enum class Tab { EPISODES, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24, MARKIZA, DOMA, DAJTO, KRIMI, KLASIK, JEDNOTKA, DVOJKA, STVR24, SPORT }
 
 /** Scroll positions of the Prehraj browse screens, kept here so they survive leaving/re-entering the composition. */
 class BrowseScroll {
@@ -215,7 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoDeleteEnabled = settings.autoDeleteEnabled,
             autoDeleteDays = settings.autoDeleteDays,
             keepYoutubeDownloads = settings.keepYoutubeDownloads,
-            showEnabledMap = SHOW_CHANNELS.flatMap { it.shows }.associate { it.name to settings.isShowEnabled(it.name) },
+            showEnabledMap = SHOW_CHANNELS.flatMap { it.autoShows }.associate { it.name to settings.isShowEnabled(it.name) },
             ytChannelEnabledMap = CustomChannelManager.getAllYouTubeChannels().associate { it.name to settings.isShowEnabled(it.name) },
             showMinDurationMap = CustomChannelManager.getAllYouTubeChannels().associate { it.name to settings.getMinDurationMinutes(it.name) },
             mainTabs = getSortedMainTabs(settings),

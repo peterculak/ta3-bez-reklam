@@ -99,6 +99,16 @@ fun SettingsTab(
                             .forEach { items.add(SettingsRow.YtChannelItem(it, state.expandedItems.contains("yt_${it.name}"))) }
                     }
                 }
+                "stvr" -> {
+                    // STVR's channels are feed-backed like Markíza's; only the shows picked before still download by themselves
+                    val expanded = "stvr" in state.expandedSections
+                    items.add(SettingsRow.SectionHeader("stvr", "STVR", expanded))
+                    if (expanded) {
+                        com.ta3.downloader.STVR_CHANNELS.flatMap { ch -> ch.autoShows.map { ch to it } }.forEach { (ch, show) ->
+                            items.add(SettingsRow.ShowItem(ch, show, "${ch.key}_${show.name}" in state.expandedItems))
+                        }
+                    }
+                }
                 else -> SHOW_CHANNELS.find { it.key == sectionId }?.let { ch ->
                     val expanded = ch.key in state.expandedSections
                     items.add(SettingsRow.SectionHeader(ch.key, ch.label, expanded))

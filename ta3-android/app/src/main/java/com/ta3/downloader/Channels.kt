@@ -21,6 +21,9 @@ abstract class ShowChannel(
     open val shows: List<Show> = emptyList()
     val picked get() = shows.isNotEmpty()
 
+    /** The shows downloaded by themselves (the Settings switches); a feed channel can still carry a few legacy picks. */
+    open val autoShows: List<Show> get() = shows
+
     /** The show an episode names ([Episode.showName]), or null when it isn't one of this channel's. */
     open fun show(name: String): Show? = shows.find { it.name == name }
 
@@ -56,13 +59,53 @@ object Ta3Channel : ShowChannel(Tab.EPISODES, "ta3", "TA3", "TA3", R.drawable.lo
     override suspend fun resolve(episodeUrl: String) = Scraper.resolveM3u8(episodeUrl)
 }
 
-object StvrChannel : ShowChannel(Tab.STVR, "stvr", "STVR", "STVR", R.drawable.logo_stvr) {
-    override val shows get() = STVR_SHOWS
-    override suspend fun fetch(show: Show, quick: Boolean) = StvScraper.fetchEpisodes(show, maxPages = if (quick) 1 else 5)
+/** The archive's newest episode of every show of stvr.sk's channels ([StvFeed]) — the whole free archive. */
+object StvrFeed : NewestFeed("stvr", "STVR") {
+    override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean) = StvScraper.fetchNewest(onFirst, force)
+}
+
+/**
+ * The shows STVR picked before the full archive: still downloaded by themselves (under their old names, so their
+ * folders and switches stay), each under the channel that carries it now.
+ */
+internal val STVR_LEGACY_CHANNEL = mapOf(
+    "odpovede-s-ankou-zitnou" to "stvr24",
+    "komentare-dna" to "jednotka",
+    "o-5-minut-12" to "jednotka",
+    "sobotne-dialogy" to "jednotka"
+)
+
+/** One of STVR's channels ([siteId] is its value in the archive's channel filter); the full archive, played and downloaded by hand. */
+class StvrChannel(tab: Tab, key: String, label: String, folder: String, logo: Int, val siteId: String) : ShowChannel(tab, key, label, folder, logo) {
+    /** A show is known by its channel and title, so a download keeps its name after the show has left the site. */
+    fun showName(title: String) = "$key:$title"
+
+    override fun show(name: String): Show? = when {
+        name.startsWith("$key:") -> Show(name, name.removePrefix("$key:"), "${StvScraper.BASE}/televizia/archiv")
+        // downloads from before the full archive keep the name (and folder) they were saved under
+        STVR_LEGACY_CHANNEL[name] == key -> STVR_SHOWS.find { it.name == name }
+        else -> null
+    }
+
+    override val feed get() = StvrFeed
+    override val autoShows get() = STVR_SHOWS.filter { STVR_LEGACY_CHANNEL[it.name] == key }
+
+    override suspend fun fetch(show: Show, quick: Boolean): List<Episode> {
+        if (show.name in STVR_LEGACY_CHANNEL) return StvScraper.fetchEpisodes(show, maxPages = if (quick) 1 else 5)
+        if (quick) return feed.load().filter { it.showName == show.name }
+        val seriesId = StvScraper.seriesIdFor(show.name)
+            ?: feed.load().firstOrNull { it.showName == show.name }?.let { StvScraper.seriesIdIn(it.url) }
+            ?: throw Exception("Reláciu ${show.displayName} sa nepodarilo nájsť v archíve STVR")
+        return StvScraper.fetchEpisodes(show.name, show.displayName, seriesId, maxPages = 5)
+    }
+
     override suspend fun withPictures(episodes: List<Episode>, limit: Int) = StvScraper.withPosters(episodes, limit)
     override suspend fun resolve(episodeUrl: String) = StvScraper.resolveM3u8(episodeUrl)
     override fun tellsTime(episodeUrl: String) = StvScraper.isEpisodeUrl(episodeUrl)
     override suspend fun timeOf(episode: Episode) = StvScraper.fetchTime(episode)
+
+    override fun folderOf(show: Show) =
+        if (show.name.startsWith("$key:")) "$folder/${DownloadManager.folderName(show.displayName)}" else "STVR/${show.name}"
 }
 
 object TyzdenChannel : ShowChannel(Tab.TYZDEN, "tyzden", ".týždeň", "Tyzden", ChannelLogos.TYZDEN) {
@@ -127,7 +170,15 @@ val MARKIZA_CHANNELS = listOf(
     MarkizaChannel(Tab.KLASIK, "klasik", "Klasik", "Klasik", R.drawable.logo_klasik)
 )
 
-val SHOW_CHANNELS: List<ShowChannel> = listOf(Ta3Channel, StvrChannel, TyzdenChannel) + MARKIZA_CHANNELS
+/** The channels of stvr.sk; Jednotka also carries what was never on TV, only in the archive. */
+val STVR_CHANNELS = listOf(
+    StvrChannel(Tab.JEDNOTKA, "jednotka", "Jednotka", "Jednotka", R.drawable.logo_jednotka, siteId = "1"),
+    StvrChannel(Tab.DVOJKA, "dvojka", "Dvojka", "Dvojka", R.drawable.logo_dvojka, siteId = "2"),
+    StvrChannel(Tab.STVR24, "stvr24", ":24", "Stvr24", R.drawable.logo_stvr24, siteId = "3"),
+    StvrChannel(Tab.SPORT, "sport", "Šport", "Sport", R.drawable.logo_sport, siteId = "15")
+)
+
+val SHOW_CHANNELS: List<ShowChannel> = listOf(Ta3Channel, TyzdenChannel) + MARKIZA_CHANNELS + STVR_CHANNELS
 
 /** The lists of newest episodes that channels share. */
 val FEEDS: List<NewestFeed> = SHOW_CHANNELS.mapNotNull { it.feed }.distinct()

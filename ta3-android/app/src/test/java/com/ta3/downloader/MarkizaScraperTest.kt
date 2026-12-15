@@ -161,8 +161,9 @@ class MarkizaScraperTest {
             assertEquals("${ch.folder}/Farma", ch.folderOf(ch.show(farma)!!))
             assertEquals("${ch.label} • Farma", channelLabel(farma))
         }
-        assertEquals(listOf<NewestFeed>(MarkizaFeed), FEEDS)
+        assertEquals(listOf<NewestFeed>(MarkizaFeed, StvrFeed), FEEDS)
         assertEquals(MARKIZA_CHANNELS, MarkizaFeed.channels)
+        assertEquals(STVR_CHANNELS, StvrFeed.channels)
         assertNull("JOJ archív's are called by their title alone", channelOf("Farma"))
         assertEquals(SHOW_CHANNELS.size, SHOW_CHANNELS.map { it.key }.distinct().size)
         // where downloads have always been

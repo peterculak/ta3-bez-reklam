@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.ChannelLogos
 import com.ta3.downloader.MainViewModel
-import com.ta3.downloader.MarkizaFeed
 import com.ta3.downloader.ShowsSort
 import com.ta3.downloader.sortedFor
 import com.ta3.downloader.ShowRef
@@ -371,7 +370,7 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     val header: @Composable (Dp) -> Unit = { pad ->
         Column(Modifier.fillMaxWidth().padding(horizontal = pad).morphSame("header")) {
             LogoHeading(logo, channelName(tab), showCount(shows.size)) {
-                if (channelAt(tab)?.feed === MarkizaFeed) SyncFeedButton(syncing = state.feedSyncing == MarkizaFeed.key) { vm.syncFeed(tab) }
+                channelAt(tab)?.feed?.let { feed -> SyncFeedButton(syncing = state.feedSyncing == feed.key) { vm.syncFeed(tab) } }
             }
             PlayAllButton(loading = state.playAllLoading == tab) { vm.playChannel(context, tab) }
             UnderPlay { Text("Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }

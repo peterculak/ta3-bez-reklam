@@ -18,6 +18,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         BroadcastTimes.init(this)
         MarkizaProgramme.init(this)
         MarkizaScraper.init(this)
+        StvScraper.init(this)
         CloudflareFetcher.init(this)
         CoroutineScope(Dispatchers.IO).launch { Cfsolve.init(this@TA3App) }
         com.ta3.downloader.player.OnlineVideo.start(this)
