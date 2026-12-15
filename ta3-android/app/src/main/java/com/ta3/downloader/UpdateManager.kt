@@ -315,6 +315,7 @@ object UpdateManager {
     /** The user tapped to update: downloads it if need be, then installs it. [context]: a screen of the app. */
     fun updateNow(context: Context) {
         val app = context.applicationContext
+        AppLogger.i(TAG, "updateNow: installed=${installedVersionCode()} files=${dir(app).listFiles()?.joinToString(",") { "${it.name}(code=${codeOf(it)})" }}")
         scope.launch {
             val before = _status.value
             if (before is UpdateStatus.Checking || before is UpdateStatus.Downloading) return@launch
@@ -362,6 +363,18 @@ object UpdateManager {
 
     private fun install(context: Context, apk: File, asked: Boolean) {
         val settings = AppSettings(context)
+        // a downloaded version this phone has already moved past (a newer build installed by hand since it was
+        // downloaded) must never reach Android: it rejects it as a downgrade the moment the user confirms, which
+        // looks like the dialog simply swallowing the tap. The filename filter in readyFile is not relied on alone.
+        val archiveCode = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.longVersionCode?.toInt() ?: 0
+        if (archiveCode <= installedVersionCode()) {
+            AppLogger.w(TAG, "Not installing ${apk.name}: version $archiveCode <= installed ${installedVersionCode()}; clearing stale downloads")
+            pendingConfirm = null
+            settings.updateSession = -1
+            dir(context).deleteRecursively()
+            _status.value = UpdateStatus.Idle
+            return
+        }
         val installer = context.packageManager.packageInstaller
         try {
             // earlier tries nobody answered
