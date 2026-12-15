@@ -372,7 +372,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (fresh.isEmpty()) return@launch
                 // re-read: a full load may have landed while the site was read
                 val current = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
-                val merged = mergeQuick(feed, current, ShowLists.keepKnown(BroadcastTimes.known(app, fresh), current))
+                val merged = mergeQuick(feed, current, ShowLists.keepKnown(BroadcastTimes.fill(app, fresh), current))
                 val lists = byChannel(feed, merged)
                 val pictures = picturesIn(merged)
                 _state.update { it.copy(newest = it.newest + lists, shows = it.shows + lists.mapValues { l -> showsIn(l.value) }, showPictures = it.showPictures + pictures) }
@@ -724,9 +724,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         newestJobs[feed.key] = viewModelScope.launch {
             val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }.ifEmpty { null }
             suspend fun put(list: List<Episode>, done: Boolean) {
-                // times for the cards come from the programme and the lookups here; the ordering itself is the sites' episode sequence (inOrder)
-                val head = BroadcastTimes.fill(app, list.take(NEWEST_TIMED))
-                val ordered = inOrder(ShowLists.keepKnown(head + BroadcastTimes.known(app, list.drop(NEWEST_TIMED)), known), feed.newestByBroadcastTime)
+                // times for the cards come from the programme and the lookups here; the ordering itself is the sites' episode sequence (inOrder).
+                // The lookups cover today and yesterday — the rows' visible head — not just the first few episodes.
+                val yesterday = java.time.LocalDate.now().minusDays(1).toString()
+                val recent = list.filter { it.date >= yesterday }
+                val older = list.filter { it.date < yesterday }
+                val head = BroadcastTimes.fill(app, recent)
+                val ordered = inOrder(ShowLists.keepKnown(head + BroadcastTimes.known(app, older), known), feed.newestByBroadcastTime)
                     .mapIndexed { i, e -> e.copy(feedRank = i) }
                 val lists = byChannel(feed, ordered)
                 val pictures = picturesIn(ordered)
@@ -1764,8 +1768,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         /** Prehraj.to's picture among [UiState.showPictures]. */
         const val PREHRAJ_PICTURE = "prehraj:top"
 
-        /** How many of the newest episodes have their times looked up at once. */
-        private const val NEWEST_TIMED = 24
         private fun newestKey(feed: NewestFeed) = "newest:${feed.key}"
         private fun byChannel(feed: NewestFeed, episodes: List<Episode>): Map<Tab, List<Episode>> =
             episodes.groupBy { channelOf(it.showName) }.let { by ->

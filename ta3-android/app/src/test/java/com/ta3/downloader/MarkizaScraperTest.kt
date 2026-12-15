@@ -46,6 +46,9 @@ class MarkizaScraperTest {
         assertEquals("19:00", MarkizaScraper.parseTime(html, "2026-12-12"))
         assertEquals("", MarkizaScraper.parseTime(html, "2026-12-11"))
         assertEquals("", MarkizaScraper.parseTime("", "2026-12-12"))
+        // the "Odvysielané" element wins over the upload datetime, and only for its own day
+        val aired = """<div class="date">Odvysielané <time datetime="2026-12-12 18:15:00">12. 12. 2026</time></div>""" + html
+        assertEquals("18:15", MarkizaScraper.parseTime(aired, "2026-12-12"))
     }
 
     @Test fun aDayWithAllItsTimesIsPutInOrder() {

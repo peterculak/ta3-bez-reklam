@@ -480,11 +480,25 @@ object MarkizaScraper {
     private val BROADCAST = Regex(""""uploadDate"\s*:\s*"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})""")
 
     /** The time of broadcast on an episode's page (the site writes Slovak time), "" when it has none for [date]. */
-    internal fun parseTime(html: String, date: String): String =
-        BROADCAST.find(html)?.destructured?.let { (day, time) -> if (day == date && time != "00:00") time else "" } ?: ""
+    private val AIRED_AT = Regex("""Odvysielané\s*<time datetime="(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})""")
 
-    /** For [BroadcastTimes]. */
-    suspend fun fetchTime(episode: Episode): String = BroadcastTimes.page(client, episode.url, userAgent = null)?.let { parseTime(it, episode.date) } ?: ""
+    /** The broadcast time (HH:MM) an episode's page names for [date]: the "Odvysielané" element first, else the upload datetime. */
+    internal fun parseTime(html: String, date: String): String {
+        AIRED_AT.find(html)?.destructured?.let { (day, time) -> if (day == date) return time }
+        return BROADCAST.find(html)?.destructured?.let { (day, time) -> if (day == date && time != "00:00") time else "" } ?: ""
+    }
+
+    /**
+     * For [BroadcastTimes]. Through [get] (with its WebView fallback), not a plain HTTP client: episode pages
+     * answer plain clients with a Cloudflare 403 even when the list pages pass, which left most times unfound.
+     */
+    suspend fun fetchTime(episode: Episode): String = try {
+        parseTime(get(episode.url), episode.date)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ""
+    }
 
     private val STREAM = Regex(""""src"\s*:\s*"(https:[^"]+?\.m3u8[^"]*)"""")
 
