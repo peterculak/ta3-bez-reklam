@@ -309,10 +309,10 @@ fun ShowsSortButton(sort: ShowsSort, onSort: (ShowsSort) -> Unit) {
  * [word]: stands in the logo's place when there is none.
  */
 @Composable
-fun LogoHeading(logo: Any?, title: String, meta: String, word: String? = null) {
+fun LogoHeading(logo: Any?, title: String, meta: String, word: String? = null, trailing: @Composable () -> Unit = {}) {
     val titleLine = 28.sp
     val metaLine = 24.sp
-    Row(Modifier.padding(top = 4.dp, bottom = 14.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp)) {
         if (logo != null || word != null) {
             val lines = with(androidx.compose.ui.platform.LocalDensity.current) { titleLine.toDp() + metaLine.toDp() }
             Box(
@@ -329,6 +329,8 @@ fun LogoHeading(logo: Any?, title: String, meta: String, word: String? = null) {
             Text(title, fontSize = 24.sp, lineHeight = titleLine, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Text(meta, fontSize = 13.sp, lineHeight = metaLine, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Spacer(Modifier.weight(1f))
+        trailing()
     }
 }
 
@@ -368,12 +370,13 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     val hero: @Composable () -> Unit = { Box(Modifier.morphSame("hero")) { ShowHero(picture, logoFor = shows.firstOrNull()?.name.orEmpty(), video = { HeroVideo(tab) { vm.newestOf(tab) } }) } }
     val header: @Composable (Dp) -> Unit = { pad ->
         Column(Modifier.fillMaxWidth().padding(horizontal = pad).morphSame("header")) {
-            LogoHeading(logo, channelName(tab), showCount(shows.size))
+            LogoHeading(logo, channelName(tab), showCount(shows.size)) {
+                if (channelAt(tab)?.feed === MarkizaFeed) SyncFeedButton(syncing = state.feedSyncing == MarkizaFeed.key) { vm.syncFeed(tab) }
+            }
             PlayAllButton(loading = state.playAllLoading == tab) { vm.playChannel(context, tab) }
             UnderPlay { Text("Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             ListHeading("Relácie") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (channelAt(tab)?.feed === MarkizaFeed) SyncFeedButton(syncing = state.feedSyncing == MarkizaFeed.key) { vm.syncFeed(tab) }
                     ShowsSortButton(state.showsSort, vm::setShowsSort)
                     GridToggle(state.gridView, vm::setGridView)
                 }
