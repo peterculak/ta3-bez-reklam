@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import android.content.Context
 import android.net.Uri
@@ -32,10 +33,11 @@ class MainActivity : PipActivity() {
         viewModel.refreshIfStale()
     }
 
-    /** While the app is on screen, downloads show their progress in it; their tray icon waits until it closes (see NotificationHelper.trayWatch). */
+    /** While the app is on screen, downloads show their progress in it; their tray icon waits until it closes (see NotificationHelper.trayWatch) — and one promoted earlier goes away at once on reopening. */
     override fun onResume() {
         super.onResume()
         AppVisible.isVisible = true
+        NotificationManagerCompat.from(this).cancel(NotificationHelper.NOTIF_ID_FOREGROUND)
     }
 
     override fun onPause() {
@@ -45,6 +47,8 @@ class MainActivity : PipActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // the screen is on its way up: a download worker started from here must not race ahead of onResume into the tray
+        AppVisible.isVisible = true
         enableEdgeToEdge()
 
         // Set up notification channel (safe to call multiple times)

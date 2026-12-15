@@ -313,24 +313,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val quickJobs = HashMap<String, kotlinx.coroutines.Job>()
     private var quickRunning = 0
-    /** The current batch of quick checks: when it started, how long it is expected to take (the slowest feed's usual length). */
+    /** The current batch of quick checks: each feed's staged progress, weighted by how long it usually takes. */
     private var quickSession = 0
-    private var quickSessionStartMs = 0L
-    private var quickSessionEstimateMs = 1L
+    private val quickLock = Any()
+    private val quickFractions = HashMap<String, Float>()
+    private var quickWeights = mapOf<String, Float>()
 
     /** How long [feed]'s quick check usually takes: the last ones kept on the phone, else a first guess per feed. */
     private fun quickEstimateMs(feed: NewestFeed): Long =
         settings.lastQuickDurationMs(feed.key).takeIf { it > 0 } ?: if (feed === StvrFeed) 12_000L else 2_500L
 
-    /** Paces [UiState.quickProgress] by elapsed time against the batch's estimate, holding at 95% until it really finishes. */
-    private fun startQuickTicker(session: Int) {
-        viewModelScope.launch {
-            while (quickRunning > 0 && session == quickSession) {
-                val frac = ((System.currentTimeMillis() - quickSessionStartMs).toFloat() / quickSessionEstimateMs).coerceIn(0f, 0.95f)
-                _state.update { if (it.quickChecking) it.copy(quickProgress = frac) else it }
-                delay(50)
-            }
+    /** One feed's staged progress (0..1) folded into the batch's bar: the feeds weigh by their usual lengths. */
+    private fun quickProgressUpdate(feedKey: String, frac: Float) {
+        val overall = synchronized(quickLock) {
+            quickFractions[feedKey] = frac.coerceIn(0f, 1f)
+            val total = quickWeights.values.sum()
+            if (total <= 0f) return
+            quickWeights.entries.sumOf { (k, w) -> (w * (quickFractions[k] ?: 0f)).toDouble() }.toFloat() / total
         }
+        _state.update { if (it.quickChecking) it.copy(quickProgress = overall) else it }
     }
 
     /** Every feed's quick check (the five-minute poll, coming back to the app, Home's pull-to-refresh). */
@@ -352,20 +353,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!force && now - settings.lastQuickCheckAt(feed.key) < FEED_QUICK_MS) return
         settings.setLastQuickCheckAt(feed.key, now)
         val app = getApplication<Application>()
-        if (quickRunning == 0) {
-            quickSession++
-            quickSessionStartMs = now
-            quickSessionEstimateMs = quickEstimateMs(feed)
-            startQuickTicker(quickSession)
-        } else {
-            quickSessionEstimateMs = maxOf(quickSessionEstimateMs, quickEstimateMs(feed))
+        synchronized(quickLock) {
+            if (quickRunning == 0) {
+                quickSession++
+                quickFractions.clear()
+                quickWeights = mapOf(feed.key to quickEstimateMs(feed).toFloat())
+            } else {
+                quickWeights = quickWeights + (feed.key to quickEstimateMs(feed).toFloat())
+            }
+            quickFractions[feed.key] = 0f
         }
         quickRunning++
         _state.update { it.copy(quickChecking = true, quickProgress = 0f) }
         quickJobs[feed.key] = viewModelScope.launch {
             var failed = false
             try {
-                val fresh = feed.quickNew(known)
+                val fresh = feed.quickNew(known) { frac -> quickProgressUpdate(feed.key, frac) }
                 if (fresh.isEmpty()) return@launch
                 // re-read: a full load may have landed while the site was read
                 val current = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
@@ -385,6 +388,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 // how long this one really took teaches the next one's estimate
                 if (!failed) settings.setLastQuickDurationMs(feed.key, nextQuickEstimateMs(settings.lastQuickDurationMs(feed.key), System.currentTimeMillis() - now))
+                quickProgressUpdate(feed.key, 1f)
                 quickRunning--
                 if (quickRunning <= 0) {
                     quickRunning = 0

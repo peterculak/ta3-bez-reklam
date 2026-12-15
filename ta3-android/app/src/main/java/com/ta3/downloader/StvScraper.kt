@@ -256,8 +256,8 @@ object StvScraper {
         return dated.sortedByDescending { it.date }
     }
 
-    /** Every channel's every letter: each show's newest episode as the archive lists it now, without dates. */
-    private suspend fun chunkSnapshot(): List<Episode> {
+    /** Every channel's every letter: each show's newest episode as the archive lists it now, without dates. [onProgress] follows the chunks as they land (0 to 0.8). */
+    private suspend fun chunkSnapshot(onProgress: (Float) -> Unit = {}): List<Episode> {
         val filters = parseArchiveFilters(getPatiently(ARCHIVE_PAGE))
             ?: throw Exception("No archive filters on $ARCHIVE_PAGE")
         val channels = filters.channels.mapNotNull { (id, label) ->
@@ -268,16 +268,20 @@ object StvScraper {
         val reads = channels.size * letters.size
         AppLogger.i(TAG, "discover: ${channels.size} channels x ${letters.size} letters = $reads chunk reads")
         val gate = Semaphore(6)
+        val completed = java.util.concurrent.atomic.AtomicInteger()
         val found = coroutineScope {
             channels.flatMap { (channel, id) ->
                 letters.map { letter ->
                     async {
-                        gate.withPermit {
+                        val items = gate.withPermit {
                             runCatching {
                                 parseChunkItems(getPatiently("$chunkBase?${filters.baseParams}&ch=$id&l=$letter"), channel)
                             }.onFailure { AppLogger.w(TAG, "Chunk ${channel.key}/$letter failed: ${it.message}") }
                                 .getOrDefault(emptyList())
                         }
+                        val done = completed.incrementAndGet()
+                        if (done % 6 == 0 || done == reads) onProgress(done.toFloat() / reads * 0.8f)
+                        items
                     }
                 }
             }.awaitAll().flatten()
@@ -295,15 +299,17 @@ object StvScraper {
      * Empty when nothing changed, and empty without reading the site when [known] is empty. Throws when the
      * archive can't be read, so a failed check never looks like "nothing new".
      */
-    suspend fun fetchChanged(known: List<Episode>): List<Episode> = withContext(Dispatchers.IO) {
+    suspend fun fetchChanged(known: List<Episode>, onProgress: (Float) -> Unit = {}): List<Episode> = withContext(Dispatchers.IO) {
         if (known.isEmpty()) return@withContext emptyList()
         loading.withLock {
-            val changed = changedSince(chunkSnapshot(), known.associateBy { it.showName }.mapValues { it.value.url })
+            val changed = changedSince(chunkSnapshot(onProgress), known.associateBy { it.showName }.mapValues { it.value.url })
             if (changed.isEmpty()) {
                 AppLogger.i(TAG, "quick check: no show has a newer episode")
+                onProgress(1f)
                 return@withLock emptyList()
             }
-            val enriched = enrichDates(changed)
+            val enriched = enrichDates(changed, onProgress)
+            onProgress(0.95f)
             AppLogger.i(TAG, "quick check: ${enriched.size} show(s) with a newer episode")
             val replaced = enriched.map { it.showName }.toSet()
             val merged = (enriched + known.filter { it.showName !in replaced }).sortedByDescending { it.date }
@@ -326,7 +332,7 @@ object StvScraper {
      * The broadcast date of each episode from its show's calendar: walk back [DATE_MONTHS] months from now, a month
      * at a time for the shows still unresolved. One whose episode is older keeps no date (it sorts last).
      */
-    private suspend fun enrichDates(episodes: List<Episode>): List<Episode> = coroutineScope {
+    private suspend fun enrichDates(episodes: List<Episode>, onProgress: (Float) -> Unit = {}): List<Episode> = coroutineScope {
         val bySeries = episodes.groupBy { seriesIdIn(it.url) }
         val dates = ConcurrentHashMap<String, String>() // episode url -> date
         val gate = Semaphore(6)
@@ -354,6 +360,7 @@ object StvScraper {
                 }
             }
             unresolved = unresolved.filter { sid -> bySeries[sid].orEmpty().none { dates.containsKey(it.url) } }.toSet()
+            onProgress(0.8f + 0.15f * ((offset + 1) / DATE_MONTHS.toFloat()))
             cal.add(Calendar.MONTH, -1)
         }
         episodes.map { e ->

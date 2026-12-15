@@ -63,7 +63,7 @@ object Ta3Channel : ShowChannel(Tab.EPISODES, "ta3", "TA3", "TA3", R.drawable.lo
 object StvrFeed : NewestFeed("stvr", "STVR") {
     override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean) = StvScraper.fetchNewest(onFirst, force)
     override val quickReplacesByShow = true
-    override suspend fun quickNew(known: List<Episode>) = StvScraper.fetchChanged(known)
+    override suspend fun quickNew(known: List<Episode>, onProgress: (Float) -> Unit) = StvScraper.fetchChanged(known, onProgress)
 }
 
 /**
@@ -148,7 +148,7 @@ abstract class NewestFeed(
      * of every show for STVR — never the archive a full [load] reads. Empty when nothing is new, and empty for
      * feeds with no cheap head. What it returns merges by [mergeQuick].
      */
-    open suspend fun quickNew(known: List<Episode>): List<Episode> = emptyList()
+    open suspend fun quickNew(known: List<Episode>, onProgress: (Float) -> Unit = {}): List<Episode> = emptyList()
 
     /**
      * Whether [quickNew]'s episodes replace [known]'s of the same show (a feed of each show's newest episode,
@@ -169,7 +169,7 @@ internal fun mergeQuick(feed: NewestFeed, known: List<Episode>, fresh: List<Epis
 /** Every full episode markiza.sk has free now, about two weeks of them. */
 object MarkizaFeed : NewestFeed("markiza", "Nestihli ste v TV") {
     override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean) = MarkizaScraper.fetchNewest(onFirst, force)
-    override suspend fun quickNew(known: List<Episode>) = MarkizaScraper.fetchLatest(known.map { it.url }.toSet())
+    override suspend fun quickNew(known: List<Episode>, onProgress: (Float) -> Unit) = MarkizaScraper.fetchLatest(known.map { it.url }.toSet(), onProgress)
 }
 
 /** One of the channels of markiza.sk; [key] is what the site calls it in its TV programme. Played and downloaded by hand only. */

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -168,23 +169,13 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         isRefreshing = state.quickChecking, onRefresh = { vm.quickCheckAll(force = true) }, modifier = modifier.fillMaxSize(),
         state = ptrState,
         indicator = {
-            // clear of the status bar (and the band drawn over it), instead of clipping at the screen's top edge
-            val indModifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp)
-            if (state.quickChecking) {
-                // a determinate circle paced by how long these checks usually take (see MainViewModel.quickProgress)
-                Box(
-                    indModifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        progress = { state.quickProgress }, modifier = Modifier.size(28.dp),
-                        color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                    )
-                }
-            } else {
-                // brighter than the default container, which all but vanishes on Home's black ground
+            // while the finger pulls, the usual arrow; once checking, it hands over to the classic bar at the page's top edge (below)
+            if (!state.quickChecking && ptrState.distanceFraction > 0f) {
+                // brighter than the default container, which all but vanishes on Home's black ground;
+                // clear of the status bar (and the band drawn over it), instead of clipping at the screen's top edge
                 androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                    state = ptrState, isRefreshing = false, modifier = indModifier,
+                    state = ptrState, isRefreshing = false,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -280,6 +271,16 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             }
         }
     }
+        // the classic bar: staged progress (pages and chunks as they land) from 0 to 100 under the status bar
+        AnimatedVisibility(
+            state.quickChecking, enter = Motion.fadeIn, exit = Motion.fadeOut,
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 28.dp)
+        ) {
+            // drawn by hand: a full-width track with the fill growing from the left in stages, no surprises from the stock indicator
+            Box(Modifier.fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(state.quickProgress.coerceIn(0f, 1f)).background(MaterialTheme.colorScheme.primary))
+            }
+        }
     }
 }
 

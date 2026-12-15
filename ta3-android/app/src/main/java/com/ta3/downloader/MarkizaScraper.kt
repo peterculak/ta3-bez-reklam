@@ -187,7 +187,7 @@ object MarkizaScraper {
      * quick find is not lost by the next [fetchNewest] inside its fresh window. Throws when the head page can't
      * be read, so a failed check never looks like "nothing new".
      */
-    suspend fun fetchLatest(knownUrls: Set<String>): List<Episode> = withContext(Dispatchers.IO) {
+    suspend fun fetchLatest(knownUrls: Set<String>, onProgress: (Float) -> Unit = {}): List<Episode> = withContext(Dispatchers.IO) {
         if (knownUrls.isEmpty()) return@withContext emptyList()
         loading.withLock {
             val pages = mutableListOf<List<Episode>>()
@@ -197,9 +197,11 @@ object MarkizaScraper {
                 val page = parseList(html, withPicks = n == 1)
                 if (page.isEmpty()) throw Exception("No episodes on $LIST (page $n)")
                 pages += page
+                onProgress((0.3f * pages.size).coerceAtMost(0.85f))
                 fresh = newSince(pages, knownUrls)
                 if (page.none { it.url !in knownUrls }) break
             }
+            onProgress(0.9f)
             if (fresh.isEmpty()) {
                 AppLogger.i(TAG, "quick check: nothing new (${pages.size} page(s) read)")
                 return@withLock emptyList()

@@ -16,6 +16,7 @@ object NotificationHelper {
     private const val CHANNEL_ID = "ta3_downloads"
     private const val CHANNEL_NAME = "TA3 Downloads"
     private const val UPDATES_CHANNEL_ID = "app_updates"
+    const val NOTIF_ID_FOREGROUND = 1002
     private const val NOTIF_ID_DOWNLOAD_DONE = 1001
     private const val NOTIF_ID_UPDATE = 1003
     private const val NOTIF_ID_UPDATED = 1004
@@ -93,9 +94,9 @@ object NotificationHelper {
             .build()
         
         return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            androidx.work.ForegroundInfo(1002, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            androidx.work.ForegroundInfo(NOTIF_ID_FOREGROUND, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
-            androidx.work.ForegroundInfo(1002, notif)
+            androidx.work.ForegroundInfo(NOTIF_ID_FOREGROUND, notif)
         }
     }
 }
@@ -113,6 +114,8 @@ object AppVisible {
 fun CoroutineWorker.trayWatch(title: String): Job {
     NotificationHelper.createChannel(applicationContext)
     return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob()).launch {
+        // a grace moment first: a worker started by the app opening (whose screen is about to resume) must not promote before it can tell
+        delay(3_000)
         while (isActive) {
             if (!AppVisible.isVisible) {
                 runCatching { setForeground(NotificationHelper.createForegroundInfo(applicationContext, title)) }
