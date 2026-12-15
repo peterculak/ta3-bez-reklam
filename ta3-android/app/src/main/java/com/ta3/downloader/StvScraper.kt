@@ -370,38 +370,68 @@ object StvScraper {
         }
     }
 
+    /** The broadcast date ("yyyy-MM-dd") an episode page names, or null when it names none. */
+    internal fun parseAiredDate(episodeHtml: String): String? {
+        val aired = Jsoup.parse(episodeHtml).select("article.episode__info .episode__meta p")
+            .firstNotNullOfOrNull { AIRED.find(it.text().trim()) } ?: return null
+        val (day, month, year) = aired.destructured
+        return "$year-${month.padStart(2, '0')}-${day.padStart(2, '0')}"
+    }
+
     suspend fun fetchEpisodes(show: Show, maxPages: Int = 5): List<Episode> =
         fetchEpisodes(show.name, show.displayName, show.url.substringAfterLast("/"), maxPages)
 
     /**
      * [maxPages] months of [seriesId]'s calendar back from now, newest first: one episode a day a show aired.
      * A month that can't be read is skipped (an old show's calendar is not one hole in the list).
+     *
+     * [latest] is the show's newest episode as the archive lists it: a show that ended before the window would
+     * otherwise come back empty (its hero still plays [latest]). When it is missing, its own page says when it was
+     * broadcast, and that month and the [maxPages] before it are read too; when even that fails, [latest] itself
+     * joins the list.
      */
-    suspend fun fetchEpisodes(showName: String, displayName: String, seriesId: String, maxPages: Int = 5): List<Episode> = withContext(Dispatchers.IO) {
+    suspend fun fetchEpisodes(showName: String, displayName: String, seriesId: String, maxPages: Int = 5, latest: Episode? = null): List<Episode> = withContext(Dispatchers.IO) {
         seriesIdByShowName[showName] = seriesId
         val episodes = mutableListOf<Episode>()
-        val cal = Calendar.getInstance()
-        for (monthOffset in 0 until maxPages) {
-            val year = cal.get(Calendar.YEAR)
-            val month = cal.get(Calendar.MONTH) + 1 // 1-indexed
-            val links = try {
-                parseCalendarLinks(calendarHtml(seriesId, year, month), seriesId, year, month)
-            } catch (e: Exception) {
-                emptyMap()
-            }
-            for ((episodeId, dateStr) in links) {
-                episodes.add(
-                    Episode(
-                        title = "$displayName – $dateStr",
-                        date = dateStr,
-                        time = "",
-                        url = "https://www.stvr.sk/televizia/archiv/$seriesId/$episodeId",
-                        showName = showName
+
+        fun readMonths(from: Calendar, count: Int) {
+            val cal = from.clone() as Calendar
+            repeat(count) {
+                val year = cal.get(Calendar.YEAR)
+                val month = cal.get(Calendar.MONTH) + 1 // 1-indexed
+                val links = try {
+                    parseCalendarLinks(calendarHtml(seriesId, year, month), seriesId, year, month)
+                } catch (e: Exception) {
+                    emptyMap()
+                }
+                for ((episodeId, dateStr) in links) {
+                    episodes.add(
+                        Episode(
+                            title = "$displayName – $dateStr",
+                            date = dateStr,
+                            time = "",
+                            url = "https://www.stvr.sk/televizia/archiv/$seriesId/$episodeId",
+                            showName = showName
+                        )
                     )
-                )
+                }
+                cal.add(Calendar.MONTH, -1)
             }
-            cal.add(Calendar.MONTH, -1)
         }
+
+        readMonths(Calendar.getInstance(), maxPages)
+
+        if (latest != null && episodes.none { it.url == latest.url }) {
+            val aired = try { parseAiredDate(get(latest.url)) } catch (e: Exception) { null }
+            if (aired != null) {
+                val from = Calendar.getInstance().apply {
+                    set(aired.substring(0, 4).toInt(), aired.substring(5, 7).toInt() - 1, 1)
+                }
+                runCatching { readMonths(from, maxPages) }
+            }
+            if (episodes.none { it.url == latest.url }) episodes.add(latest)
+        }
+
         episodes.distinctBy { it.url }.sortedByDescending { it.date }
     }
 

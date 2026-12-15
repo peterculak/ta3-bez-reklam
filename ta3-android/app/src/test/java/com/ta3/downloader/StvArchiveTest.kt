@@ -72,6 +72,16 @@ class StvArchiveTest {
         assertTrue(StvScraper.parseCalendarLinks(cal, "9999", 2026, 12).isEmpty())
     }
 
+    @Test fun episodePageNamesItsBroadcastDate() {
+        val html = """
+            <article class="episode__info"><div class="episode__meta">
+              <p><strong>Odvysielané:</strong> 9. 6. 2026, 20:10</p>
+            </div></article>
+        """.trimIndent()
+        assertEquals("2026-06-09", StvScraper.parseAiredDate(html))
+        assertNull(StvScraper.parseAiredDate("<p>nothing here</p>"))
+    }
+
     @Test fun aShowKeepsItsNameForDownloads() {
         val show = channelOf("jednotka:O 5 minút 12")?.show("jednotka:O 5 minút 12")
         assertEquals("O 5 minút 12", show?.displayName)

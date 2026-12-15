@@ -93,10 +93,14 @@ class StvrChannel(tab: Tab, key: String, label: String, folder: String, logo: In
     override suspend fun fetch(show: Show, quick: Boolean): List<Episode> {
         if (show.name in STVR_LEGACY_CHANNEL) return StvScraper.fetchEpisodes(show, maxPages = if (quick) 1 else 5)
         if (quick) return feed.load().filter { it.showName == show.name }
+        // the feed's newest episode of this show: its series id, and the guarantee that a show which ended
+        // before the calendar window still lists (the calendar is then read around that episode instead)
+        val latest = runCatching { feed.load().firstOrNull { it.showName == show.name } }
+            .onFailure { AppLogger.w("StvrChannel", "Feed for ${show.name}: ${it.message}") }.getOrNull()
         val seriesId = StvScraper.seriesIdFor(show.name)
-            ?: feed.load().firstOrNull { it.showName == show.name }?.let { StvScraper.seriesIdIn(it.url) }
+            ?: latest?.let { StvScraper.seriesIdIn(it.url) }
             ?: throw Exception("Reláciu ${show.displayName} sa nepodarilo nájsť v archíve STVR")
-        return StvScraper.fetchEpisodes(show.name, show.displayName, seriesId, maxPages = 5)
+        return StvScraper.fetchEpisodes(show.name, show.displayName, seriesId, maxPages = 5, latest = latest)
     }
 
     override suspend fun withPictures(episodes: List<Episode>, limit: Int) = StvScraper.withPosters(episodes, limit)
