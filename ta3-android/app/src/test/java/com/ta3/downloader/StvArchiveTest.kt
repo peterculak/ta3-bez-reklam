@@ -82,6 +82,16 @@ class StvArchiveTest {
         assertNull(StvScraper.parseAiredDate("<p>nothing here</p>"))
     }
 
+    @Test fun takenAwayVideoHasNoClipSources() {
+        // the site's answer for an episode whose licence ran out: only our address comes back
+        assertEquals(emptyList<String>(), StvScraper.parseClipSources("""{"IP" : "149.102.232.206"}"""))
+        assertEquals(emptyList<String>(), StvScraper.parseClipSources("""{"clip":{"sources":[]}}"""))
+        assertEquals(
+            listOf("https://x/y.m3u8", "https://z/w.m3u8"),
+            StvScraper.parseClipSources("""{"clip":{"sources":[{"src":"https://x/y.m3u8"},{"src":"https://z/w.m3u8"}]}}""")
+        )
+    }
+
     @Test fun aShowKeepsItsNameForDownloads() {
         val show = channelOf("jednotka:O 5 minút 12")?.show("jednotka:O 5 minút 12")
         assertEquals("O 5 minút 12", show?.displayName)

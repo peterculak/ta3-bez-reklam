@@ -472,7 +472,40 @@ object StvScraper {
             if (episodes.none { it.url == latest.url }) episodes.add(latest)
         }
 
-        episodes.distinctBy { it.url }.sortedByDescending { it.date }
+        withAvailable(episodes.distinctBy { it.url }.sortedByDescending { it.date })
+    }
+
+    /** Episode address -> whether the site still has its video. A licence expiry takes it off the site but not off the calendar. */
+    private val availabilityCache = ConcurrentHashMap<String, Boolean>()
+
+    /** The stream addresses in an archive5f answer; empty when the site has taken the video away (only our address comes back). */
+    internal fun parseClipSources(jsonStr: String): List<String> = try {
+        val clip = gson.fromJson(jsonStr, JsonObject::class.java).getAsJsonObject("clip") ?: return emptyList()
+        val sources = clip.getAsJsonArray("sources") ?: return emptyList()
+        sources.mapNotNull { runCatching { it.asJsonObject.get("src")?.asString }.getOrNull() }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    /**
+     * [episodes] the site still has (its stream list answers). Checked a few at a time and remembered for this
+     * process, so opening the show again asks nothing. One that can't be checked (a failed read) stays in the list.
+     */
+    private suspend fun withAvailable(episodes: List<Episode>): List<Episode> = coroutineScope {
+        val gate = Semaphore(6)
+        val alive = episodes.map { ep ->
+            async {
+                availabilityCache[ep.url] ?: gate.withPermit {
+                    val episodeId = ep.url.substringAfterLast("/").substringBefore("?")
+                    runCatching { parseClipSources(get("https://www.stvr.sk/json/archive5f.json?id=$episodeId")).isNotEmpty() }
+                        .onSuccess { availabilityCache[ep.url] = it }
+                        .getOrDefault(true)
+                }
+            }
+        }.awaitAll()
+        episodes.filterIndexed { i, _ -> alive[i] }.also {
+            if (it.size != episodes.size) AppLogger.i(TAG, "${episodes.size - it.size} of ${episodes.size} episodes are no longer on the site")
+        }
     }
 
     /**
@@ -491,15 +524,8 @@ object StvScraper {
         val apiUrl = "https://www.stvr.sk/json/archive5f.json?id=$episodeId"
         val jsonStr = get(apiUrl)
 
-        val json = gson.fromJson(jsonStr, JsonObject::class.java)
-        val clip = json.getAsJsonObject("clip")
-            ?: throw Exception("No 'clip' field in JSON response for episode $episodeId")
-        val sources = clip.getAsJsonArray("sources")
-            ?: throw Exception("No 'sources' array in JSON response for episode $episodeId")
-        if (sources.size() == 0) {
-            throw Exception("Empty 'sources' array in JSON response for episode $episodeId")
-        }
-        sources.get(0).asJsonObject.get("src")?.asString
-            ?: throw Exception("No 'src' field in stream source for episode $episodeId")
+        // the site answers with only our address when the video is gone (its licence ran out)
+        parseClipSources(jsonStr).firstOrNull()
+            ?: throw Exception("Video už nie je k dispozícii z licenčných dôvodov")
     }
 }
