@@ -109,6 +109,45 @@ class StvArchiveTest {
         assertTrue(STVR_CHANNELS.all { !it.picked })
     }
 
+    @Test fun subscriptionsRoundTripThroughTheirStoredText() {
+        val shows = listOf(
+            Show("jednotka:5 proti 5", "5 proti 5", "https://www.stvr.sk/televizia/archiv"),
+            Show("stvr24:Odpovede s Ankou Žitnou", "Odpovede s Ankou Žitnou", "https://www.stvr.sk/televizia/archiv")
+        )
+        assertEquals(shows, StvrShows.parseShows(StvrShows.serializeShows(shows)))
+        assertEquals(emptyList<Show>(), StvrShows.parseShows(""))
+        // a name stored without a title still parses, under the title it carries; lines without a channel are dropped
+        assertEquals(
+            listOf(Show("dvojka:Duel", "Duel", "https://www.stvr.sk/televizia/archiv")),
+            StvrShows.parseShows("dvojka:Duel\nbez-dvojbodky")
+        )
+    }
+
+    @Test fun aLegacyPickIsFoundByItsArchiveTitle() {
+        val jednotka = channelOf("jednotka:O 5 minút 12") as StvrChannel
+        assertEquals("o-5-minut-12", jednotka.legacyFor("O 5 minút 12")?.name)
+        assertNull(jednotka.legacyFor("5 proti 5"))
+        val stvr24 = channelOf("stvr24:Odpovede s Ankou Žitnou") as StvrChannel
+        assertEquals("odpovede-s-ankou-zitnou", stvr24.legacyFor("Odpovede s Ankou Žitnou")?.name)
+        assertNull(jednotka.legacyFor("Odpovede s Ankou Žitnou"))
+        // and is not on the other channel's page as a legacy pick
+        assertNull((channelOf("stvr24:X") as StvrChannel).legacyFor("O 5 minút 12"))
+    }
+
+    @Test fun aSubscribedShowJoinsItsChannelsAutoShowsOnly() {
+        val show = Show("dvojka:Test relácia", "Test relácia", "https://www.stvr.sk/televizia/archiv")
+        try {
+            StvrShows.setSubscribed(show, true)
+            assertTrue(StvrShows.isSubscribed(show.name))
+            assertTrue((channelOf("dvojka:Test relácia") as StvrChannel).autoShows.map { it.name }.contains(show.name))
+            assertTrue((channelOf("jednotka:X") as StvrChannel).autoShows.none { it.name == show.name })
+            StvrShows.setSubscribed(show, false)
+            assertTrue(!StvrShows.isSubscribed(show.name))
+        } finally {
+            StvrShows.setSubscribed(show, false)
+        }
+    }
+
     @Test fun theQuickCheckTakesOnlyShowsWhoseNewestEpisodeChanged() {
         fun e(show: String, id: String) = Episode(show, "", "", "https://www.stvr.sk/televizia/archiv/1/$id", show)
         val snapshot = listOf(e("jednotka:Duel", "2"), e("jednotka:5 proti 5", "1"), e("dvojka:Nová relácia", "1"))

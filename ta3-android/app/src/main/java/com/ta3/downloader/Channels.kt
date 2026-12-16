@@ -98,7 +98,13 @@ class StvrChannel(tab: Tab, key: String, label: String, folder: String, logo: In
     }
 
     override val feed get() = StvrFeed
-    override val autoShows get() = STVR_SHOWS.filter { STVR_LEGACY_CHANNEL[it.name] == key }
+    /** The legacy picks under their old names, plus the archive shows subscribed to on this channel ([StvrShows]). */
+    override val autoShows get() = STVR_SHOWS.filter { STVR_LEGACY_CHANNEL[it.name] == key } + StvrShows.forChannel(key)
+
+    /** The legacy pick this channel carries under the archive title [title], if there is one: such a show is
+     * subscribed to under its old name (its switch, its folder), never under the archive name as well. */
+    fun legacyFor(title: String): Show? =
+        STVR_SHOWS.find { STVR_LEGACY_CHANNEL[it.name] == key && it.displayName == title }
 
     override suspend fun fetch(show: Show, quick: Boolean): List<Episode> {
         if (show.name in STVR_LEGACY_CHANNEL) return StvScraper.fetchEpisodes(show, maxPages = if (quick) 1 else 5)

@@ -81,6 +81,8 @@ data class UiState(
     val keepYoutubeDownloads: Boolean = false,
     /** Which shows are downloaded by themselves, by show name. */
     val showEnabledMap: Map<String, Boolean> = emptyMap(),
+    /** STVR archive shows subscribed to with the bell, by show name ("jednotka:Názov"); see [StvrShows]. */
+    val stvrSubscribed: Set<String> = emptySet(),
     val prehrajEmail: String = "",
     val prehrajPassword: String = "",
     // Prehraj.to: the open film's files
@@ -243,6 +245,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoDeleteDays = settings.autoDeleteDays,
             keepYoutubeDownloads = settings.keepYoutubeDownloads,
             showEnabledMap = SHOW_CHANNELS.flatMap { it.autoShows }.associate { it.name to settings.isShowEnabled(it.name) },
+            stvrSubscribed = StvrShows.subscribedShows().map { it.name }.toSet(),
             ytChannelEnabledMap = CustomChannelManager.getAllYouTubeChannels().associate { it.name to settings.isShowEnabled(it.name) },
             showMinDurationMap = CustomChannelManager.getAllYouTubeChannels().associate { it.name to settings.getMinDurationMinutes(it.name) },
             mainTabs = getSortedMainTabs(settings),
@@ -1635,6 +1638,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleTa3Subscription(show: Ta3ArchiveShow) = setTa3Subscribed(show, !Ta3Shows.isSubscribed(show.slug))
+
+    // ─── STVR archive subscriptions ───────────────────────────────────────────
+    // The bell on an STVR show's page: subscribing puts the show among the channel's
+    // auto-downloaded shows ([StvrChannel.autoShows]) like TA3's. A show that is also a legacy pick is toggled
+    // under its old name instead ([StvrChannel.legacyFor]), so it is never downloaded twice under two names.
+
+    /** Whether [show] of STVR [channel] is subscribed to (auto-downloaded). */
+    fun isStvrSubscribed(channel: StvrChannel, show: Show): Boolean {
+        val st = _state.value
+        channel.legacyFor(show.displayName)?.let { return st.showEnabledMap[it.name] ?: settings.isShowEnabled(it.name) }
+        return show.name in st.stvrSubscribed
+    }
+
+    /** Subscribes to (or unsubscribes from) [show] of STVR [channel]. */
+    fun setStvrSubscribed(channel: StvrChannel, show: Show, on: Boolean) {
+        channel.legacyFor(show.displayName)?.let { legacy ->
+            settings.setShowEnabled(legacy.name, on)
+            _state.update { it.copy(showEnabledMap = it.showEnabledMap + (legacy.name to on)) }
+            return
+        }
+        StvrShows.setSubscribed(show, on)
+        settings.setShowEnabled(show.name, on)
+        _state.update { st ->
+            st.copy(
+                stvrSubscribed = if (on) st.stvrSubscribed + show.name else st.stvrSubscribed - show.name,
+                showEnabledMap = st.showEnabledMap + (show.name to on)
+            )
+        }
+    }
+
+    fun toggleStvrSubscription(channel: StvrChannel, show: Show) = setStvrSubscribed(channel, show, !isStvrSubscribed(channel, show))
 
     /** The load of the open archive show's list; another show stops it. */
     private var ta3ListJob: kotlinx.coroutines.Job? = null
