@@ -155,7 +155,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val context = LocalContext.current
     val inProgress = rememberInProgress(state, vm)
     val feeds = FEEDS.map { it to rememberNewest(it, state) }
-    val newest = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles).take(15) }
+    val newest = remember(state.downloadedFiles) { newestByDownload(state.downloadedFiles) }
     val channels = channelsOf(state)
     // the newest episodes of each feed's other channels, each in play order; null until they are known
     val channelRows = FEEDS.flatMap { feed ->

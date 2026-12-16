@@ -1,5 +1,6 @@
 package com.ta3.downloader
 
+import com.ta3.downloader.ui.newestByDownload
 import com.ta3.downloader.ui.sortByBroadcast
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -35,6 +36,15 @@ class SortByBroadcastTest {
             f("aired 21:00", "2026-12-10", at("23:30")).copy(time = "21:00")
         )
         assertEquals(listOf("aired 21:00", "no time, got 20:00", "aired 18:00"), sortByBroadcast(list).map { it.title })
+    }
+
+    @Test fun homeRowGoesByDownloadTimeNotBroadcast() {
+        // a just-downloaded older broadcast (an archive episode) leads the row, ahead of a newer
+        // broadcast downloaded earlier — in broadcast order it would sink out of the row entirely
+        val list = listOf(f("newer-broadcast-old-download", "2026-12-05", 1000), f("older-broadcast-just-downloaded", "2026-12-04", 9000))
+        assertEquals(listOf("older-broadcast-just-downloaded", "newer-broadcast-old-download"), newestByDownload(list).map { it.title })
+        assertEquals(listOf("older-broadcast-just-downloaded"), newestByDownload(list, limit = 1).map { it.title })
+        assertEquals(emptyList<String>(), newestByDownload(emptyList()).map { it.title })
     }
 
     @Test fun missingDateFallsBackToDownloadDay() {
