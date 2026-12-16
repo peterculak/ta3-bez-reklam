@@ -342,11 +342,12 @@ fun LogoHeading(logo: Any?, title: String, meta: String, word: String? = null, t
             }
             Spacer(Modifier.width(14.dp))
         }
-        Column {
+        // the title column takes whatever the trailing keeps: unweighted, a long two-line
+        // title ate the whole row and squeezed the trailing (the subscribe bell) to nothing
+        Column(Modifier.weight(1f)) {
             Text(title, fontSize = 24.sp, lineHeight = titleLine, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Text(meta, fontSize = 13.sp, lineHeight = metaLine, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.weight(1f))
         trailing()
     }
 }
