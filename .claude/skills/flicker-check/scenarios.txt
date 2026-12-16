@@ -5,7 +5,7 @@
 tabs | H; sleep 1; K; sleep 1.5; D; sleep 1.5; K; sleep 1.5; D; sleep 1.5; H; sleep 1.5; D; sleep 1.5; K; sleep 1; E 'Jednotka'
 cold | Q; sleep 0.5; A; sleep 4; K; sleep 1.5; D; sleep 2; S; sleep 1.5; N; sleep 1.5; H; sleep 1.5; D; sleep 1.5; E 'Vymazať všetko'
 shows | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 552; sleep 2; t 282 1437; sleep 4; B; sleep 1.5; B; sleep 1.5; t 780 1040; sleep 2; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; E 'JOJ24'
-channels | K; sleep 1; t 258 1040; sleep 2; t 800 1400; sleep 4; B; sleep 1.5; B; sleep 1.5; t 258 1520; sleep 1.5; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; t 258 2000; sleep 4; t 220 1350; sleep 6; B; sleep 1.5; B; sleep 1; E 'Jednotka'
+channels | K; sleep 1; input swipe 540 1900 540 700 250; sleep 1; T 'JOJ'; sleep 2; t 800 1400; sleep 4; B; sleep 1.5; B; sleep 1.5; input swipe 540 700 540 1900 250; sleep 1; input swipe 540 700 540 1900 250; sleep 1; T 'Jednotka'; sleep 1.5; t 282 1437; sleep 4; B; sleep 1; B; sleep 1; input swipe 540 1900 540 700 250; sleep 1; input swipe 540 1900 540 700 250; sleep 1; input swipe 540 1900 540 700 250; sleep 1.5; T 'Prehraj.to'; sleep 4; t 220 1350; sleep 6; B; sleep 1.5; B; sleep 1; E 'Prehraj.to'
 pills | D; sleep 1.2; E 'Vymazať všetko'; t 420 880; sleep 1.5; t 660 880; sleep 1.5; t 100 880; sleep 1.5; K; sleep 1; D; sleep 1.2; t 420 880; sleep 1.2; t 100 880; sleep 1.2
 fast | H; sleep 1; K; D; H; S; N; D; K; D; K; H; D; S; H; sleep 1.5; D; sleep 0.05; K; sleep 0.05; D; sleep 2; E 'Vymazať všetko'
 back | H; sleep 1; K; sleep 1; t 258 552; sleep 0.02; B; sleep 1.2; t 258 552; sleep 1.2; t 282 1437; B; sleep 1.5; B; sleep 1.2; D; sleep 0.1; B; sleep 1.5; D; sleep 1; input keyevent 3; sleep 1.5; A; sleep 2; E 'Vymazať všetko'
@@ -14,7 +14,8 @@ search | S; sleep 1.5; input text marker; sleep 5; B; sleep 1; t 420 600; sleep 
 # first: a JOJ show after a fresh start, then one further down the grid, then posters coming in while the grid is flung
 first | Q; sleep 0.5; A; sleep 3; K; sleep 1.5; t 258 1040; sleep 1.5; t 800 1400; sleep 4; B; sleep 1.5; input swipe 540 1900 540 500 250; sleep 2.5; t 258 1100; sleep 4; B; sleep 1.5; input swipe 540 1900 540 300 80; sleep 2.5
 # browse: the Prehraj.to page as it loads after a fresh start, then two genres one right after the other
-browse | Q; sleep 0.5; A; sleep 2; K; sleep 1; t 258 2000; sleep 4; t 1060 930; sleep 1.5; input swipe 900 930 300 930 120; sleep 1.2; t 300 930; sleep 0.03; t 700 930; sleep 3; E 'Prehraj.to'
+browse | Q; sleep 0.5; A; sleep 2; K; sleep 1; input swipe 540 1900 540 700 250; sleep 1; input swipe 540 1900 540 700 250; sleep 1; input swipe 540 1900 540 700 250; sleep 1.5; T 'Prehraj.to'; sleep 4; t 1060 930; sleep 1.5; input swipe 900 930 300 930 120; sleep 1.2; t 300 930; sleep 0.03; t 700 930; sleep 3; E 'Prehraj.to'
+ta3archiv | K; sleep 1; input swipe 540 1900 540 700 250; sleep 1; input swipe 540 1900 540 700 250; sleep 1.5; T 'TA3 archív'; sleep 2.5; E 'Hľadať relácie'; T 'Hlavné správy'; sleep 3; E 'Prehrať najnovšiu'; B; sleep 1.5; B; sleep 1; E 'TA3 archív'
 # Places of the pictures that grow, in pixels (grow.py): "@tile scenarios name left,top,right,bottom", and the pages' pictures
 # they grow into.
 @tile grow+growback+shows+back+mini left 46,1314,523,1582

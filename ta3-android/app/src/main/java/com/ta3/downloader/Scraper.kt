@@ -4,7 +4,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.jsoup.Jsoup
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /** The page exists but has no video/podcast (e.g. an announcement article, or episode not yet published). */
 class NoVideoException(val pageUrl: String) :
@@ -47,13 +49,31 @@ object Scraper {
         return abs.replace("/4x3-medium/", "/16x9-medium/")
     }
 
+    /** Episodes per list page on ta3.com, and the most pages of a show's archive the app ever walks:
+     *  100 episodes is plenty to browse, and Hlavné správy alone has 278 pages. */
+    const val ARCHIVE_PAGE_SIZE = 20
+    const val ARCHIVE_MAX_PAGES = 5
+
+    /** One page of a show's episodes, newest first, with the show's total page count as the site names it. */
+    class EpisodePage(val episodes: List<Episode>, val totalPages: Int)
+
+    internal fun episodePageUrl(showUrl: String, page: Int): String =
+        if (page <= 1) showUrl else "$showUrl?page=$page"
+
+    /** The total in the list's pagination ("strana 3 / 278"); 1 when the page carries none. */
+    internal fun parseTotalPages(html: String): Int =
+        Regex("""strana\s+\d+</b>\s*/\s*(\d+)""").find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+
     /**
      * Fetch episode list for a show — mirrors the CLI's articleRegex approach exactly.
      * Parses raw HTML looking for:  <article ... data-date="YYYY-MM-DD" ...>
      * Then extracts /relacia/... href and heading text.
      */
-    suspend fun fetchEpisodes(show: Show): List<Episode> = withContext(Dispatchers.IO) {
-        val html = get(show.url)
+    suspend fun fetchEpisodes(show: Show): List<Episode> = fetchEpisodePage(show, 1).episodes
+
+    /** [page] (1-indexed) of a show's episodes, newest first — the archive's `?page=N` paging. */
+    suspend fun fetchEpisodePage(show: Show, page: Int): EpisodePage = withContext(Dispatchers.IO) {
+        val html = get(episodePageUrl(show.url, page))
 
         val episodes = mutableListOf<Episode>()
 
@@ -108,7 +128,35 @@ object Scraper {
             episodes.add(Episode(title = title, date = date, time = time, url = url, showName = show.name, thumbnailUrl = thumbnailFrom(content)))
         }
 
-        episodes
+        EpisodePage(episodes, parseTotalPages(html))
+    }
+
+    /**
+     * Every show on https://www.ta3.com/archiv, in the page's order ("Aktuálne relácie" first, then
+     * "Archívne relácie"): slug, title, wide poster and description from its tile. A show TA3 has no
+     * poster of its own for carries the site's generic one, which counts as no poster here.
+     */
+    suspend fun fetchArchiveShows(): List<Ta3ArchiveShow> = withContext(Dispatchers.IO) {
+        parseArchiveShows(get("https://www.ta3.com/archiv"))
+    }
+
+    internal fun parseArchiveShows(html: String): List<Ta3ArchiveShow> {
+        val doc = Jsoup.parse(html, "https://www.ta3.com")
+        val slugRegex = Regex("""^https://www\.ta3\.com/relacie/([a-z0-9-]+)$""")
+        var current = true
+        val shows = mutableListOf<Ta3ArchiveShow>()
+        for (el in doc.select("h2, a.tvshows_listing_item")) {
+            if (el.`is`("h2")) {
+                current = el.text().contains("Aktuálne")
+                continue
+            }
+            val slug = slugRegex.find(el.attr("abs:href"))?.groupValues?.get(1) ?: continue
+            val title = el.selectFirst("h4")?.text()?.trim().orEmpty()
+            if (title.isEmpty()) continue
+            val poster = el.selectFirst("img")?.attr("abs:src")?.takeIf { it.isNotBlank() && !it.contains("default.jpg") }
+            shows.add(Ta3ArchiveShow(slug, title, poster, el.selectFirst("p")?.text()?.trim().orEmpty(), current))
+        }
+        return shows.distinctBy { it.slug }
     }
 
     /**
@@ -166,14 +214,53 @@ object Scraper {
             return@withContext mp3.groupValues[1].replace("\\/", "/")
         }
 
-        // 3. Fetch the livebox vod-source.js to get fresh auth token
+        // 3.+4. The livebox vod-source.js src template (its auth token is fresh for a while, so it
+        // is kept for ten minutes rather than fetched for every episode), with the videoId in it
+        "https:" + vodSrcTemplate().replace("{0}", videoId)
+    }
+
+    @Volatile private var vodTemplate: String? = null
+    @Volatile private var vodTemplateAt = 0L
+
+    private fun vodSrcTemplate(): String {
+        vodTemplate?.takeIf { System.currentTimeMillis() - vodTemplateAt < 10 * 60_000L }?.let { return it }
         val jsSource = get("https://embed.livebox.cz/ta3_v2_test/vod-source.js")
-
-        val srcMatch = Regex(""""src"\s*:\s*"([^"]+)"""").find(jsSource)
+        val src = Regex(""""src"\s*:\s*"([^"]+)"""").find(jsSource)?.groupValues?.get(1)
             ?: throw Exception("No src template found in vod-source.js")
+        vodTemplate = src
+        vodTemplateAt = System.currentTimeMillis()
+        return src
+    }
 
-        // 4. Build final m3u8 URL
-        "https:" + srcMatch.groupValues[1].replace("{0}", videoId)
+    /** The length of a variant playlist, in seconds: the sum of its segments' `#EXTINF` durations. */
+    internal fun parseExtinfSeconds(playlist: String): Int =
+        Regex("""#EXTINF:([\d.]+)""").findAll(playlist).sumOf { it.groupValues[1].toDoubleOrNull() ?: 0.0 }.roundToInt()
+
+    /** [m3u8Url]'s length in seconds, from its variant playlist; 0 when it has none to name. */
+    suspend fun playlistDurationSeconds(m3u8Url: String): Int = withContext(Dispatchers.IO) {
+        val (finalUrl, text) = getWithUrl(m3u8Url)
+        var playlist = text
+        if (text.contains("#EXT-X-STREAM-INF")) {
+            val base = finalUrl.substringBeforeLast("/") + "/"
+            val variant = text.lines().map { it.trim() }.firstOrNull { it.isNotBlank() && !it.startsWith("#") }
+                ?: return@withContext 0
+            playlist = getWithUrl(if (variant.startsWith("http")) variant else base + variant).second
+        }
+        parseExtinfSeconds(playlist)
+    }
+
+    /**
+     * For [ShowChannel.durationOf]: an episode's length in seconds. TA3's pages carry no duration, so
+     * it comes from the stream itself — resolve the episode, then sum the variant playlist. A podcast
+     * (mp3) episode's length is not read this way and stays 0, as does anything that fails to resolve.
+     */
+    suspend fun fetchDuration(episode: Episode): Int = try {
+        val url = resolveM3u8(episode.url)
+        if (url.contains(".mp3")) 0 else playlistDurationSeconds(url)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        0
     }
 
     private fun getWithUrl(url: String): Pair<String, String> {

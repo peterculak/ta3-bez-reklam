@@ -70,6 +70,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         if (q.length < 2) emptyList() else channels.flatMap { vm.showsOf(it, state) }.filter { fold(it.title).contains(q) }
     }
     val jojShows = remember(q, state.jojShows) { if (q.length < 2) emptyList() else state.jojShows.filter { fold(it.title).contains(q) }.take(20) }
+    val ta3Shows = remember(q, state.ta3Shows) { if (q.length < 2) emptyList() else state.ta3Shows.filter { fold(it.title).contains(q) }.take(20) }
     val files = remember(q, state.downloadedFiles) { if (q.length < 2) emptyList() else sortByBroadcast(state.downloadedFiles).filter { fold(it.title).contains(q) }.take(30) }
     val episodes = remember(q, state.open, state.newest, state.ytEpisodes) {
         if (q.length < 2) emptyList()
@@ -78,7 +79,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             loadedLists(state).flatMap { list -> list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && fold(e.title).contains(q)) Triple(e, list, i) else null } }.distinctBy { it.first.url }.take(30)
         }
     }
-    val nothingHere = shows.isEmpty() && jojShows.isEmpty() && files.isEmpty() && episodes.isEmpty()
+    val nothingHere = shows.isEmpty() && jojShows.isEmpty() && ta3Shows.isEmpty() && files.isEmpty() && episodes.isEmpty()
     val withPrehraj = Tab.PREHRAJ in channels
     val shown = LocalScreenShown.current
     androidx.activity.compose.BackHandler(enabled = shown && filter != Filter.ALL) { filter = Filter.ALL }
@@ -164,13 +165,16 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 val few = if (filter == Filter.ALL) FEW else Int.MAX_VALUE
                 // the heading leads to the rest when only a few are shown
                 fun more(count: Int): (() -> Unit)? = if (count > few) ({ filter = Filter.APP }) else null
-                val showCount = shows.size + jojShows.size
+                val showCount = shows.size + jojShows.size + ta3Shows.size
                 if (showCount > 0) item(key = "h:shows") { RowHeading("Relácie", more(showCount)) }
                 items(shows.take(few), key = { "s:${it.channel}:${it.name}" }) { ref ->
                     ListRow(showPicture(ref, state), channelLogo(ref.channel, vm), ref.title, channelName(ref.channel), show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
                 }
                 items(jojShows.take((few - shows.size).coerceAtLeast(0)), key = { "j:${it.id}" }) { show ->
                     ListRow(show.posterUrl, null, show.title, channelName(Tab.JOJ), show = showKey(Tab.JOJ, show.id)) { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
+                }
+                items(ta3Shows.take((few - shows.size - jojShows.size).coerceAtLeast(0)), key = { "ta3:${it.slug}" }) { show ->
+                    ListRow(show.posterUrl, null, show.title, channelName(Tab.TA3_ARCHIVE), show = showKey(Tab.TA3_ARCHIVE, show.slug)) { vm.openChannel(Tab.TA3_ARCHIVE); vm.selectTa3Show(show) }
                 }
                 if (files.isNotEmpty()) item(key = "h:files") { RowHeading("Stiahnuté", more(files.size)) }
                 items(files.take(few), key = { "f:${it.episodeUrl}" }) { f ->

@@ -103,16 +103,19 @@ object JojPages {
 object FirstFrame {
     @Volatile private var downloads: java.util.concurrent.FutureTask<List<DownloadedFile>>? = null
     @Volatile private var jojShows: java.util.concurrent.FutureTask<JojShowCache.Cached?>? = null
+    @Volatile private var ta3Shows: java.util.concurrent.FutureTask<Ta3ArchiveCache.Cached?>? = null
 
     fun start(context: Context) {
         fun <T> task(name: String, read: () -> T) = java.util.concurrent.FutureTask(read).also { Thread(it, name).start() }
         downloads = task("first-downloads") { kotlinx.coroutines.runBlocking { DownloadManager(context).loadRegistry() } }
         jojShows = task("first-joj") { JojShowCache.load(context) }
+        ta3Shows = task("first-ta3") { Ta3ArchiveCache.load(context) }
     }
 
     /** Once: later looks read the files again. Null when reading takes too long. */
     fun downloads(): List<DownloadedFile>? = take(downloads).also { downloads = null }
     fun jojShows(): JojShowCache.Cached? = take(jojShows).also { jojShows = null }
+    fun ta3Shows(): Ta3ArchiveCache.Cached? = take(ta3Shows).also { ta3Shows = null }
 
     private fun <T> take(task: java.util.concurrent.FutureTask<T>?): T? =
         try { task?.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (e: Exception) { null }

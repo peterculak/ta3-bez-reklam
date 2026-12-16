@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -59,6 +60,18 @@ data class UiState(
     // has picked via the season chips (defaults to the newest, index 0).
     val jojSeasons: List<JojSeason> = emptyList(),
     val jojSeasonIndex: Int = 0,
+    // TA3 archive — poster-tile browse of ta3.com/archiv; subscribing to a show auto-downloads it (see Ta3Shows)
+    val ta3Shows: List<Ta3ArchiveShow> = emptyList(),
+    val ta3ShowsLoading: Boolean = false,
+    val ta3ShowsError: String? = null,
+    val ta3SelectedShow: Ta3ArchiveShow? = null,
+    val ta3Episodes: List<Episode> = emptyList(),
+    val ta3EpisodesPage: Int = 0,
+    val ta3HasMoreEpisodes: Boolean = true,
+    val ta3LoadingEpisodes: Boolean = false,
+    val ta3EpisodeLoadError: String? = null,
+    val ta3ShowSearchQuery: String = "",
+    val ta3EpisodeQuery: String = "",
     // Settings
     val syncIntervalHours: Int = AppSettings.DEFAULT_INTERVAL_HOURS,
     val autoDownloadEnabled: Boolean = true,
@@ -186,7 +199,7 @@ internal fun List<ShowRef>.sortedFor(sort: ShowsSort): List<ShowRef> = when (sor
     ShowsSort.NAME_DESC -> sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale("sk"))) { it.title }).reversed()
 }
 
-enum class Tab { EPISODES, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24, MARKIZA, DOMA, DAJTO, KRIMI, KLASIK, JEDNOTKA, DVOJKA, STVR24, SPORT }
+enum class Tab { EPISODES, TYZDEN, YOUTUBE, DOWNLOADS, SETTINGS, PREHRAJ, JOJ, JOJ24, MARKIZA, DOMA, DAJTO, KRIMI, KLASIK, JEDNOTKA, DVOJKA, STVR24, SPORT, TA3_ARCHIVE }
 
 /** Scroll positions of the Prehraj browse screens, kept here so they survive leaving/re-entering the composition. */
 class BrowseScroll {
@@ -268,6 +281,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             st.newest.values.fold(emptyMap<String, String>()) { all, l -> all + picturesIn(l) } +
             listOfNotNull(settings.showPicture(PREHRAJ_PICTURE)?.let { PREHRAJ_PICTURE to it })) }
         if (Tab.JOJ in _state.value.mainTabs) loadJojShows(FirstFrame.jojShows())
+        if (Tab.TA3_ARCHIVE in _state.value.mainTabs) loadTa3Shows(FirstFrame.ta3Shows())
         refreshLogSize()
         loadRegistry()
         preloadLooks()
@@ -491,6 +505,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun backOf(st: UiState): UiState? = when {
         st.dest == Dest.CHANNELS && st.showOpen -> st.copy(showOpen = false)
         st.dest == Dest.CHANNELS && st.openChannel == Tab.JOJ && st.jojSelectedShow != null -> st.copy(jojSelectedShow = null, jojShowDetail = null)
+        st.dest == Dest.CHANNELS && st.openChannel == Tab.TA3_ARCHIVE && st.ta3SelectedShow != null -> st.copy(ta3SelectedShow = null)
         st.dest == Dest.CHANNELS && st.openChannel != null -> st.copy(openChannel = null)
         st.dest == Dest.SETTINGS && st.settingsFrom != null -> st.copy(dest = st.settingsFrom, settingsFrom = null)
         st.dest != Dest.HOME -> st.copy(dest = Dest.HOME)
@@ -1330,6 +1345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectTab(tab: Tab) {
         _state.update { it.copy(selectedTab = tab) }
         if (tab == Tab.JOJ && _state.value.jojShows.isEmpty() && !_state.value.jojShowsLoading) loadJojShows()
+        if (tab == Tab.TA3_ARCHIVE && _state.value.ta3Shows.isEmpty() && !_state.value.ta3ShowsLoading) loadTa3Shows()
         if (tab == Tab.YOUTUBE) ensureYtGroupSelection(joj24 = false)
         if (tab == Tab.JOJ24) ensureYtGroupSelection(joj24 = true)
     }
@@ -1511,6 +1527,188 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: Exception) {
                 _state.update { if (it.jojSelectedShow == show) it.copy(jojLoadingEpisodes = false, jojEpisodeLoadError = "Načítanie zlyhalo: ${e.message}") else it }
+            }
+        }
+    }
+
+    // ─── TA3 Archive ───────────────────────────────────────────────────────────
+    // Poster-tile browse of ta3.com/archiv. An episode list is walked a page at a time as the user
+    // scrolls, up to [Scraper.ARCHIVE_MAX_PAGES] pages — never a show's whole history. Subscribing
+    // to a show ([Ta3Shows]) puts it among TA3's picked shows, auto-downloaded like the ones that
+    // were picked by hand before the archive existed.
+
+    /** Loads the shows grid — instantly from the on-disk cache if there is one, then silently refreshed once it is stale. */
+    fun loadTa3Shows(saved: Ta3ArchiveCache.Cached? = null) {
+        val context = getApplication<Application>()
+        val cached = saved ?: Ta3ArchiveCache.load(context)
+        if (cached != null) {
+            Ta3Shows.rememberAll(cached.shows)
+            _state.update { it.copy(ta3Shows = cached.shows, ta3ShowsLoading = false, ta3ShowsError = null) }
+            if (!Ta3ArchiveCache.isStale(cached)) return
+        }
+        viewModelScope.launch {
+            if (_state.value.ta3Shows.isEmpty()) {
+                _state.update { it.copy(ta3ShowsLoading = true, ta3ShowsError = null) }
+            }
+            try {
+                val shows = Scraper.fetchArchiveShows()
+                Ta3Shows.rememberAll(shows)
+                Ta3ArchiveCache.save(context, shows)
+                _state.update { it.copy(ta3Shows = shows, ta3ShowsLoading = false, ta3ShowsError = null) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    if (it.ta3Shows.isNotEmpty()) it.copy(ta3ShowsLoading = false)
+                    else it.copy(ta3ShowsLoading = false, ta3ShowsError = "Načítanie zlyhalo: ${e.message}")
+                }
+            }
+        }
+    }
+
+    /** TA3 archive shows opened since the app started: opening one again shows it whole at once. */
+    private class Ta3Seen(val episodes: List<Episode>, val page: Int, val more: Boolean, val at: Long)
+    private val ta3Seen = HashMap<String, Ta3Seen>()
+
+    private fun rememberTa3Show(st: UiState) {
+        val show = st.ta3SelectedShow ?: return
+        if (st.ta3Episodes.isEmpty() || st.ta3EpisodesPage == 0) return
+        val at = ta3Seen[show.slug]?.at?.takeIf { System.currentTimeMillis() - it < JOJ_FRESH_MS } ?: System.currentTimeMillis()
+        ta3Seen[show.slug] = Ta3Seen(st.ta3Episodes, st.ta3EpisodesPage, st.ta3HasMoreEpisodes, at)
+    }
+
+    fun selectTa3Show(show: Ta3ArchiveShow) {
+        intoShow = true
+        Ta3Shows.remember(show)
+        // the archive poster is the show page's picture, there from the first frame next time
+        show.posterUrl?.let { pic ->
+            settings.setShowPicture(show.slug, pic)
+            _state.update { it.copy(showPictures = it.showPictures + (show.slug to pic)) }
+        }
+        ta3Seen[show.slug]?.takeIf { System.currentTimeMillis() - it.at < JOJ_FRESH_MS }?.let { seen ->
+            _state.update {
+                it.copy(
+                    ta3SelectedShow = show, ta3Episodes = seen.episodes, ta3EpisodesPage = seen.page,
+                    ta3HasMoreEpisodes = seen.more, ta3EpisodeLoadError = null, ta3EpisodeQuery = "", ta3LoadingEpisodes = false
+                )
+            }
+            return
+        }
+        // as last loaded; what is new comes into it
+        val known = ShowLists.of(getApplication(), show.slug).orEmpty()
+        _state.update {
+            it.copy(
+                ta3SelectedShow = show, ta3Episodes = known, ta3EpisodesPage = 0, ta3HasMoreEpisodes = true,
+                ta3EpisodeLoadError = null, ta3EpisodeQuery = "", ta3LoadingEpisodes = false
+            )
+        }
+        ta3ListJob?.cancel()
+        loadMoreTa3Episodes()
+    }
+
+    fun backToTa3Shows() {
+        rememberTa3Show(_state.value)
+        _state.update { it.copy(ta3SelectedShow = null) }
+    }
+
+    fun setTa3ShowSearchQuery(q: String) = _state.update { it.copy(ta3ShowSearchQuery = q) }
+
+    fun setTa3EpisodeQuery(q: String) = _state.update { it.copy(ta3EpisodeQuery = q) }
+
+    val filteredTa3Shows: List<Ta3ArchiveShow>
+        get() {
+            val q = _state.value.ta3ShowSearchQuery.trim().lowercase()
+            return if (q.isEmpty()) _state.value.ta3Shows
+            else _state.value.ta3Shows.filter { it.title.lowercase().contains(q) }
+        }
+
+    /** Subscribes to (or unsubscribes from) [show]: the picked TA3 shows — and with them auto-download — follow. */
+    fun setTa3Subscribed(show: Ta3ArchiveShow, on: Boolean) {
+        Ta3Shows.setSubscribed(show.toShow(), on)
+        settings.setShowEnabled(show.slug, on)
+        _state.update { st ->
+            st.copy(
+                shows = st.shows + (Tab.EPISODES to sortedShows(settings, Ta3Channel)),
+                showEnabledMap = st.showEnabledMap + (show.slug to on)
+            )
+        }
+    }
+
+    fun toggleTa3Subscription(show: Ta3ArchiveShow) = setTa3Subscribed(show, !Ta3Shows.isSubscribed(show.slug))
+
+    /** The load of the open archive show's list; another show stops it. */
+    private var ta3ListJob: kotlinx.coroutines.Job? = null
+
+    fun loadMoreTa3Episodes() {
+        val st = _state.value
+        val show = st.ta3SelectedShow ?: return
+        if (st.ta3LoadingEpisodes || !st.ta3HasMoreEpisodes) return
+        val page = st.ta3EpisodesPage + 1
+        if (page > Scraper.ARCHIVE_MAX_PAGES) {
+            _state.update { it.copy(ta3HasMoreEpisodes = false) }
+            return
+        }
+        _state.update { it.copy(ta3LoadingEpisodes = true, ta3EpisodeLoadError = null) }
+        ta3ListJob = viewModelScope.launch {
+            try {
+                val result = Scraper.fetchEpisodePage(show.toShow(), page)
+                val current = _state.value
+                if (current.ta3SelectedShow != show) return@launch
+                val known = current.ta3Episodes.ifEmpty { ShowLists.of(getApplication(), show.slug).orEmpty() }
+                val merged = ShowLists.keepKnown(result.episodes, known)
+                val all = if (page == 1) merged else (current.ta3Episodes + merged).distinctBy { it.url }
+                val hasMore = result.episodes.isNotEmpty() && page < minOf(result.totalPages, Scraper.ARCHIVE_MAX_PAGES)
+                _state.update {
+                    if (it.ta3SelectedShow != show) it
+                    else it.copy(ta3Episodes = all, ta3EpisodesPage = page, ta3HasMoreEpisodes = hasMore, ta3LoadingEpisodes = false)
+                }
+                ShowLists.save(getApplication(), show.slug, all)
+                rememberTa3Show(_state.value)
+                fillTa3Durations(merged)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    if (it.ta3SelectedShow != show) it
+                    else it.copy(ta3LoadingEpisodes = false, ta3EpisodeLoadError = "Načítanie zlyhalo: ${e.message}")
+                }
+            }
+        }
+    }
+
+    /**
+     * The lengths of [episodes] that don't have one yet, from their streams (see [Scraper.fetchDuration]),
+     * a few pages at a time in the background; the list keeps what it already showed while they come.
+     */
+    private fun fillTa3Durations(episodes: List<Episode>) {
+        val todo = episodes.filter { it.durationSeconds == 0 }
+        if (todo.isEmpty()) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val found = coroutineScope {
+                todo.map { e ->
+                    async {
+                        val seconds = try {
+                            BroadcastTimes.pages.withPermit { Ta3Channel.durationOf(e) }
+                        } catch (ex: kotlinx.coroutines.CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            0
+                        }
+                        e.url to seconds
+                    }
+                }.awaitAll()
+            }.filter { it.second > 0 }
+            if (found.isEmpty()) return@launch
+            val byUrl = found.toMap()
+            _state.update { st ->
+                val list = st.ta3Episodes.map { e -> byUrl[e.url]?.let { e.copy(durationSeconds = it) } ?: e }
+                if (list == st.ta3Episodes) st else st.copy(ta3Episodes = list)
+            }
+            _state.value.ta3SelectedShow?.slug?.let { slug ->
+                ShowLists.of(app, slug)?.let { saved ->
+                    ShowLists.save(app, slug, saved.map { e -> byUrl[e.url]?.let { e.copy(durationSeconds = it) } ?: e })
+                }
             }
         }
     }
@@ -1827,7 +2025,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     else -> SHOW_CHANNELS.find { ch -> ch.key == it }?.tab
                 }
             }.toMutableList()
-            tabs.addAll(tabs.indexOf(Tab.EPISODES) + 1, SHOW_CHANNELS.filter { !it.picked }.map { it.tab } + listOf(Tab.JOJ24, Tab.JOJ)) // no TA3 -> index 0
+            tabs.addAll(tabs.indexOf(Tab.EPISODES) + 1, SHOW_CHANNELS.filter { !it.picked }.map { it.tab } + listOf(Tab.JOJ24, Tab.JOJ, Tab.TA3_ARCHIVE)) // no TA3 -> index 0
             return tabs + listOf(Tab.DOWNLOADS, Tab.SETTINGS)
         }
     }

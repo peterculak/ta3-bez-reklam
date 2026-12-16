@@ -56,11 +56,15 @@ abstract class ShowChannel(
 }
 
 object Ta3Channel : ShowChannel(Tab.EPISODES, "ta3", "TA3", "TA3", R.drawable.logo_ta3) {
-    override val shows get() = TA3_SHOWS
+    /** The shows the user subscribes to in the TA3 archive ([Ta3Shows]) — those are auto-downloaded. */
+    override val shows get() = Ta3Shows.subscribedShows()
+    /** A subscribed show, else an archive show by the title it was seen under (its downloads keep their name). */
+    override fun show(name: String): Show? = shows.find { it.name == name } ?: Ta3Shows.knownShow(name)
     override suspend fun fetch(show: Show, quick: Boolean) = Scraper.fetchEpisodes(show)
     override suspend fun resolve(episodeUrl: String) = Scraper.resolveM3u8(episodeUrl)
     override fun tellsTime(episodeUrl: String) = episodeUrl.startsWith("https://www.ta3.com/")
     override suspend fun timeOf(episode: Episode) = Scraper.fetchTime(episode)
+    override suspend fun durationOf(episode: Episode) = Scraper.fetchDuration(episode)
 }
 
 /** The archive's newest episode of every show of stvr.sk's channels ([StvFeed]) — the whole free archive. */

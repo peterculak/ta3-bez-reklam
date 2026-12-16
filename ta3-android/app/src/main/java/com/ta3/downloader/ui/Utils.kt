@@ -37,6 +37,14 @@ fun downloadedThumbnail(file: DownloadedFile): String? =
  * Without a broadcast time (JOJ archív gives only a date) the download time stands in;
  * entries without a broadcast date (e.g. Prehraj.to) go by the day they were downloaded.
  */
+/**
+ * Home's "Najnovšie stiahnuté" row: the most recently *downloaded* files first, whatever their broadcast
+ * date — a manually downloaded older episode (an archive show) would otherwise sink below fifteen newer
+ * broadcasts and look like it never arrived. The Downloads list itself keeps [sortByBroadcast] order.
+ */
+fun newestByDownload(files: List<DownloadedFile>, limit: Int = 15): List<DownloadedFile> =
+    files.sortedByDescending { it.downloadedAt }.take(limit)
+
 fun sortByBroadcast(files: List<DownloadedFile>): List<DownloadedFile> {
     // Each file's sort key is worked out once (not on every comparison: that made Home take ~150 ms to appear).
     // Within a day: broadcast time ("HH:MM") where known, else the time of day it was downloaded, so entries

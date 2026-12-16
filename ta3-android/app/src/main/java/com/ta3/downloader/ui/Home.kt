@@ -155,7 +155,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val context = LocalContext.current
     val inProgress = rememberInProgress(state, vm)
     val feeds = FEEDS.map { it to rememberNewest(it, state) }
-    val newest = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles).take(15) }
+    val newest = remember(state.downloadedFiles) { newestByDownload(state.downloadedFiles) }
     val channels = channelsOf(state)
     // the newest episodes of each feed's other channels, each in play order; null until they are known
     val channelRows = FEEDS.flatMap { feed ->
@@ -172,6 +172,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     if (inProgress.isEmpty()) editing = false
     androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
     LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
+    LaunchedEffect(Tab.TA3_ARCHIVE in channels) { if (Tab.TA3_ARCHIVE in channels && state.ta3Shows.isEmpty() && !state.ta3ShowsLoading) vm.loadTa3Shows() }
 
     // an extra swipe down at the very top (nowhere left to scroll to) asks only for what's newest on Markíza
     val ptrState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
@@ -279,6 +280,23 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                                         .tilePicture(showKey(Tab.JOJ, show.id), 8.dp)
                                         .background(MaterialTheme.colorScheme.surface)
                                         .clickable { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
+                                ) {
+                                    Picture(show.posterUrl, Modifier.fillMaxSize(), show.title)
+                                }
+                            }
+                        }
+                    }
+                }
+                tab == Tab.TA3_ARCHIVE && state.ta3Shows.isNotEmpty() -> {
+                    item(key = "h:ta3archiv") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
+                    item(key = "r:ta3archiv") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(state.ta3Shows.take(20), key = { it.slug }) { show ->
+                                Box(
+                                    Modifier.width(200.dp).aspectRatio(1080f / 486f).clip(RoundedCornerShape(8.dp))
+                                        .tilePicture(showKey(Tab.TA3_ARCHIVE, show.slug), 8.dp)
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clickable { vm.openChannel(Tab.TA3_ARCHIVE); vm.selectTa3Show(show) }
                                 ) {
                                     Picture(show.posterUrl, Modifier.fillMaxSize(), show.title)
                                 }
