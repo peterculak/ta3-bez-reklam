@@ -465,6 +465,55 @@ object StvrShows {
     }
 }
 
+/**
+ * Markíza shows the user subscribes to (the bell on a show's page), persisted on the phone — Markíza's version of
+ * [StvrShows]. A feed show is known by "<channelKey>:<title>" (see [MarkizaChannel.showName]), and that name is what
+ * is stored. Subscribed shows join their channel's picked shows ([MarkizaChannel.autoShows]) and are auto-downloaded;
+ * unsubscribing only stops future downloads.
+ */
+object MarkizaShows {
+    private const val PREFS = "markiza_shows"
+    private const val KEY = "subscribed"
+
+    @Volatile private var app: android.content.Context? = null
+    @Volatile private var subscribed: List<Show>? = null
+
+    @Synchronized
+    fun init(context: android.content.Context) {
+        if (subscribed != null) return
+        app = context.applicationContext
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        subscribed = parseShows(prefs.getString(KEY, "") ?: "")
+    }
+
+    /** The subscribed shows; none until [init] has run. */
+    fun subscribedShows(): List<Show> = subscribed ?: emptyList()
+
+    /** The subscribed shows of the channel whose key is [channelKey]. */
+    fun forChannel(channelKey: String): List<Show> = subscribedShows().filter { it.name.startsWith("$channelKey:") }
+
+    fun isSubscribed(name: String): Boolean = subscribedShows().any { it.name == name }
+
+    @Synchronized
+    fun setSubscribed(show: Show, on: Boolean) {
+        val cur = subscribedShows().toMutableList()
+        cur.removeAll { it.name == show.name }
+        if (on) cur.add(show)
+        subscribed = cur
+        app?.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            ?.edit()?.putString(KEY, serializeShows(cur))?.apply()
+    }
+
+    internal fun serializeShows(shows: List<Show>): String =
+        shows.joinToString("\n") { "${it.name}\t${it.displayName}" }
+
+    internal fun parseShows(text: String): List<Show> = text.lines().mapNotNull { line ->
+        val name = line.substringBefore("\t").trim()
+        if (!name.contains(":")) null
+        else Show(name, line.substringAfter("\t", "").trim().ifEmpty { name.substringAfter(":") }, "${MarkizaScraper.BASE}/relacie")
+    }
+}
+
 // ─── Tyzden Show Definitions ──────────────────────────────────────────────────
 
 val TYZDEN_SHOWS = listOf(

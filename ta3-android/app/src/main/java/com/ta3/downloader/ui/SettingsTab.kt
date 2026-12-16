@@ -104,6 +104,16 @@ fun SettingsTab(
                         }
                     }
                 }
+                "markiza" -> {
+                    // Markíza's channels are feed-backed like STVR's; only the shows subscribed to with the bell download by themselves
+                    val expanded = "markiza" in state.expandedSections
+                    items.add(SettingsRow.SectionHeader("markiza", "Markíza", expanded))
+                    if (expanded) {
+                        com.ta3.downloader.MARKIZA_CHANNELS.flatMap { ch -> ch.autoShows.map { ch to it } }.forEach { (ch, show) ->
+                            items.add(SettingsRow.ShowItem(ch, show, "${ch.key}_${show.name}" in state.expandedItems))
+                        }
+                    }
+                }
                 else -> SHOW_CHANNELS.find { it.key == sectionId }?.let { ch ->
                     val expanded = ch.key in state.expandedSections
                     items.add(SettingsRow.SectionHeader(ch.key, ch.label, expanded))

@@ -42,6 +42,7 @@ import com.ta3.downloader.ChannelLogos
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.R
 import com.ta3.downloader.ShowsSort
+import com.ta3.downloader.MarkizaChannel
 import com.ta3.downloader.StvrChannel
 import com.ta3.downloader.sortedFor
 import com.ta3.downloader.ShowRef
@@ -382,13 +383,17 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     val context = LocalContext.current
     val shows = vm.showsOf(tab, state).sortedFor(state.showsSort)
     val logo = channelLogo(tab, vm)
-    // on an STVR channel page, a tick marks the shows subscribed to (auto-downloaded), as on TA3 archív
+    // on an STVR or Markíza channel page, a tick marks the shows subscribed to (auto-downloaded), as on TA3 archív
     val stvr = channelAt(tab) as? StvrChannel
+    val markiza = channelAt(tab) as? MarkizaChannel
     fun subscribedTo(ref: ShowRef): Boolean {
         val legacy = stvr?.legacyFor(ref.title)
-        return if (stvr == null) false
-        else if (legacy != null) state.showEnabledMap[legacy.name] ?: true
-        else ref.name in state.stvrSubscribed
+        return when {
+            stvr != null && legacy != null -> state.showEnabledMap[legacy.name] ?: true
+            stvr != null -> ref.name in state.stvrSubscribed
+            markiza != null -> ref.name in state.markizaSubscribed
+            else -> false
+        }
     }
     // a newer one that comes while the page is open waits for the next visit
     val kept = remember(tab) { mutableStateOf<String?>(null) }

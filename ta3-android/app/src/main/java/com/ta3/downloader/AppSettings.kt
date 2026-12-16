@@ -100,9 +100,13 @@ class AppSettings(context: Context) {
                     else order.add("tyzden")
                 }
                 if (!order.contains("prehraj")) order.add("prehraj")
+                if (!order.contains("markiza")) {
+                    val stvrIdx = order.indexOf("stvr")
+                    if (stvrIdx >= 0) order.add(stvrIdx + 1, "markiza") else order.add("markiza")
+                }
                 return order
             }
-            return listOf("ta3", "stvr", "tyzden", "yt", "prehraj")
+            return listOf("ta3", "stvr", "markiza", "tyzden", "yt", "prehraj")
         }
         set(v) = prefs.edit { putString("section_order", v.joinToString(",")) }
 
