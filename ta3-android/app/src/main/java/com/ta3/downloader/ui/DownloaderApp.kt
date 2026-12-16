@@ -560,14 +560,15 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
 @Composable
 fun ChannelShowPage(channel: ShowChannel, state: UiState, viewModel: MainViewModel, modifier: Modifier = Modifier, onBack: () -> Unit = {}) {
     val open = state.open[channel.tab] ?: return
-    // STVR archive shows can be subscribed to (the bell, like TA3's); a legacy pick under its archive title
-    // reads its old switch instead (see StvrChannel.legacyFor)
+    // STVR and Markíza archive shows can be subscribed to (the bell, like TA3's); an STVR legacy pick under its
+    // archive title reads its old switch instead (see StvrChannel.legacyFor)
     val stvr = channel as? StvrChannel
-    val subscribable = stvr != null && open.show.name.startsWith("${channel.key}:")
-    val subscribed = if (subscribable) {
-        stvr!!.legacyFor(open.show.displayName)?.let { state.showEnabledMap[it.name] }
+    val markiza = channel as? MarkizaChannel
+    val subscribable = (stvr != null || markiza != null) && open.show.name.startsWith("${channel.key}:")
+    val subscribed = if (!subscribable) null else if (stvr != null) {
+        stvr.legacyFor(open.show.displayName)?.let { state.showEnabledMap[it.name] }
             ?: (open.show.name in state.stvrSubscribed)
-    } else null
+    } else open.show.name in state.markizaSubscribed
     ShowPage(
         listKey = "${channel.key}:${open.show.name}", showName = open.show.name, title = open.show.displayName, channel = channel.label,
         episodes = remember(open.episodes, open.query) { open.found }, state = state,
@@ -577,7 +578,7 @@ fun ChannelShowPage(channel: ShowChannel, state: UiState, viewModel: MainViewMod
         modifier = modifier,
         onBack = onBack, logo = channel.logo,
         subscribed = subscribed,
-        onSubscribe = if (subscribable) ({ viewModel.toggleStvrSubscription(stvr!!, open.show) }) else null
+        onSubscribe = if (!subscribable) null else if (stvr != null) ({ viewModel.toggleStvrSubscription(stvr, open.show) }) else ({ viewModel.toggleMarkizaSubscription(open.show) })
     )
 }
 

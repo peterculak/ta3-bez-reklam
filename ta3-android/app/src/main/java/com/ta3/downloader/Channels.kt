@@ -205,13 +205,16 @@ object MarkizaFeed : NewestFeed("markiza", "Nestihli ste v TV") {
     override suspend fun quickNew(known: List<Episode>, onProgress: (Float) -> Unit) = MarkizaScraper.fetchLatest(known.map { it.url }.toSet(), onProgress)
 }
 
-/** One of the channels of markiza.sk; [key] is what the site calls it in its TV programme. Played and downloaded by hand only. */
+/** One of the channels of markiza.sk; [key] is what the site calls it in its TV programme. */
 class MarkizaChannel(tab: Tab, key: String, label: String, folder: String, logo: Int) : ShowChannel(tab, key, label, folder, logo) {
     /** A show is known by its channel and title, so a download keeps its name after the show has left the site. */
     fun showName(title: String) = "$key:$title"
 
     override fun show(name: String) =
         if (name.startsWith("$key:")) Show(name, name.removePrefix("$key:"), "${MarkizaScraper.BASE}/relacie") else null
+
+    /** The archive shows subscribed to on this channel ([MarkizaShows]) — those are auto-downloaded. */
+    override val autoShows get() = MarkizaShows.forChannel(key)
 
     override val feed get() = MarkizaFeed
     override suspend fun fetch(show: Show, quick: Boolean) = feed.load().filter { it.showName == show.name }

@@ -83,6 +83,8 @@ data class UiState(
     val showEnabledMap: Map<String, Boolean> = emptyMap(),
     /** STVR archive shows subscribed to with the bell, by show name ("jednotka:Názov"); see [StvrShows]. */
     val stvrSubscribed: Set<String> = emptySet(),
+    /** Markíza archive shows subscribed to with the bell, by show name ("markiza:Názov"); see [MarkizaShows]. */
+    val markizaSubscribed: Set<String> = emptySet(),
     val prehrajEmail: String = "",
     val prehrajPassword: String = "",
     // Prehraj.to: the open film's files
@@ -133,7 +135,7 @@ data class UiState(
     // Ordering
     val mainTabs: List<Tab> = emptyList(),
     val sectionOrder: List<String> = emptyList(),
-    val expandedSections: Set<String> = SHOW_CHANNELS.map { it.key }.toSet() + setOf("yt", "joj24", "tabs", "stvr"),
+    val expandedSections: Set<String> = SHOW_CHANNELS.map { it.key }.toSet() + setOf("yt", "joj24", "tabs", "stvr", "markiza"),
     val expandedItems: Set<String> = emptySet(),
     // Navigation (bottom bar): where the user is, which channel and whether a show page is open over it
     val dest: Dest = Dest.HOME,
@@ -246,6 +248,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             keepYoutubeDownloads = settings.keepYoutubeDownloads,
             showEnabledMap = SHOW_CHANNELS.flatMap { it.autoShows }.associate { it.name to settings.isShowEnabled(it.name) },
             stvrSubscribed = StvrShows.subscribedShows().map { it.name }.toSet(),
+            markizaSubscribed = MarkizaShows.subscribedShows().map { it.name }.toSet(),
             ytChannelEnabledMap = CustomChannelManager.getAllYouTubeChannels().associate { it.name to settings.isShowEnabled(it.name) },
             showMinDurationMap = CustomChannelManager.getAllYouTubeChannels().associate { it.name to settings.getMinDurationMinutes(it.name) },
             mainTabs = getSortedMainTabs(settings),
@@ -1669,6 +1672,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleStvrSubscription(channel: StvrChannel, show: Show) = setStvrSubscribed(channel, show, !isStvrSubscribed(channel, show))
+
+    // The bell on a Markíza show's page: subscribing puts the show among the channel's
+    // auto-downloaded shows ([MarkizaChannel.autoShows]) like STVR's, no legacy picks to reconcile.
+
+    /** Whether [show] is subscribed to (auto-downloaded). */
+    fun isMarkizaSubscribed(show: Show): Boolean = show.name in _state.value.markizaSubscribed
+
+    /** Subscribes to (or unsubscribes from) [show]. */
+    fun setMarkizaSubscribed(show: Show, on: Boolean) {
+        MarkizaShows.setSubscribed(show, on)
+        settings.setShowEnabled(show.name, on)
+        _state.update { st ->
+            st.copy(
+                markizaSubscribed = if (on) st.markizaSubscribed + show.name else st.markizaSubscribed - show.name,
+                showEnabledMap = st.showEnabledMap + (show.name to on)
+            )
+        }
+    }
+
+    fun toggleMarkizaSubscription(show: Show) = setMarkizaSubscribed(show, !isMarkizaSubscribed(show))
 
     /** The load of the open archive show's list; another show stops it. */
     private var ta3ListJob: kotlinx.coroutines.Job? = null
