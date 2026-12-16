@@ -17,6 +17,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         FirstFrame.start(this)
         BroadcastTimes.init(this)
         Ta3Shows.init(this)
+        StvrShows.init(this)
         MarkizaProgramme.init(this)
         MarkizaScraper.init(this)
         StvScraper.init(this)

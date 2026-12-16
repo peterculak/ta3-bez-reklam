@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.GridView
@@ -40,6 +42,7 @@ import com.ta3.downloader.ChannelLogos
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.R
 import com.ta3.downloader.ShowsSort
+import com.ta3.downloader.StvrChannel
 import com.ta3.downloader.sortedFor
 import com.ta3.downloader.ShowRef
 import com.ta3.downloader.Tab
@@ -134,7 +137,7 @@ fun Logo(logo: Any?, height: Dp, modifier: Modifier = Modifier) {
  * a tile never looks broken. [show]: what it opens ([showKey] or [channelKey]), into whose page the picture grows.
  */
 @Composable
-fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, badge: Boolean = true, show: String? = null) {
+fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, badge: Boolean = true, show: String? = null, subscribed: Boolean = false) {
     Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).tilePicture(show, 8.dp).background(MaterialTheme.colorScheme.surface)) {
         if (picture != null) {
             Picture(picture, Modifier.fillMaxSize())
@@ -144,6 +147,15 @@ fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, bad
             }
         } else {
             Logo(logo, 40.dp, Modifier.align(Alignment.Center))
+        }
+        if (subscribed) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Check, "Odobraté", tint = Color.White, modifier = Modifier.size(14.dp))
+            }
         }
     }
 }
@@ -208,9 +220,9 @@ private fun newestPictures(files: List<com.ta3.downloader.DownloadedFile>): Map<
 
 /** A tile with its name and one grey line under it. [morph]: what it is in a [GridOrList], for it and for [ListRow]. */
 @Composable
-fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?, badge: Boolean = false, reserve: Boolean = false, modifier: Modifier = Modifier, show: String? = null, morph: Any? = null, onClick: () -> Unit) {
+fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?, badge: Boolean = false, reserve: Boolean = false, modifier: Modifier = Modifier, show: String? = null, morph: Any? = null, subscribed: Boolean = false, onClick: () -> Unit) {
     Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
-        PictureTile(picture, logo, Modifier.fillMaxWidth().morphPicture(morph), badge = badge, show = show)
+        PictureTile(picture, logo, Modifier.fillMaxWidth().morphPicture(morph), badge = badge, show = show, subscribed = subscribed)
         Spacer(Modifier.height(6.dp))
         Box(Modifier.morphText(morph)) { CardText(title, subtitle, 15.sp, 19.sp, reserve) }
     }
@@ -369,6 +381,14 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     val context = LocalContext.current
     val shows = vm.showsOf(tab, state).sortedFor(state.showsSort)
     val logo = channelLogo(tab, vm)
+    // on an STVR channel page, a tick marks the shows subscribed to (auto-downloaded), as on TA3 archív
+    val stvr = channelAt(tab) as? StvrChannel
+    fun subscribedTo(ref: ShowRef): Boolean {
+        val legacy = stvr?.legacyFor(ref.title)
+        return if (stvr == null) false
+        else if (legacy != null) state.showEnabledMap[legacy.name] ?: true
+        else ref.name in state.stvrSubscribed
+    }
     // a newer one that comes while the page is open waits for the next visit
     val kept = remember(tab) { mutableStateOf<String?>(null) }
     val picture = kept.value ?: channelPicture(tab, vm, state)?.also { kept.value = it }
@@ -404,7 +424,7 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
                 items(shows, key = { it.name }) { ref ->
                     TileWithText(
                         picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null, modifier = Modifier.padding(top = UnderListHeading),
-                        show = showKey(ref.channel, ref.name), morph = ref.name
+                        show = showKey(ref.channel, ref.name), morph = ref.name, subscribed = subscribedTo(ref)
                     ) { vm.openShow(ref) }
                 }
             }
