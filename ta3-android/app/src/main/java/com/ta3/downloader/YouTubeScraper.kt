@@ -474,7 +474,7 @@ object YouTubeScraper {
         val id = item.url.substringAfter("watch?v=", "").take(11).takeIf { it.length == 11 } ?: return null
         val channel = item.uploaderName.orEmpty().trim()
         // a channel of the app's own keeps its key, so its downloads stay together
-        val known = YOUTUBE_CHANNELS.firstOrNull { it.channelId.isNotEmpty() && item.uploaderUrl.orEmpty().endsWith(it.channelId) }
+        val known = CustomChannelManager.getAllYouTubeChannels().firstOrNull { it.channelId.isNotEmpty() && item.uploaderUrl.orEmpty().endsWith(it.channelId) }
         return FoundVideo(
             Episode(
                 title = item.name, date = "", url = "https://www.youtube.com/watch?v=$id",
@@ -482,7 +482,9 @@ object YouTubeScraper {
                 durationSeconds = item.duration.coerceAtLeast(0).toInt(), thumbnailUrl = thumbnailFor(id)
             ),
             channel = channel, published = item.textualUploadDate,
-            live = item.streamType == StreamType.LIVE_STREAM || item.streamType == StreamType.AUDIO_LIVE_STREAM
+            live = item.streamType == StreamType.LIVE_STREAM || item.streamType == StreamType.AUDIO_LIVE_STREAM,
+            from = item.uploaderUrl?.substringAfter("/channel/", "")?.takeIf { it.startsWith("UC") }
+                ?.let { YtChannelRef(it, channel, avatar = item.uploaderAvatars.maxByOrNull { a -> a.width }?.url) }
         )
     }
 

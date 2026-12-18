@@ -17,10 +17,10 @@ object ChannelLogos {
     fun fixedLogo(showName: String): Any? = when {
         showName == "prehraj" -> R.drawable.logo_prehraj
         channelOf(showName) != null -> channelOf(showName)?.logo
-        CustomChannelManager.getAllYouTubeChannels().any { it.name == showName && Joj24Scraper.handles(it) } -> R.drawable.logo_joj24
+        CustomChannelManager.known().any { it.name == showName && Joj24Scraper.handles(it) } -> R.drawable.logo_joj24
         // Markíza and Tn live burn their own logo into the top-left of the picture, so no badge there
         showName in OWN_LOGO_IN_PICTURE -> null
-        CustomChannelManager.getAllYouTubeChannels().any { it.name == showName } -> R.drawable.logo_youtube
+        CustomChannelManager.known().any { it.name == showName } -> R.drawable.logo_youtube
         else -> null
     }
 

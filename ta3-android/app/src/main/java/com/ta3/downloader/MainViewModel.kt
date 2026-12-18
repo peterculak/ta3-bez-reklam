@@ -126,6 +126,21 @@ data class UiState(
     val ytLoadingEpisodes: Boolean = false,
     val ytEpisodeLoadError: String? = null,
     val ytSearchQuery: String = "",
+    /** The user's own lists on YouTube ([YouTubeAccount]); [ytRefreshing]: one is being read again, its cards stay. */
+    val ytFeeds: Map<YtFeed, FoundResults> = emptyMap(),
+    val ytRefreshing: Boolean = false,
+    /** When one of them last came: the page then shows it from its top. */
+    val ytRefreshed: Long = 0,
+    /** The channels the user follows there. */
+    val ytFollowed: List<YtChannelRef> = emptyList(),
+    val ytFollowedLoading: Boolean = false,
+    val ytFollowedError: String? = null,
+    /** The channel of YouTube whose page is open. */
+    val ytPage: YtPage? = null,
+    /** What is being set up to download by itself (without a name yet: a new one). */
+    val ytRule: YouTubeChannel? = null,
+    /** Hľadať was opened from YouTube: it looks only there, and back leads there. */
+    val searchOnYouTube: Boolean = false,
     val ytChannelEnabledMap: Map<String, Boolean> = emptyMap(),
     val showMinDurationMap: Map<String, Int> = emptyMap(),
     val pendingShareUrl: String? = null,
@@ -186,6 +201,9 @@ data class FoundResults(
     val error: String? = null
 )
 
+/** A channel's open page. [key] stays the same while more of it is learned. */
+data class YtPage(val key: String, val ref: YtChannelRef, val info: YtChannelInfo? = null, val part: YtPart = YtPart.VIDEOS, val found: FoundResults = FoundResults(loading = true))
+
 /** The bottom bar's places. */
 enum class Dest { HOME, CHANNELS, DOWNLOADED, SEARCH, SETTINGS }
 
@@ -221,6 +239,9 @@ class BrowseScroll {
 /** How long a JOJ show already opened is shown as it was, without asking the site again. */
 private const val JOJ_FRESH_MS = 30 * 60_000L
 
+/** How long the user's YouTube lists are shown as they were, without asking again. */
+private const val YT_FRESH_MS = 15 * 60_000L
+
 /** How often the open app runs each feed's quick check ([NewestFeed.quickNew]), and how old a feed's last ask must be before returning to the app asks it again. */
 private const val FEED_QUICK_MS = 5 * 60_000L
 
@@ -236,8 +257,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settings = AppSettings(application)
     private val workManager = WorkManager.getInstance(application)
 
-    // before init, which loads the feeds
+    // before init, which loads the feeds and watches the sign-in
     private val newestJobs = HashMap<String, kotlinx.coroutines.Job>()
+    private val ytMore = HashMap<YtFeed, suspend () -> FoundPage>()
+    private val ytJobs = HashMap<YtFeed, kotlinx.coroutines.Job>()
+    private val ytReadAt = HashMap<YtFeed, Long>()
     private val _state = MutableStateFlow(
         UiState(
             syncIntervalHours = settings.syncIntervalHours,
@@ -317,6 +341,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 quickCheckAll()
             }
         }
+        viewModelScope.launch { YouTubeAccount.isSignedIn.collect { if (!it) forgetYtLists() } }
         viewModelScope.launch { PrehrajLogin.state.collect { s -> _state.update { it.copy(prehrajLogin = s) } } }
         // at the start, so the first film needn't wait for it; should it fail, the first search tries again
         viewModelScope.launch { PrehrajLogin.ensure() }
@@ -441,7 +466,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ─── Navigation: bottom bar → channel → show ──────────────────────────────
 
     /** Bottom bar tap. Tapping the place you are on goes back to its start (Prime does the same). */
-    fun goTo(dest: Dest) {
+    fun goTo(dest: Dest, onYouTube: Boolean = false) {
         intoShow = false
         // the player over a tab: its own tab shows that tab again as it was; it plays on in the bar
         if (com.ta3.downloader.player.PlayerPage.open) {
@@ -449,8 +474,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_state.value.dest == dest) return
         }
         _state.update {
-            if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false)
-            else it.copy(dest = dest, settingsFrom = null)
+            if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false, ytPage = null)
+            else it.copy(dest = dest, settingsFrom = null, searchOnYouTube = onYouTube)
         }
         if (dest == Dest.CHANNELS) loadJojPicture()
         if (dest == Dest.CHANNELS && TmdbApi.isConfigured) loadBrowse()   // Prehraj.to's first page, ready before it is opened
@@ -488,7 +513,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openChannel(tab: Tab) {
         intoShow = false
         selectTab(tab)
-        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = tab, showOpen = false) }
+        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = tab, showOpen = false, ytPage = null) }
         prefetchChannel(tab)
     }
 
@@ -509,7 +534,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (show.name != open?.show?.name || open.episodes.isEmpty()) selectShow(channel, show)
             }
         }
-        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = ref.channel, showOpen = true) }
+        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = ref.channel, showOpen = true, ytPage = null) }
     }
 
     /** System back: show → channel → channel list → Home. False when there is nowhere left to go back to. */
@@ -522,10 +547,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Where back leads from [st], without going there (the back swipe shows that screen behind the current one). */
     fun backOf(st: UiState): UiState? = when {
         st.dest == Dest.CHANNELS && st.showOpen -> st.copy(showOpen = false)
+        st.dest == Dest.CHANNELS && st.openChannel == Tab.YOUTUBE && st.ytPage != null -> st.copy(ytPage = null)
         st.dest == Dest.CHANNELS && st.openChannel == Tab.JOJ && st.jojSelectedShow != null -> st.copy(jojSelectedShow = null, jojShowDetail = null)
         st.dest == Dest.CHANNELS && st.openChannel == Tab.TA3_ARCHIVE && st.ta3SelectedShow != null -> st.copy(ta3SelectedShow = null)
         st.dest == Dest.CHANNELS && st.openChannel != null -> st.copy(openChannel = null)
         st.dest == Dest.SETTINGS && st.settingsFrom != null -> st.copy(dest = st.settingsFrom, settingsFrom = null)
+        st.dest == Dest.SEARCH && st.searchOnYouTube -> st.copy(dest = Dest.CHANNELS, openChannel = Tab.YOUTUBE, searchOnYouTube = false)
         st.dest != Dest.HOME -> st.copy(dest = Dest.HOME)
         else -> null
     }
@@ -1922,6 +1949,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             tab = if (url.contains("/streams")) "streams" else "videos"
         )
         CustomChannelManager.addChannel(channel)
+        settings.setShowEnabled(internalName, true)   // one of this name may have been stopped before
         if (minDurationMinutes > 0) {
             setShowMinDuration(internalName, minDurationMinutes)
         }
@@ -1945,7 +1973,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             channelUrl = url,
             tab = if (url.contains("/streams")) "streams" else "videos"
         )
-        CustomChannelManager.updateChannel(oldName, channel)
+        // only the name changed: what it downloads of the channel stays as it was set up
+        val old = CustomChannelManager.getAllYouTubeChannels().find { it.name == oldName }
+        CustomChannelManager.updateChannel(oldName, if (old != null && old.channelUrl == url) old.copy(displayName = displayName) else channel)
         refreshYouTubeChannels()
     }
 
@@ -1992,11 +2022,185 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { state ->
             state.copy(
                 allYtChannels = channels,
-                selectedYtChannel = if (channels.none { it.name == state.selectedYtChannel?.name }) channels.firstOrNull() else state.selectedYtChannel,
+                selectedYtChannel = channels.find { it.name == state.selectedYtChannel?.name } ?: channels.firstOrNull(),
                 ytChannelEnabledMap = channels.associate { it.name to settings.isShowEnabled(it.name) },
                 showMinDurationMap = channels.associate { it.name to settings.getMinDurationMinutes(it.name) }
             )
         }
+    }
+
+    // ─── YouTube: the user's own lists, channels and what to download of them ──
+
+    private var ytFollowedJob: kotlinx.coroutines.Job? = null
+    private var ytPageMore: (suspend () -> FoundPage)? = null
+    private var ytPageJob: kotlinx.coroutines.Job? = null
+
+    private fun whyNot(e: Exception): String {
+        if (e is SignedOutException) YouTubeAccount.signOut(byGoogle = true)
+        return reasonOf(FoundSource.YOUTUBE, e)
+    }
+
+    private fun setFeed(feed: YtFeed, found: FoundResults) = _state.update { it.copy(ytFeeds = it.ytFeeds + (feed to found)) }
+
+    /** Reads [feed] when it wasn't yet, is old, or [again] when the user pulls it down. */
+    fun loadYtFeed(feed: YtFeed, again: Boolean = false) {
+        val now = _state.value.ytFeeds[feed] ?: FoundResults()
+        val fresh = System.currentTimeMillis() - (ytReadAt[feed] ?: 0L) < YT_FRESH_MS
+        if (!again && (ytJobs[feed]?.isActive == true || fresh && now.error == null)) return
+        ytJobs[feed]?.cancel()
+        _state.update { it.copy(ytRefreshing = again) }
+        setFeed(feed, now.copy(loading = true, error = null))
+        ytJobs[feed] = viewModelScope.launch {
+            try {
+                val page = if (again && feed == YtFeed.HOME && now.videos.isNotEmpty()) YouTubeLists.newRecommendations(now.videos) else YouTubeLists.feed(feed)
+                ytReadAt[feed] = System.currentTimeMillis()
+                if (page.more != null) ytMore[feed] = page.more else ytMore.remove(feed)
+                setFeed(feed, FoundResults(videos = page.videos, more = page.more != null))
+                _state.update { it.copy(ytRefreshed = System.currentTimeMillis()) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                val why = whyNot(e)
+                setFeed(feed, now.copy(loading = false, error = why))
+                // with the cards still there the reason would be out of sight at their end
+                if (again && now.videos.isNotEmpty()) android.widget.Toast.makeText(getApplication(), "Obnovenie zlyhalo. $why", android.widget.Toast.LENGTH_LONG).show()
+            }
+            _state.update { it.copy(ytRefreshing = false) }
+        }
+    }
+
+    fun moreYtFeed(feed: YtFeed) {
+        val more = ytMore[feed] ?: return
+        val now = _state.value.ytFeeds[feed] ?: return
+        if (ytJobs[feed]?.isActive == true) return
+        setFeed(feed, now.copy(error = null))
+        ytJobs[feed] = viewModelScope.launch {
+            setFeed(feed, joined(now, more) { if (it != null) ytMore[feed] = it else ytMore.remove(feed) })
+        }
+    }
+
+    /** [now] with the next videos after it. */
+    private suspend fun joined(now: FoundResults, more: suspend () -> FoundPage, next: ((suspend () -> FoundPage)?) -> Unit): FoundResults = try {
+        val page = more()
+        val videos = (now.videos + page.videos).distinctBy { it.episode.url }
+        // a page that brings nothing new would be asked for over and over
+        val on = page.more?.takeIf { videos.size > now.videos.size }
+        next(on)
+        now.copy(videos = videos, more = on != null, error = null)
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+    } catch (e: Exception) { now.copy(error = whyNot(e)) }
+
+    fun loadYtSubscriptions(again: Boolean = false) {
+        if (ytFollowedJob?.isActive == true || !again && _state.value.ytFollowed.isNotEmpty()) return
+        _state.update { it.copy(ytFollowedLoading = true, ytFollowedError = null) }
+        ytFollowedJob = viewModelScope.launch {
+            try {
+                val all = YouTubeLists.subscriptions()
+                _state.update { it.copy(ytFollowed = all, ytFollowedLoading = false) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { _state.update { it.copy(ytFollowedLoading = false, ytFollowedError = whyNot(e)) } }
+        }
+    }
+
+    fun signOutOfYouTube() {
+        ytJobs.values.forEach { it.cancel() }
+        ytFollowedJob?.cancel()
+        YouTubeAccount.signOut()
+        forgetYtLists()
+    }
+
+    /** Nothing of one account's lists stays for the next one. */
+    private fun forgetYtLists() {
+        ytMore.clear()
+        ytReadAt.clear()
+        _state.update { it.copy(ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytRefreshing = false) }
+    }
+
+    fun openYtPage(ref: YtChannelRef) {
+        intoShow = false
+        browseScroll.list("ytpage:${ref.id.ifBlank { ref.at }}").requestScrollToItem(0)
+        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = Tab.YOUTUBE, showOpen = false, ytPage = YtPage(ref.id.ifBlank { ref.at }, ref)) }
+        reloadYtPage()
+    }
+
+    private fun setPage(key: String, change: (YtPage) -> YtPage) = _state.update { st -> st.ytPage?.takeIf { it.key == key }?.let { st.copy(ytPage = change(it)) } ?: st }
+
+    fun reloadYtPage() {
+        val page = _state.value.ytPage ?: return
+        ytPageJob?.cancel()
+        ytPageMore = null
+        setPage(page.key) { it.copy(found = FoundResults(loading = true)) }
+        ytPageJob = viewModelScope.launch {
+            try {
+                val (info, first) = if (page.info == null) YouTubeLists.channel(page.ref) else page.info to YouTubeLists.videos(page.ref, page.part)
+                ytPageMore = first.more
+                setPage(page.key) { it.copy(ref = info.ref, info = info, found = FoundResults(videos = first.videos, more = first.more != null)) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { setPage(page.key) { it.copy(found = FoundResults(error = whyNot(e))) } }
+        }
+    }
+
+    fun showYtPart(part: YtPart) {
+        val page = _state.value.ytPage ?: return
+        if (page.part == part) return
+        setPage(page.key) { it.copy(part = part) }
+        reloadYtPage()
+    }
+
+    fun moreYtPage() {
+        val page = _state.value.ytPage ?: return
+        val more = ytPageMore ?: return
+        if (ytPageJob?.isActive == true) return
+        setPage(page.key) { it.copy(found = it.found.copy(error = null)) }
+        ytPageJob = viewModelScope.launch {
+            val found = joined(page.found, more) { ytPageMore = it }
+            setPage(page.key) { it.copy(found = found) }
+        }
+    }
+
+    /** Opens the sheet that sets up downloading from [ref]. */
+    fun editYtRule(ref: YtChannelRef) = editYtRule(YouTubeChannel(name = "", displayName = ref.name, channelId = ref.id, channelUrl = ref.address, tab = YtPart.VIDEOS.tab))
+    fun editYtRule(rule: YouTubeChannel) = _state.update { it.copy(ytRule = rule) }
+    fun closeYtRule() = _state.update { it.copy(ytRule = null) }
+
+    /** Keeps [rule] (a new one gets its name here). One just set up, or switched on again, starts downloading at once ([startRule]). */
+    fun saveYtRule(rule: YouTubeChannel, minMinutes: Int) {
+        val all = CustomChannelManager.getAllYouTubeChannels()
+        val saved = if (rule.name.isNotBlank()) rule else rule.copy(
+            name = CustomChannelManager.newName(rule.displayName, all.map { it.name }.toSet() + CustomChannelManager.RETIRED_CHANNEL_NAMES)
+        )
+        val starts = rule.name.isBlank() || !settings.isShowEnabled(saved.name)
+        if (saved !in all) CustomChannelManager.putChannel(saved)
+        settings.setShowEnabled(saved.name, true)
+        settings.setMinDurationMinutes(saved.name, minMinutes)
+        refreshYouTubeChannels()
+        closeYtRule()
+        viewModelScope.launch {
+            val episodes = try { fetchShow(ShowRef(Tab.YOUTUBE, saved.name, saved.displayName)) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { AppLogger.w("MainViewModel", "First look at ${saved.displayName}: ${e.message}"); return@launch }
+            if (starts && settings.autoDownloadEnabled) startRule(saved, episodes)
+        }
+        if (_state.value.selectedYtChannel?.name == saved.name) fetchYtEpisodes()
+    }
+
+    /** The first download of a channel just set up: what came out these days, else its latest video. */
+    private suspend fun startRule(rule: YouTubeChannel, episodes: List<Episode>) {
+        val latest = AutoDownloadWorker.firstOf(episodes, AutoDownloadWorker.datesNow(settings))
+        if (latest == null) {
+            if (episodes.isNotEmpty()) AutoDownloadWorker.runNow(getApplication())
+            return
+        }
+        if (downloadManager.isDownloaded(latest)) return
+        AppLogger.i("MainViewModel", "Nothing new from ${rule.displayName}, downloading its latest: ${latest.title}")
+        startDownload(latest)
+    }
+
+    /** Stops downloading by [rule]; what it has downloaded stays. One of JOJ24's shows is only switched off. */
+    fun stopYtRule(rule: YouTubeChannel) {
+        settings.setShowEnabled(rule.name, false)
+        if (JOJ24_SHOWS.none { it.name == rule.name }) CustomChannelManager.removeChannel(rule.name)
+        refreshYouTubeChannels()
+        closeYtRule()
     }
 
     // ─── Reordering ────────────────────────────────────────────────────────────

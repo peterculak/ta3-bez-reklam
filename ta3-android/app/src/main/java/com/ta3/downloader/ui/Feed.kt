@@ -1,5 +1,8 @@
 package com.ta3.downloader.ui
 
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -83,8 +86,13 @@ internal fun feedTitle(show: String, title: String): String = when {
 /** What a [FeedCard] can do besides play. */
 class FeedActions(
     val onDownload: (Episode) -> Unit, val onCancel: (Episode) -> Unit, val onShare: (Episode) -> Unit,
-    val onShow: ((Episode) -> Unit)?, val onChannel: ((Episode) -> Unit)?
+    val onShow: ((Episode) -> Unit)?, val onChannel: ((Episode) -> Unit)?,
+    /** What else is in the card's ⋯ menu. */
+    val more: (Episode) -> List<MenuAction> = { emptyList() }
 )
+
+/** A channel's own round picture on YouTube: it fills its circle, where a logo is drawn smaller inside it. */
+data class Avatar(val address: String)
 
 /** The usual actions of a card for an episode of the app's own channels (Home, Stiahnuté, Hľadať). */
 internal fun feedActions(vm: com.ta3.downloader.MainViewModel, context: android.content.Context) = FeedActions(
@@ -161,6 +169,40 @@ internal fun FeedCard(
     }
 }
 
+/** YouTube's block of Shorts between the videos: four upright pictures, two by two, from edge to edge (measured 2026-12-18). */
+@Composable
+internal fun ShortsBlock(shorts: List<com.ta3.downloader.FoundVideo>, state: com.ta3.downloader.UiState, actions: FeedActions, onPlay: (com.ta3.downloader.FoundVideo) -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(bottom = FEED_GAP).clip(RoundedCornerShape(12.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)
+) {
+    for (pair in shorts.take(4).chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (v in pair) ShortTile(v, state, actions, Modifier.weight(1f)) { onPlay(v) }
+        if (pair.size == 1) Spacer(Modifier.weight(1f))
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ShortTile(v: com.ta3.downloader.FoundVideo, state: com.ta3.downloader.UiState, actions: FeedActions, modifier: Modifier, onPlay: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    Box(modifier.aspectRatio(2f / 3f).background(Yt.Panel).combinedClickable(onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }, onClick = onPlay)) {
+        Picture(v.tall, Modifier.fillMaxSize())
+        Text(
+            v.episode.title, fontSize = 14.sp, lineHeight = 16.5.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), androidx.compose.ui.geometry.Offset(0f, 2f), 8f)),
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f))))
+                .padding(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 9.dp)
+        )
+        Box(Modifier.align(Alignment.TopEnd)) {
+            Box(Modifier.size(40.dp).clickable(onClickLabel = "Ďalšie možnosti") { menu = true }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.MoreHoriz, "Ďalšie možnosti", tint = Color.White, modifier = Modifier.offset(x = 4.dp, y = (-4).dp).size(18.dp))
+            }
+            if (menu) GlassMenu(true, { menu = false }, menuOf(v.episode, state.downloadedFiles.firstOrNull { it.episodeUrl == v.episode.url }, state.activeDownloads[v.episode.url], actions))
+        }
+    }
+}
+
 @Composable
 private fun MetaLine(text: String, color: Color = Yt.Grey) =
     Text(text, fontSize = 13.sp, lineHeight = 17.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -173,7 +215,8 @@ internal fun ChannelCircle(logo: Any?, name: String, onClick: (() -> Unit)?, siz
     contentAlignment = Alignment.Center
 ) {
     // a channel without a logo here (a video found on YouTube) shows its first letter
-    if (logo == null) Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.45f).sp, fontWeight = FontWeight.Medium, color = Yt.Light)
+    if (logo is Avatar) Picture(logo.address, Modifier.fillMaxSize())
+    else if (logo == null) Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.45f).sp, fontWeight = FontWeight.Medium, color = Yt.Light)
     else Logo(logo, size * 0.7f, Modifier.padding(horizontal = 4.dp))
 }
 
@@ -196,7 +239,7 @@ private fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownlo
             else MenuAction(Icons.Outlined.NotificationsNone, "Odoberať reláciu") { Subscriptions.set(context, it, true) }
         },
         actions.onShow?.let { MenuAction(Icons.Outlined.VideoLibrary, "Otvoriť reláciu") { it(episode) } }
-    )
+    ) + actions.more(episode)
 }
 
 /** The ground under a card's text: YouTube's grey, going over into a little of the picture's colour towards its foot. [picture] is the card's own one, not the frame that replaces it when its turn comes: the ground must not change then. */

@@ -48,7 +48,7 @@ class DownloadEpisodeWorker(
                     DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
                     setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
                 }
-            } else if (episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || CustomChannelManager.getAllYouTubeChannels().any { it.name == episode.showName }) {
+            } else if (episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || CustomChannelManager.known().any { it.name == episode.showName }) {
                 if (isVideo) {
                     downloadManager.downloadYouTubeVideo(episode, source = source) { progress ->
                         DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)

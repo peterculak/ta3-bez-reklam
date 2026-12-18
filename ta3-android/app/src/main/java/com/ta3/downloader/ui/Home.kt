@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -193,30 +192,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val density = androidx.compose.ui.platform.LocalDensity.current
     val statusTop = WindowInsets.statusBars.getTop(density)
     val headerPx = with(density) { HEADER.toPx() }
-    // how far the header has gone up with the list, px (0 .. -headerPx); it comes back with the first pull down
-    val lift = remember { androidx.compose.animation.core.Animatable(0f) }
+    val lift = rememberHeaderLift(list, chosen)
     val scope = rememberCoroutineScope()
-    val headerMoves = remember(headerPx) {
-        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                if (consumed.y != 0f) scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { lift.snapTo((lift.value + consumed.y).coerceIn(-headerPx, 0f)) }
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                val to = if (lift.value < -headerPx / 2 && (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > headerPx)) -headerPx else 0f
-                scope.launch { lift.animateTo(to, Motion.move()) }
-                return androidx.compose.ui.unit.Velocity.Zero
-            }
-        }
-    }
-    LaunchedEffect(chosen) { lift.animateTo(0f, Motion.move()) }
-    // back from a video's page the header slides in once the picture has landed in its corner (YouTube's: after 450 ms, in 170)
-    val page = com.ta3.downloader.player.PlayerStage.pageShown
-    LaunchedEffect(page) {
-        if (page || lift.value == 0f) return@LaunchedEffect
-        kotlinx.coroutines.delay(450)
-        lift.animateTo(0f, tween(170))
-    }
     val backdrop = rememberBackdrop()
     // "Pokračovať" edit mode (hold a card): cards shake and show ✕; back, a tap elsewhere or an empty row ends it
     var editing by remember { mutableStateOf(false) }
@@ -228,27 +205,14 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
     LaunchedEffect(Tab.TA3_ARCHIVE in channels) { if (Tab.TA3_ARCHIVE in channels && state.ta3Shows.isEmpty() && !state.ta3ShowsLoading) vm.loadTa3Shows() }
 
-    // an extra swipe down at the very top (nowhere left to scroll to) asks only for what's newest on Markíza
-    val ptrState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
-    PullToRefreshBox(
-        isRefreshing = state.quickChecking, onRefresh = { vm.quickCheckAll(force = true) }, modifier = modifier.fillMaxSize(),
-        state = ptrState,
-        indicator = {
-            // while the finger pulls, the usual arrow; once checking, it hands over to the classic bar at the page's top edge (below)
-            if (!state.quickChecking && ptrState.distanceFraction > 0f) {
-                // brighter than the default container, which all but vanishes on Home's black ground;
-                // clear of the status bar (and the band drawn over it), instead of clipping at the screen's top edge
-                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                    state = ptrState, isRefreshing = false,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = with(density) { statusTop.toDp() } + HEADER),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    ) {
+    // a pull down at the very top asks only for what's newest; the disc turns until it is here
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(state.quickChecking) { if (!state.quickChecking) asked = false }
+    val ask = { vm.quickCheckAll(force = true); asked = vm.state.value.quickChecking }
+    TabRunsToTop(com.ta3.downloader.Dest.HOME, list, lift::back)
+    RefreshBox(asked && state.quickChecking, ask, with(density) { statusTop.toDp() } + HEADER, modifier.fillMaxSize(), list = {
     LazyColumn(
-        Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(headerMoves).cardsPage(cards)
+        Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(lift.moves).cardsPage(cards)
             .onGloballyPositioned { listOrigin = it.positionInRoot() }
             .pointerInput(editing) {
                 if (!editing) return@pointerInput
@@ -309,13 +273,14 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         else if (tab == null && FEEDS.any { f -> f.channels.any { it.tab in channels } } || channelAt(tab)?.feed != null) items(3, key = { "ghost:$it" }) { GhostCard() }
         if (tab != null && channelAt(tab)?.feed == null) channelShows(tab, state, vm)
     }
+    }) {
         HomeHeader(channels, chosen, backdrop, { lift.value }, statusTop, onSearch = { vm.goTo(com.ta3.downloader.Dest.SEARCH) }) { key ->
-            if (key == chosen) scope.launch { list.animateScrollToItem(0) }
+            if (key == chosen) scope.launch { list.runToTop() }
             else { chosen = key; list.requestScrollToItem(0) }
         }
-        // the classic bar: staged progress (pages and chunks as they land) from 0 to 100 under the status bar
+        // a check that started by itself has the classic bar: staged progress (pages and chunks as they land) from 0 to 100 under the status bar
         AnimatedVisibility(
-            state.quickChecking, enter = Motion.fadeIn, exit = Motion.fadeOut,
+            state.quickChecking && !asked, enter = Motion.fadeIn, exit = Motion.fadeOut,
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().graphicsLayer { translationY = statusTop + headerPx + lift.value }
         ) {
             // drawn by hand: a full-width track with the fill growing from the left in stages, no surprises from the stock indicator
@@ -326,8 +291,6 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     }
 }
 
-/** YouTube's header: the name and the search button (48 dp), and the pills (48 dp) under them. */
-private val HEADER = 96.dp
 /** A download as the episode it was, for the list. Without a date of its own it counts from the day it was downloaded. */
 internal fun downloadedEpisode(f: DownloadedFile): Episode {
     val day = f.date.takeIf { d -> runCatching { java.time.LocalDate.parse(d) }.isSuccess }
@@ -350,34 +313,16 @@ private fun withoutRepeats(episodes: List<Episode>): List<Episode> =
 @Composable
 private fun HomeHeader(
     channels: List<Tab>, chosen: String, backdrop: Backdrop, lift: () -> Float, statusTop: Int, onSearch: () -> Unit, onChoose: (String) -> Unit
-) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val status = with(density) { statusTop.toDp() }
-    // the glass stays behind the clock when the rest has gone up
-    Box(
-        Modifier.fillMaxWidth()
-            .layout { m, c ->
-                val h = (status + HEADER).roundToPx() + lift().toInt()
-                val p = m.measure(c.copy(minHeight = h, maxHeight = h))
-                layout(p.width, h) { p.place(0, 0) }
-            }
-            .clipToBounds().glass(backdrop) { 0f }
-            .pointerInput(Unit) { detectTapGestures { } }   // what is under the glass takes no taps through it
-    ) {
-        Column(Modifier.requiredHeight(status + HEADER).wrapContentHeight(Alignment.Top, unbounded = true).align(Alignment.BottomStart).graphicsLayer { alpha = 1f + lift() / (size.height / 2f).coerceAtLeast(1f) }.padding(top = status)) {
-            Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Logo(com.ta3.downloader.R.drawable.logo_ta3, 22.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("Downloader", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
-                GlassIcon(Icons.Outlined.Search, "Hľadať", size = 48.dp, onClick = onSearch)
-            }
-            val row = rememberPills()
-            LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                item(key = ALL) { Pill("Všetko", chosen == ALL, { onChoose(ALL) }, row, glass = true) }
-                items(channels, key = { it.name }) { t -> Pill(channelName(t), chosen == t.name, { onChoose(t.name) }, row, glass = true) }
-            }
-        }
-    }
+) = GlassHeader(backdrop, lift, statusTop, top = {
+    Spacer(Modifier.width(16.dp))
+    Logo(com.ta3.downloader.R.drawable.logo_ta3, 22.dp)
+    Spacer(Modifier.width(8.dp))
+    Text("Downloader", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
+    GlassIcon(Icons.Outlined.Search, "Hľadať", size = 48.dp, onClick = onSearch)
+    Spacer(Modifier.width(4.dp))
+}) { row ->
+    item(key = ALL) { Pill("Všetko", chosen == ALL, { onChoose(ALL) }, row, glass = true) }
+    items(channels, key = { it.name }) { t -> Pill(channelName(t), chosen == t.name, { onChoose(t.name) }, row, glass = true) }
 }
 
 /** The newest downloads, sideways. */

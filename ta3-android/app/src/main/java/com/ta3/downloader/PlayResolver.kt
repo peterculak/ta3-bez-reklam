@@ -5,7 +5,7 @@ object PlayResolver {
     /** Whether [episode] is a YouTube video (JOJ24's episodes sit among the YouTube channels but are its own files). */
     fun isYoutube(episode: Episode): Boolean = !Joj24Scraper.isJoj24Url(episode.url) && (
         episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || episode.url.contains("googlevideo.com") ||
-            CustomChannelManager.getAllYouTubeChannels().any { it.name == episode.showName })
+            CustomChannelManager.known().any { it.name == episode.showName })
 
     private class Found(val address: String, val at: Long)
     private val found = java.util.concurrent.ConcurrentHashMap<String, Found>()

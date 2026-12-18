@@ -322,7 +322,7 @@ fun SettingsTab(
                                                 enabled = state.autoDownloadEnabled,
                                                 colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MaterialTheme.colorScheme.primary)
                                             )
-                                            if (YOUTUBE_CHANNELS.none { it.name == row.channel.name }) {
+                                            if (JOJ24_SHOWS.none { it.name == row.channel.name }) {
                                                 IconButton(onClick = { showEditDialog = row.channel }) {
                                                     Icon(Icons.Default.Edit, contentDescription = "Edit channel", tint = MaterialTheme.colorScheme.primary)
                                                 }

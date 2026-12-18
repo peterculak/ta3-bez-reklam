@@ -114,6 +114,7 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.ffmpeg.kit.https)
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.swiperefresh)   // the arc of its spinner (RefreshDisc)
     implementation(libs.newpipe.extractor)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)

@@ -182,7 +182,7 @@ class DownloadManager(private val context: Context) {
         val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         return when {
             channelOf(showName) != null -> channelOf(showName)!!.let { File(base, it.folderOf(it.show(showName)!!)) }
-            else -> CustomChannelManager.getAllYouTubeChannels().find { it.name == showName }?.let {
+            else -> CustomChannelManager.known().find { it.name == showName }?.let {
                 if (Joj24Scraper.handles(it)) File(base, ROOT_JOJ24) else File(base, "$ROOT_YOUTUBE/$showName")
             }
         }
@@ -196,7 +196,7 @@ class DownloadManager(private val context: Context) {
     private fun knownFolders(registry: List<DownloadedFile>): List<Pair<File, String?>> {
         val shows = LinkedHashMap<String, MutableSet<String>>()
         val configured = SHOW_CHANNELS.flatMap { it.shows }.map { it.name } +
-            CustomChannelManager.getAllYouTubeChannels().map { it.name }
+            CustomChannelManager.known().map { it.name }
         for (name in configured) configuredFolder(name)?.let { shows.getOrPut(it.path) { mutableSetOf() }.add(name) }
         for (f in registry) File(f.localPath).parentFile?.let { shows.getOrPut(it.path) { mutableSetOf() }.add(f.showName) }
         return shows.map { (path, names) -> File(path) to names.singleOrNull() }
@@ -666,7 +666,7 @@ class DownloadManager(private val context: Context) {
         onProgress(0.05f)
 
         // 2. Look up the display name for the show (e.g. "Tlačové besedy")
-        val showDisplayName = (if (isJoj24) YOUTUBE_CHANNELS.find { it.name == episode.showName }?.displayName
+        val showDisplayName = (if (isJoj24) JOJ24_SHOWS.find { it.name == episode.showName }?.displayName
             else channel?.show(episode.showName)?.displayName) ?: episode.showName
 
         // 3. Build output path — we don't need date/time in the filename anymore
@@ -915,7 +915,7 @@ class DownloadManager(private val context: Context) {
         onProgress(0.05f)
 
         // 2. Look up display name for the channel
-        val channel = CustomChannelManager.getAllYouTubeChannels().find { it.name == episode.showName }
+        val channel = CustomChannelManager.known().find { it.name == episode.showName }
         val showDisplayName = channel?.displayName ?: episode.showName
 
         // 3. Build output path
@@ -1080,7 +1080,7 @@ class DownloadManager(private val context: Context) {
         val episode = dated(wanted)
         onProgress(0.05f)
 
-        val channel = CustomChannelManager.getAllYouTubeChannels().find { it.name == episode.showName }
+        val channel = CustomChannelManager.known().find { it.name == episode.showName }
         val showDisplayName = channel?.displayName ?: episode.showName
 
         val outFile = youtubeFile(episode, "mp4")

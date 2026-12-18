@@ -10,6 +10,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        YouTubeAccount.init(this)
         AppLogger.init(this)
         AppLogger.installCrashHandler(this)
         DataBackup.run(this) // before anything reads the state files
@@ -26,7 +27,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         CoroutineScope(Dispatchers.IO).launch { Cfsolve.init(this@TA3App) }
         com.ta3.downloader.player.OnlineVideo.start(this)
         Thread { StaleTempCleaner.run(this); com.ta3.downloader.player.TvVideos.clear(this) }.start()
-        Thread { CustomChannelManager.purgeRetiredChannels().let { if (it > 0) AppLogger.i("TA3App", "Removed $it retired channel(s) from the saved channel list") } }.start()
+        Thread { CustomChannelManager.handOver() }.start()
         AppLogger.isEnabled = AppSettings(this).loggingEnabled
         PrehrajLogin.init(this)
         AppLogger.i("TA3App", "Process started pid=${android.os.Process.myPid()}")

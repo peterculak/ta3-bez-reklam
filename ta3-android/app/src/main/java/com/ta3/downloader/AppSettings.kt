@@ -104,11 +104,13 @@ class AppSettings(context: Context) {
                     val stvrIdx = order.indexOf("stvr")
                     if (stvrIdx >= 0) order.add(stvrIdx + 1, "markiza") else order.add("markiza")
                 }
+                // YouTube became the first channel: moved there once, after that it stays where the user drags it
+                if (!prefs.getBoolean(KEY_YT_FIRST, false)) return ytFirst(order).also { sectionOrder = it }
                 return order
             }
-            return listOf("ta3", "stvr", "markiza", "tyzden", "yt", "prehraj")
+            return listOf("yt", "ta3", "stvr", "markiza", "tyzden", "prehraj")
         }
-        set(v) = prefs.edit { putString("section_order", v.joinToString(",")) }
+        set(v) = prefs.edit { putString("section_order", v.joinToString(",")); putBoolean(KEY_YT_FIRST, true) }
 
     // ─── First-run flag ─────────────────────────────────────────────────────────
 
@@ -226,13 +228,15 @@ class AppSettings(context: Context) {
         const val DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES = 10
 
         /**
-         * Minimum episode length used until the user picks one: the built-in channel's own default, 0 for the shows
+         * Minimum episode length used until the user picks one: the default of a channel the app came with, 0 for the shows
          * of [SHOW_CHANNELS], and [DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES] for any other (custom YouTube) channel.
          */
         fun defaultMinDurationMinutes(showName: String): Int {
-            YOUTUBE_CHANNELS.find { it.name == showName }?.let { return it.defaultMinDurationMinutes }
+            (STARTING_CHANNELS + JOJ24_SHOWS).find { it.name == showName }?.let { return it.defaultMinDurationMinutes }
             return if (channelOf(showName) != null) 0 else DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES
         }
         val MIN_DURATION_OPTIONS = listOf(0, 5, 10, 15, 30)
+        private const val KEY_YT_FIRST = "yt_first"
+        internal fun ytFirst(order: List<String>): List<String> = listOf("yt") + (order - "yt")
     }
 }

@@ -65,12 +65,13 @@ private const val FEW = 3
 /**
  * Search everywhere at once: what the app knows (shows of every channel, JOJ archív, downloads, the episode lists loaded
  * now), films and series, Prehraj.to's files and YouTube. "Všetko" shows the start of each, a pill only its own.
+ * [onYouTube]: opened from YouTube, it looks only there and has no pills.
  */
 @Composable
-fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
+fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier, onYouTube: Boolean = false) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
+    var filter by rememberSaveable { mutableStateOf(if (onYouTube) Filter.YOUTUBE else Filter.ALL) }
     val typed = query.trim()
     val q = fold(typed)
     val channels = channelsOf(state)
@@ -88,9 +89,9 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         }
     }
     val nothingHere = shows.isEmpty() && jojShows.isEmpty() && ta3Shows.isEmpty() && files.isEmpty() && episodes.isEmpty()
-    val withPrehraj = Tab.PREHRAJ in channels
+    val withPrehraj = !onYouTube && Tab.PREHRAJ in channels
     val shown = LocalScreenShown.current
-    androidx.activity.compose.BackHandler(enabled = shown && filter != Filter.ALL) { filter = Filter.ALL }
+    androidx.activity.compose.BackHandler(enabled = shown && !onYouTube && filter != Filter.ALL) { filter = Filter.ALL }
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val listState = rememberLazyListState()
@@ -138,7 +139,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     keyboard?.hide()
-                    vm.searchFilms(typed)
+                    if (withPrehraj) vm.searchFilms(typed)
                     vm.searchVideos(FoundSource.YOUTUBE, typed)
                     if (withPrehraj) vm.searchVideos(FoundSource.PREHRAJ, typed)
                 }),
@@ -146,7 +147,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier.weight(1f).focusRequester(focus),
                 decorationBox = { inner ->
-                    if (query.isEmpty()) Text("Relácie, filmy, YouTube", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1)
+                    if (query.isEmpty()) Text(if (onYouTube) "Hľadať na YouTube" else "Relácie, filmy, YouTube", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1)
                     inner()
                 }
             )
@@ -154,7 +155,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 modifier = Modifier.size(20.dp).clickable { query = ""; focus.requestFocus() })
         }
         }
-        if (q.length >= 2) {
+        if (q.length >= 2 && !onYouTube) {
             val filters = Filter.entries.filter { it != Filter.PREHRAJ || withPrehraj }
             val pills = rememberPills()
             LaunchedEffect(filter) { pillRow.animateScrollToItem((filters.indexOf(filter) - 1).coerceAtLeast(0)) } // the chosen one whole
@@ -168,7 +169,9 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         }
         // asked once the typing pauses (or at once with the keyboard's search key); Prehraj.to only after a longer
         // pause, as it refuses more than a few requests in a row
-        LaunchedEffect(typed) {
+        // (only on the search in sight: the other one, kept alive, would take the results over)
+        LaunchedEffect(typed, shown) {
+            if (!shown) return@LaunchedEffect
             if (typed.length >= 2) delay(500)
             if (withPrehraj) vm.searchFilms(typed)
             vm.searchVideos(FoundSource.YOUTUBE, typed)
@@ -187,6 +190,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         val last = remember { arrayOfNulls<Any>(1) }
         SideEffect { if (last[0] != arrived) { last[0] = arrived; if (!moved) listState.requestScrollToItem(0) } }
         val found = FeedActions(actions.onDownload, actions.onCancel, actions.onShare, null, null)
+        val foundOnYouTube = youTubeActions(vm, youtube.videos)
         val play = { v: FoundVideo, all: FoundResults -> Playback.playFound(context, v, all.videos, state.downloadedFiles) }
         LazyColumn(
             // the keyboard covers the app's bottom bar, whose room is already taken off
@@ -243,7 +247,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 fun none(r: FoundResults) = r.query == typed && !r.loading && r.error == null && r.videos.isEmpty()
                 val nowhere = filter == Filter.ALL && nothingHere && none(youtube) && (!withPrehraj || (state.foundFilms.isEmpty() && none(prehraj)))
                 if (filter == Filter.ALL && !nowhere) item(key = "h:youtube") { RowHeading("YouTube") { filter = Filter.YOUTUBE } }
-                foundList(youtube, cards, found, state, typed, "YouTube", nothing = if (nowhere) "Nič sa nenašlo" else "Na YouTube sa nič nenašlo",
+                foundList(youtube, cards, foundOnYouTube, state, typed, "YouTube", nothing = if (nowhere) "Nič sa nenašlo" else "Na YouTube sa nič nenašlo",
                     onRetry = { vm.searchVideos(FoundSource.YOUTUBE, typed) }, onMore = { vm.moreVideos(FoundSource.YOUTUBE) }) { play(it, youtube) }
             }
         }
@@ -305,18 +309,19 @@ private fun LazyListScope.prehrajRow(found: FoundResults, query: String, onMore:
 }
 
 /** The videos found in one place, under each other, with what is said while they load, when there are none, and at the end. */
-private fun LazyListScope.foundList(
+internal fun LazyListScope.foundList(
     found: FoundResults, cards: com.ta3.downloader.player.PageCards, actions: FeedActions, state: UiState, query: String, place: String, nothing: String, onRetry: () -> Unit, onMore: () -> Unit, onPlay: (FoundVideo) -> Unit
 ) {
     val waiting = found.loading || found.query != query
-    items(found.videos, key = { "v:${it.episode.url}" }) { v ->
-        Box(Modifier.alpha(if (waiting) 0.5f else 1f)) {
-            // the same card as Home's; a found video belongs to no channel here, so no show or channel to open
+    for (v in found.videos) {
+        item(key = "v:${v.episode.url}", contentType = "video") { Box(Modifier.alpha(if (waiting) 0.5f else 1f)) {
+            // the same card as Home's
             FeedCard(
-                v.episode, v.episode.title, v.channel, null, state.downloadedFiles.firstOrNull { it.episodeUrl == v.episode.url },
+                v.episode, v.episode.title, v.channel, v.from?.avatar?.let(::Avatar), com.ta3.downloader.SameRecording.find(v, state.downloadedFiles),
                 state.activeDownloads[v.episode.url], cards, actions, meta = if (v.live) "Naživo" else v.facts ?: agoInSlovak(v.published), onLift = null
             ) { _, _ -> onPlay(v) }
-        }
+        } }
+        if (v.shorts.isNotEmpty()) item(key = "s:${v.episode.url}", contentType = "shorts") { ShortsBlock(v.shorts, state, actions, onPlay) }
     }
     when {
         waiting -> if (found.videos.isEmpty()) item(key = "$place:wait") { Waiting() }

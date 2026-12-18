@@ -40,7 +40,13 @@ data class FoundVideo(
     /** On air now: no length, nothing to resume or download. */
     val live: Boolean = false,
     /** What tells a file from others of the same name ("CZ dabing · 1080p · 3,2 GB"), where a date would say nothing. */
-    val facts: String? = null
+    val facts: String? = null,
+    /** Its channel on YouTube, when the list says which. */
+    val from: YtChannelRef? = null,
+    /** The upright picture of a Short. */
+    val tall: String? = null,
+    /** The Shorts that YouTube's list has right under it. */
+    val shorts: List<FoundVideo> = emptyList()
 )
 
 /** Where Hľadať looks for videos online. */
@@ -535,10 +541,19 @@ data class YouTubeChannel(
     /** If set, only videos whose title contains this text (case-insensitive) are listed/downloaded. */
     @field:SerializedName(value = "titleFilter", alternate = ["f"]) val titleFilter: String? = null,
     /** Minimum episode length (minutes) used until the user changes it in Settings. */
-    @field:SerializedName(value = "defaultMinDurationMinutes", alternate = ["g"]) val defaultMinDurationMinutes: Int = 0
+    @field:SerializedName(value = "defaultMinDurationMinutes", alternate = ["g"]) val defaultMinDurationMinutes: Int = 0,
+    /** One of [JOJ24_SHOWS] the user has changed: the saved copy is the one that counts. */
+    @field:SerializedName(value = "edited") val edited: Boolean = false,
+    /** One of [STARTING_CHANNELS] the user has removed. It stays in the file so that it doesn't come back; what was downloaded keeps its name by it. */
+    @field:SerializedName(value = "removed") val removed: Boolean = false
 )
 
-val YOUTUBE_CHANNELS = listOf(
+/**
+ * The YouTube channels a new installation starts with. Only a start: they are written once among the user's own
+ * ([CustomChannelManager.handOver]), and from then on those saved ones count, to be changed, switched off or removed like any other.
+ * One added here later reaches everybody the same way; changing one here reaches only those who don't have it yet.
+ */
+val STARTING_CHANNELS = listOf(
     YouTubeChannel(
         name = "brano-zavodsky",
         displayName = "Braňo Závodský",
@@ -573,6 +588,23 @@ val YOUTUBE_CHANNELS = listOf(
         titleFilter = "Na telo",
         defaultMinDurationMinutes = 15
     ),
+    // "tn live politika" lives on its own channel "tn live" (@tnlive-sk) as full ~45-50 min episodes, titled
+    // "... | tn live Politika"; same search + title filter approach. Televízia Markíza's channel only carries
+    // shorter cuts (14-22 min) and misses some episodes, so it is no longer searched. The 10 min minimum skips
+    // the 1-2 min clips.
+    YouTubeChannel(
+        name = "tn-live-politika",
+        displayName = "Tn live politika",
+        channelId = "",
+        channelUrl = "https://www.youtube.com/@tnlive-sk",
+        tab = "search?query=tn+live+politika",
+        titleFilter = "tn live politika",
+        defaultMinDurationMinutes = 10
+    )
+)
+
+/** JOJ24's shows: they come from its own site (see [Joj24Scraper]), not from YouTube, but are kept as the same kind of entry. */
+val JOJ24_SHOWS = listOf(
     // JOJ24 shows (joj24.noviny.sk, podcast: plus.noviny.sk). Listed from the website (see Joj24Scraper) and downloaded
     // audio-only (m4a, from the 360p file) into Download/JOJ24. These replace the general TV JOJ YouTube channel and the
     // "Sme v kaviarni" YouTube search. Politika 24 = one ~50 min episode a week plus many short clips, so 10 min keeps
@@ -593,21 +625,7 @@ val YOUTUBE_CHANNELS = listOf(
     YouTubeChannel(name = "joj24-politicky-suhrn-24", displayName = "Politický súhrn 24", channelId = "",
         channelUrl = "https://joj24.noviny.sk/politicky-suhrn-24", tab = "videos", defaultMinDurationMinutes = 10),
     YouTubeChannel(name = "joj24-europa-od-a-po-z", displayName = "Európa od A po Z", channelId = "",
-        channelUrl = "https://joj24.noviny.sk/europa-od-a-po-z", tab = "videos", defaultMinDurationMinutes = 10),
-    // "tn live politika" lives on its own channel "tn live" (@tnlive-sk) as full ~45-50 min episodes, titled
-    // "... | tn live Politika"; same search + title filter approach. Televízia Markíza's channel only carries
-    // shorter cuts (14-22 min) and misses some episodes, so it is no longer searched. The 10 min minimum skips
-    // the 1-2 min clips.
-    YouTubeChannel(
-        name = "tn-live-politika",
-        displayName = "Tn live politika",
-        channelId = "",
-        channelUrl = "https://www.youtube.com/@tnlive-sk",
-        tab = "search?query=tn+live+politika",
-        titleFilter = "tn live politika",
-        defaultMinDurationMinutes = 10
-    ),
-    // "Sme v kaviarni" is a ~90-minute podcast on TV JOJ's channel (titled "24 podcast - Sme v kaviarni: ...").
+        channelUrl = "https://joj24.noviny.sk/europa-od-a-po-z", tab = "videos", defaultMinDurationMinutes = 10)
 )
 
 object CustomChannelManager {
@@ -619,59 +637,80 @@ object CustomChannelManager {
             return File(dir, "custom_channels.json")
         }
 
-    fun getCustomChannels(): List<YouTubeChannel> {
+    /** The file as last read, with its time and size: every card asks whose video it is. */
+    @Volatile private var read: Triple<Long, Long, List<YouTubeChannel>>? = null
+
+    /** What is saved, removed ones too. */
+    private fun saved(): List<YouTubeChannel> = readSaved().orEmpty()
+
+    /** Null when the file is there but can't be read: it must not be written over then. */
+    private fun readSaved(): List<YouTubeChannel>? {
         return try {
-            if (!customChannelsFile.exists()) emptyList()
+            val at = customChannelsFile.lastModified()
+            val size = customChannelsFile.length()
+            read?.takeIf { it.first == at && it.second == size }?.let { return it.third }
+            (if (!customChannelsFile.exists()) emptyList()
             else {
                 val type = object : TypeToken<List<YouTubeChannel>>() {}.type
                 val list: List<YouTubeChannel>? = gson.fromJson(customChannelsFile.readText(), type)
                 list?.filter { it.name != null } ?: emptyList()
-            }
+            }).also { read = Triple(at, size, it) }
         } catch (e: Exception) {
-            emptyList()
+            AppLogger.w("CustomChannels", "The saved channels can't be read: ${e.message}")
+            null
         }
     }
 
-    fun saveCustomChannels(channels: List<YouTubeChannel>) {
+    /** Saves what [to] makes of the saved channels (with the starting ones among them). */
+    @Synchronized
+    private fun change(to: (List<YouTubeChannel>) -> List<YouTubeChannel>) {
+        val now = readSaved() ?: return
+        val new = to(withStarting(now))
+        if (new == now) return
         try {
-            customChannelsFile.writeText(gson.toJson(channels))
+            customChannelsFile.writeText(gson.toJson(new))
+            read = null
         } catch (e: Exception) {
-            e.printStackTrace()
+            AppLogger.w("CustomChannels", "The channels can't be saved: ${e.message}")
         }
     }
 
-    fun addChannel(channel: YouTubeChannel) {
-        val current = getCustomChannels().toMutableList()
-        if (current.none { it.name == channel.name }) {
-            current.add(channel)
-            saveCustomChannels(current)
-        }
+    /** [saved] after those of [STARTING_CHANNELS] it has never had. */
+    internal fun withStarting(saved: List<YouTubeChannel>): List<YouTubeChannel> {
+        val names = saved.map { it.name }.toSet()
+        return STARTING_CHANNELS.filter { it.name !in names } + saved
     }
 
-    fun removeChannel(name: String) {
-        val current = getCustomChannels().toMutableList()
-        current.removeAll { it.name == name }
-        saveCustomChannels(current)
+    /** Writes the starting channels among the saved ones, and drops retired ones (see [RETIRED_CHANNEL_NAMES]). At each start; mostly there is nothing to do. */
+    fun handOver() = change { l -> l.filter { it.name !in RETIRED_CHANNEL_NAMES } }
+
+    fun addChannel(channel: YouTubeChannel) = change { l -> if (l.any { it.name == channel.name && !it.removed }) l else put(l, channel) }
+
+    fun removeChannel(name: String) = change { l -> without(l, name) }
+
+    internal fun without(l: List<YouTubeChannel>, name: String): List<YouTubeChannel> =
+        if (STARTING_CHANNELS.any { it.name == name }) l.map { if (it.name == name) it.copy(removed = true) else it } else l.filter { it.name != name }
+
+    fun updateChannel(oldName: String, updatedChannel: YouTubeChannel) = change { l -> l.map { if (it.name == oldName) updatedChannel else it } }
+
+    /** Saves [channel] in the place of the one with its name, or as a new one. */
+    fun putChannel(channel: YouTubeChannel) = change { l -> put(l, channel.copy(edited = JOJ24_SHOWS.any { it.name == channel.name })) }
+
+    private fun put(l: List<YouTubeChannel>, channel: YouTubeChannel) =
+        if (l.any { it.name == channel.name }) l.map { if (it.name == channel.name) channel else it } else l + channel
+
+    /** A key no other channel has, made of [displayName]; its folder is called so. */
+    internal fun newName(displayName: String, taken: Set<String>): String {
+        val plain = java.text.Normalizer.normalize(displayName, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        val base = plain.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "kanal" }
+        return (listOf(base) + (2..999).map { "$base-$it" }).first { it !in taken }
     }
 
-    fun updateChannel(oldName: String, updatedChannel: YouTubeChannel) {
-        val current = getCustomChannels().toMutableList()
-        val index = current.indexOfFirst { it.name == oldName }
-        if (index != -1) {
-            current[index] = updatedChannel
-            saveCustomChannels(current)
-        }
-    }
+    /** What can be downloaded from now on. */
+    fun getAllYouTubeChannels(): List<YouTubeChannel> = known().filter { !it.removed }
 
-    /** Deletes retired channels (see [RETIRED_CHANNEL_NAMES]) from the user's saved list. Returns how many were removed. */
-    fun purgeRetiredChannels(): Int {
-        val current = getCustomChannels()
-        val kept = current.filter { it.name !in RETIRED_CHANNEL_NAMES }
-        if (kept.size != current.size) saveCustomChannels(kept)
-        return current.size - kept.size
-    }
-
-    fun getAllYouTubeChannels(): List<YouTubeChannel> = mergeChannels(YOUTUBE_CHANNELS, getCustomChannels())
+    /** Also what the user has removed: what was downloaded of it still has its name and its folder. */
+    fun known(): List<YouTubeChannel> = mergeChannels(JOJ24_SHOWS, withStarting(saved()))
 
     /**
      * Channels the app used to ship (or users added by hand) that are now covered by the JOJ24 site. A copy of one of
@@ -679,10 +718,11 @@ object CustomChannelManager {
      */
     val RETIRED_CHANNEL_NAMES = setOf("tvjojofficial", "sme-v-kaviarni")
 
-    /** A built-in channel wins over a user-added one with the same name; retired names are dropped. */
+    /** One of [builtIn] wins over a saved one with the same name, unless that is its own copy with the user's changes; retired names are dropped. */
     internal fun mergeChannels(builtIn: List<YouTubeChannel>, custom: List<YouTubeChannel>): List<YouTubeChannel> {
         val builtInNames = builtIn.map { it.name }.toSet()
-        return builtIn + custom.filter { it.name !in builtInNames && it.name !in RETIRED_CHANNEL_NAMES }
+        val changed = custom.filter { it.edited }.associateBy { it.name }
+        return builtIn.map { changed[it.name] ?: it } + custom.filter { it.name !in builtInNames && it.name !in RETIRED_CHANNEL_NAMES }
     }
 }
 

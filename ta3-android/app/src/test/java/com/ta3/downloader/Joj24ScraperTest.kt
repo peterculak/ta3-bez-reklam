@@ -85,16 +85,16 @@ class Joj24ScraperTest {
     @Test fun allJoj24ShowsAreBuiltInAndRecognised() {
         val slugs = listOf("politika-24", "analyzy-24", "politicky-suhrn-24", "europa-od-a-po-z", "studio-24", "geopolitika-24", "tlacove-besedy")
         for (slug in slugs) {
-            val c = YOUTUBE_CHANNELS.first { it.name == "joj24-$slug" }
+            val c = JOJ24_SHOWS.first { it.name == "joj24-$slug" }
             assertTrue(c.channelUrl.startsWith("https://joj24.noviny.sk/"))
             assertTrue(Joj24Scraper.handles(c))
             assertEquals(10, AppSettings.defaultMinDurationMinutes(c.name))
         }
-        assertEquals(YOUTUBE_CHANNELS.size, YOUTUBE_CHANNELS.map { it.name }.toSet().size)
+        assertEquals(JOJ24_SHOWS.size, JOJ24_SHOWS.map { it.name }.toSet().size)
     }
 
     @Test fun podcastChannelKeepsOnlySmeVKaviarniAndPaginatesViaArchive() {
-        val c = YOUTUBE_CHANNELS.first { it.name == "joj24-sme-v-kaviarni" }
+        val c = JOJ24_SHOWS.first { it.name == "joj24-sme-v-kaviarni" }
         assertTrue(Joj24Scraper.handles(c))
         assertEquals("Sme v kaviarni", c.titleFilter)
         assertEquals("https://plus.noviny.sk/24podcast/archiv/strana-2", Joj24Scraper.listingPageUrl(c.channelUrl, 2))
@@ -104,11 +104,11 @@ class Joj24ScraperTest {
     }
 
     @Test fun generalJojYoutubeChannelAndYoutubeKaviarniSearchAreGone() {
-        assertTrue(YOUTUBE_CHANNELS.none { it.name == "tvjojofficial" || it.name == "sme-v-kaviarni" })
+        assertTrue((STARTING_CHANNELS + JOJ24_SHOWS).none { it.name == "tvjojofficial" || it.name == "sme-v-kaviarni" })
     }
 
     @Test fun channelIsBuiltInWithTenMinuteMinimumAndRecognisedAsJoj24() {
-        val c = YOUTUBE_CHANNELS.first { it.name == "joj24-politika-24" }
+        val c = JOJ24_SHOWS.first { it.name == "joj24-politika-24" }
         assertTrue(Joj24Scraper.handles(c))
         assertEquals(10, AppSettings.defaultMinDurationMinutes("joj24-politika-24"))
             }
@@ -118,7 +118,7 @@ class Joj24ScraperTest {
 class Joj24LiveTest {
     @Test fun fetchesRealEpisodesWithDirectLinksAndDurations() {
         org.junit.Assume.assumeTrue("set LIVE_TESTS=1 to run", System.getenv("LIVE_TESTS") == "1")
-        for (channel in YOUTUBE_CHANNELS.filter { Joj24Scraper.handles(it) }) {
+        for (channel in JOJ24_SHOWS) {
             val episodes = kotlinx.coroutines.runBlocking { Joj24Scraper.fetchEpisodes(channel) }
             println("LIVE ${channel.name}: ${episodes.size} episodes, ${episodes.count { it.durationSeconds >= 600 }} of them >= 10 min, newest ${episodes.firstOrNull()?.date}")
             assertTrue("${channel.name}: expected episodes", episodes.isNotEmpty())
@@ -128,7 +128,7 @@ class Joj24LiveTest {
             assertTrue("${channel.name}: expected a full episode (>= 10 min)", episodes.any { it.durationSeconds >= 600 })
             if (channel.titleFilter != null) assertTrue(episodes.all { it.title.contains(channel.titleFilter!!, ignoreCase = true) })
         }
-        val sample = kotlinx.coroutines.runBlocking { Joj24Scraper.fetchEpisodes(YOUTUBE_CHANNELS.first { it.name == "joj24-analyzy-24" }) }.first()
+        val sample = kotlinx.coroutines.runBlocking { Joj24Scraper.fetchEpisodes(JOJ24_SHOWS.first { it.name == "joj24-analyzy-24" }) }.first()
         val resolved = Joj24Scraper.resolveDownloadUrl(sample.directUrl!!)
         println("LIVE rendition: ${sample.directUrl!!.takeLast(14)} -> ${resolved.takeLast(14)}")
         assertTrue("expected the small rendition", resolved.endsWith("-360p.mp4"))

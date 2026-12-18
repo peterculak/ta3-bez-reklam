@@ -53,6 +53,21 @@ the bottom right, not to the large card, and about 450 ms after it sets off Home
 - YouTube's own: never together with the card. Opened from its icon, YouTube turns its window into the video's whole page, also
   when the video was in the small player before. Ours: `PipActivity.onEnlarged`.
 
+## Pull to refresh
+Recorded 2026-12-18. Android's SwipeRefreshLayout with its own distances (`RefreshDisc.kt`, test `refreshDiscGoesAsOnYouTube`).
+- Disc 40 dp `#0D0D0D`, arc `#F1F1F1` 2.5 dp thick on an 8.7 dp radius, arrow 10x5 dp. It comes from under the header: its centre
+  starts 25 dp above the header's lower edge.
+- Let go after 64 dp of the finger's way it refreshes, and rests 107 dp from its start; it never goes further than twice that.
+- Settling and going back 200 ms, the arc from 30 % to full in 300 ms once far enough, shrinking away 150 ms.
+
+## The current tab pressed again
+Runs to the top in 300 ms from however far, even, slower only in the last 55 ms. YouTube refreshes when already there; ours
+doesn't (the user's wish). Ours: Domov, Stiahnuté, and Kanály on the YouTube feed, where a press at the top leads back to the channels.
+
+## Shorts in the feed
+Two by two from edge to edge, 2:3 each, 3 dp between, 12 dp outer corners, title of two lines on the picture, no heading. They are
+where YouTube's answer has them (two blocks in its first page that day).
+
 ## Still to build
 
 Measured on the same phone (2026-12-18), not built yet.

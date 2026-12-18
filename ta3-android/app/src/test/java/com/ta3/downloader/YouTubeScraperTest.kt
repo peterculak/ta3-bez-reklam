@@ -43,7 +43,7 @@ class YouTubeScraperTest {
             ep("Dubéci: Lívia z Republiky cez GTA šírila nenávisť | tn live politika"),
             ep("Televízne noviny | 14. novembra"),
         )
-        val c = YOUTUBE_CHANNELS.first { it.name == "tn-live-politika" }
+        val c = STARTING_CHANNELS.first { it.name == "tn-live-politika" }
         assertEquals(1, YouTubeScraper.filterByTitle(all, c.titleFilter).size)
         assertTrue(c.defaultMinDurationMinutes in AppSettings.MIN_DURATION_OPTIONS)
     }
@@ -58,7 +58,7 @@ class YouTubeScraperTest {
 
     @Test
     fun tnLivePolitikaDefaultMinDurationSkipsShortClips() {
-        val c = YOUTUBE_CHANNELS.first { it.name == "tn-live-politika" }
+        val c = STARTING_CHANNELS.first { it.name == "tn-live-politika" }
         assertTrue(c.defaultMinDurationMinutes * 60 >= 10 * 60)
         assertTrue(c.defaultMinDurationMinutes * 60 < 14 * 60) // real episode is ~14.5 min
     }
@@ -74,7 +74,8 @@ class YouTubeScraperTest {
 
     @Test
     fun builtInChannelNamesAreUnique() {
-        assertEquals(YOUTUBE_CHANNELS.size, YOUTUBE_CHANNELS.map { it.name }.toSet().size)
+        val all = STARTING_CHANNELS + JOJ24_SHOWS
+        assertEquals(all.size, all.map { it.name }.toSet().size)
     }
 
     @Test
@@ -84,7 +85,7 @@ class YouTubeScraperTest {
             ep("24 podcast: Sme v kaviarni - Level Tabák"),
             ep("Televízne noviny | 14. novembra"),
         )
-        val c = YOUTUBE_CHANNELS.first { it.name == "joj24-sme-v-kaviarni" }
+        val c = JOJ24_SHOWS.first { it.name == "joj24-sme-v-kaviarni" }
         assertEquals(2, YouTubeScraper.filterByTitle(all, c.titleFilter).size)
     }
 
@@ -102,7 +103,7 @@ class YouTubeScraperTest {
 
     @Test
     fun naTeloPlusChannelSkipsShortClipsByDefault() {
-        val c = YOUTUBE_CHANNELS.first { it.name == "na-telo-plus" }
+        val c = STARTING_CHANNELS.first { it.name == "na-telo-plus" }
         assertEquals("Na telo", c.titleFilter)
         assertTrue("default must be one of the options offered in Settings", c.defaultMinDurationMinutes in AppSettings.MIN_DURATION_OPTIONS)
         // teaser clips are about a minute, duels ~20 min, full episodes are 36+ min

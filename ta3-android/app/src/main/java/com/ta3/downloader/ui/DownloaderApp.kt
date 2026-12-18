@@ -93,7 +93,10 @@ fun DownloaderApp(viewModel: MainViewModel) {
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
-                BottomNav(state.dest, state.activeDownloads.values, viewModel::goTo)
+                BottomNav(state.dest, state.activeDownloads.values) { dest ->
+                    if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.open && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
+                    viewModel.goTo(dest)
+                }
             }
         }
     ) { innerPadding ->
@@ -137,6 +140,8 @@ fun DownloaderApp(viewModel: MainViewModel) {
             com.ta3.downloader.player.PlayerStageHost(LocalBottomBar.current, viewModel::openPlayer)
             com.ta3.downloader.player.TakeoverHost()
         }
+
+        state.ytRule?.let { YouTubeRuleSheet(it, state, viewModel) }
 
         // Shared YouTube Video Prompt
         state.pendingShareUrl?.let { url ->
@@ -273,9 +278,10 @@ private fun screenOf(st: UiState): Screen {
         show = channel != null && channel != Tab.JOJ && channel != Tab.TA3_ARCHIVE && st.showOpen,
         // which show is open, so opening another one is a new screen (not a switch back to the old page)
         page = when {
+            st.dest == Dest.SEARCH -> if (st.searchOnYouTube) "youtube" else null
             channel == Tab.JOJ -> st.jojSelectedShow?.id?.toString()
             channel == Tab.TA3_ARCHIVE -> st.ta3SelectedShow?.slug
-            !st.showOpen -> null
+            !st.showOpen -> if (channel == Tab.YOUTUBE) st.ytPage?.key else null
             channel == Tab.YOUTUBE || channel == Tab.JOJ24 -> st.selectedYtChannel?.name
             else -> st.open[channel]?.show?.name
         }
@@ -486,6 +492,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                         )
                     )
                 }
+                tab == Tab.YOUTUBE && !state.showOpen -> state.ytPage?.let { YouTubeChannelPage(it, state, viewModel, pad) } ?: YouTubeHome(state, viewModel, pad)
                 !state.showOpen -> ChannelPage(tab, state, viewModel, pad)
                 else -> {
                     val back = { viewModel.back(); Unit }
@@ -511,7 +518,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 onSwipeTipSeen = viewModel::swipeTipSeen
             )
         }
-        Dest.SEARCH -> SearchScreen(state, viewModel, pad)
+        Dest.SEARCH -> SearchScreen(state, viewModel, pad, onYouTube = state.searchOnYouTube)
         Dest.SETTINGS -> Column(pad) {
             LibraryTitle("Nastavenia")
             SettingsTab(
@@ -923,6 +930,7 @@ fun DownloadsTab(
         }
     }
     LaunchedEffect(channel) { lift.animateTo(0f, Motion.move()) }
+    TabRunsToTop(Dest.DOWNLOADED, listState, { lift.animateTo(0f, Motion.move()) })
     Box(modifier.fillMaxSize().nestedScroll(headerMoves)) {
         DownloadsList(rows, nowPlaying?.id?.takeIf { it in inList }, sortedDownloads.size, channel, look.count, listState,
             PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 32.dp),

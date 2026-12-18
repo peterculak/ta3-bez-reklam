@@ -22,7 +22,7 @@ class TabOrderTest {
         assertEquals(listOf(Tab.MARKIZA, Tab.DOMA, Tab.DAJTO, Tab.KRIMI, Tab.KLASIK, Tab.JEDNOTKA, Tab.DVOJKA, Tab.STVR24, Tab.SPORT, Tab.JOJ24, Tab.JOJ, Tab.TA3_ARCHIVE, Tab.DOWNLOADS, Tab.SETTINGS), MainViewModel.orderTabs(listOf("stvr")))
     }
 
-    @Test fun defaultOrderIsTa3MarkizaStvrJoj24JojArchivTa3ArchivThenTheRest() {
+    @Test fun savedOrderIsTa3MarkizaStvrJoj24JojArchivTa3ArchivThenTheRest() {
         assertEquals(
             listOf(Tab.EPISODES, Tab.MARKIZA, Tab.DOMA, Tab.DAJTO, Tab.KRIMI, Tab.KLASIK, Tab.JEDNOTKA, Tab.DVOJKA, Tab.STVR24, Tab.SPORT, Tab.JOJ24, Tab.JOJ, Tab.TA3_ARCHIVE, Tab.TYZDEN, Tab.YOUTUBE, Tab.PREHRAJ, Tab.DOWNLOADS, Tab.SETTINGS),
             MainViewModel.orderTabs(listOf("ta3", "stvr", "tyzden", "yt", "prehraj"))

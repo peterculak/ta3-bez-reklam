@@ -14,9 +14,8 @@ fun playUrl(context: Context, url: String, title: String, referer: String? = "ht
 fun channelLabel(showName: String): String = when {
     showName == "prehraj" -> "Prehraj.to"
     com.ta3.downloader.channelOf(showName) != null -> com.ta3.downloader.channelOf(showName)!!.let { "${it.label} • ${it.show(showName)!!.displayName}" }
-    showName.startsWith("joj24") -> "JOJ24 • ${com.ta3.downloader.YOUTUBE_CHANNELS.find { it.name == showName }?.displayName ?: showName}"
-    com.ta3.downloader.YOUTUBE_CHANNELS.any { it.name == showName } -> "YouTube • ${com.ta3.downloader.YOUTUBE_CHANNELS.find { it.name == showName }?.displayName}"
-    else -> showName
+    showName.startsWith("joj24") -> "JOJ24 • ${com.ta3.downloader.JOJ24_SHOWS.find { it.name == showName }?.displayName ?: showName}"
+    else -> com.ta3.downloader.CustomChannelManager.known().find { it.name == showName }?.let { "YouTube • ${it.displayName}" } ?: showName
 }
 
 /** [channelLabel] of a download; a video of a YouTube channel the app doesn't list still belongs to YouTube. */

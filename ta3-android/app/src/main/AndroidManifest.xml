@@ -79,6 +79,14 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:theme="@style/Theme.TA3Downloader" />
 
+        <!-- Google's sign-in page, for the user's own YouTube lists -->
+        <activity
+            android:name=".YouTubeLoginActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:theme="@style/Theme.TA3Downloader" />
+
         <receiver
             android:name=".UpdateInstallReceiver"
             android:exported="false" />

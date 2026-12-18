@@ -28,7 +28,7 @@ class FoundVideoTest {
         assertEquals("Neskoro večer Talkshow", DownloadManager.folderName("Neskoro večer: Talkshow"))
         assertEquals("AC DC", DownloadManager.folderName("AC/DC"))
         assertEquals("YouTube", DownloadManager.folderName(".."))
-        YOUTUBE_CHANNELS.forEach { assertEquals(it.name, DownloadManager.folderName(it.name)) }
+        (STARTING_CHANNELS + JOJ24_SHOWS).forEach { assertEquals(it.name, DownloadManager.folderName(it.name)) }
     }
 
     /** Live, like [NewPipeTest]: LIVE_TESTS=1 ./gradlew testDebugUnitTest --tests '*FoundVideoTest*' */

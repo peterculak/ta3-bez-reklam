@@ -410,6 +410,17 @@ class AutoDownloadWorker(
             return generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(t) }.map { it.toString() }.toSet()
         }
 
+        /**
+         * What a channel just set up starts with: nothing when some of its [episodes] (newest first) are in [dates], as a
+         * check brings those anyway, else the latest one. Not a broadcast still on or a video without a known day.
+         */
+        internal fun firstOf(episodes: List<Episode>, dates: Set<String>): Episode? =
+            if (episodes.any { it.date in dates }) null
+            else episodes.firstOrNull { it.durationSeconds > 0 && it.date != "1970-01-01" }
+
+        /** The days a check run now would look at. */
+        internal fun datesNow(settings: AppSettings): Set<String> = catchUpDates(todayString(), settings.lastAutoDownloadDay)
+
         private fun todayString(): String {
             val cal = java.util.Calendar.getInstance()
             return "%04d-%02d-%02d".format(
