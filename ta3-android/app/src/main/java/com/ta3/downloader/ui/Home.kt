@@ -167,16 +167,20 @@ private const val ALL = "all"
 fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val inProgress = rememberInProgress(state, vm)
-    val newest = remember(state.downloadedFiles) { newestByDownload(state.downloadedFiles) }
     val channels = channelsOf(state)
     var chosen by rememberSaveable { mutableStateOf(ALL) }
     if (chosen != ALL && channels.none { it.name == chosen }) chosen = ALL
     val tab = channels.find { it.name == chosen }
     // null until they are known
-    val videos = remember(chosen, state.newest, channels) {
-        if (tab != null) state.newest[tab]?.let { inOrder(it, channelAt(tab)?.feed?.newestByBroadcastTime ?: true).distinctBy { e -> e.url } }
-        else channels.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.let(::homeFeed)
+    // what was downloaded is in the list as the rest: a video that is both a download and in a channel's newest is there once
+    val videos = remember(chosen, state.newest, channels, state.downloadedFiles) {
+        val own = state.downloadedFiles.filter { tab == null || downloadTab(it) == tab }.map(::downloadedEpisode)
+        val online = if (tab != null) state.newest[tab] else channels.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.flatten()
+        if (online == null && own.isEmpty()) null
+        else inOrder(withoutRepeats(online.orEmpty() + own), if (tab != null) channelAt(tab)?.feed?.newestByBroadcastTime ?: true else true)
     }
+    // the colour under each card is worked out before it comes into view, so that it is there from its first frame
+    LaunchedEffect(videos) { videos?.take(40)?.forEach { e -> e.thumbnailUrl?.let { PictureTint.of(context, it) } } }
     // the one that rose into the large card is out of the list while it plays there
     val now by Playback.nowPlaying.collectAsState()
     val away = com.ta3.downloader.player.CardPreview.let { p -> p.lifted?.takeIf { l -> p.takeover?.run { lifts && placed } == true || p.takeover == null && now?.id in l.ids }?.url }
@@ -289,8 +293,11 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         }
         val feedCard: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Episode) -> Unit = { e ->
             val channel = channelOf(e.showName)
+            // a download of JOJ or YouTube has no channel here: its label says where it came from
+            val named = channelLabel(e.showName)
             FeedCard(
-                e, feedTitle(channel?.show(e.showName)?.displayName.orEmpty(), e.title), channel?.label.orEmpty(), channel?.logo,
+                e, feedTitle(channel?.show(e.showName)?.displayName ?: named.substringAfter(" • ", ""), e.title),
+                channel?.label ?: named.substringBefore(" • "), channel?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(e.showName),
                 files[e.url], state.activeDownloads[e.url], cards, actions, Modifier.animateItem(placementSpec = Motion.move()),
                 onLift = { at, address, sound ->
                     val same = videos.orEmpty().filter { it.showName == e.showName }
@@ -303,11 +310,9 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             }
         }
         if (tab == null && inProgress.isNotEmpty()) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
-        val first = (if (tab == null) videos?.take(BEFORE_DOWNLOADS) else videos)?.stay()
+        val first = videos?.stay()
         if (first != null) items(first, key = { "v:${it.url}" }) { feedCard(it) }
         else if (tab == null && FEEDS.any { f -> f.channels.any { it.tab in channels } } || channelAt(tab)?.feed != null) items(3, key = { "ghost:$it" }) { GhostCard() }
-        if (tab == null && newest.isNotEmpty()) { downloadedRow(newest, context, vm); item(key = "gap2") { Spacer(Modifier.height(16.dp)) } }
-        if (tab == null && videos != null) items(videos.drop(BEFORE_DOWNLOADS).stay(), key = { "v:${it.url}" }) { feedCard(it) }
         if (tab != null && channelAt(tab)?.feed == null) channelShows(tab, state, vm)
     }
         HomeHeader(channels, chosen, backdrop, { lift.value }, statusTop, onSearch = { vm.goTo(com.ta3.downloader.Dest.SEARCH) }) { key ->
@@ -329,8 +334,24 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
 
 /** YouTube's header: the name and the search button (48 dp), and the pills (48 dp) under them. */
 private val HEADER = 96.dp
-/** So many videos come before the newest downloads. */
-private const val BEFORE_DOWNLOADS = 4
+/** A download as the episode it was, for the list. Without a date of its own it counts from the day it was downloaded. */
+private fun downloadedEpisode(f: DownloadedFile): Episode {
+    val day = f.date.takeIf { d -> runCatching { java.time.LocalDate.parse(d) }.isSuccess }
+        ?: java.time.Instant.ofEpochMilli(f.downloadedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+    return Episode(f.title, day, f.time.orEmpty(), f.episodeUrl, f.showName, thumbnailUrl = downloadedThumbnail(f))
+}
+
+/** The channel pill a download is under; null for one that has no pill (it is only in "Všetko"). */
+private fun downloadTab(f: DownloadedFile): Tab? = channelOf(f.showName)?.tab ?: when {
+    f.showName == "prehraj" -> Tab.PREHRAJ
+    f.showName.startsWith("joj24") -> Tab.JOJ24
+    channelLabel(f).startsWith("YouTube") -> Tab.YOUTUBE
+    else -> null
+}
+
+/** [episodes] once each: by address, and by show, day and title for what the channel and the download call differently. */
+private fun withoutRepeats(episodes: List<Episode>): List<Episode> =
+    episodes.distinctBy { it.url }.distinctBy { Triple(it.showName, it.date, it.title) }
 
 @Composable
 private fun HomeHeader(

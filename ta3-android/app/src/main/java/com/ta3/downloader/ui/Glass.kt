@@ -219,3 +219,13 @@ fun TapTarget(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 40.
         contentAlignment = Alignment.Center
     ) { content() }
 }
+
+/** No tap effect at all: what rows and buttons get that don't choose one (the bottom tabs, Stiahnuté). */
+object NoTapEffect : androidx.compose.foundation.IndicationNodeFactory {
+    override fun create(interactionSource: androidx.compose.foundation.interaction.InteractionSource): androidx.compose.ui.node.DelegatableNode =
+        object : androidx.compose.ui.Modifier.Node(), androidx.compose.ui.node.DrawModifierNode {
+            override fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.draw() = drawContent()
+        }
+    override fun hashCode() = -1
+    override fun equals(other: Any?) = other === this
+}

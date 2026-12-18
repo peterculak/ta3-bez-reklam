@@ -112,7 +112,6 @@ internal fun FeedCard(
     }
     val video = rememberCardVideo(cards, episode, file)
     val picture = rememberCardPicture(cards, episode, file, again = false)
-    val touched by remember(cards, episode.url) { derivedStateOf { cards.touched == episode.url } }
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     // [onLift] null: this page's cards don't rise into the large card (only Home's do)
@@ -133,7 +132,7 @@ internal fun FeedCard(
             if (watched > 0f) ProgressLine(watched, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
             CardSigns(cards, video)
         }
-        Column(Modifier.fillMaxWidth().feedPanel(picture.address, touched).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp)) {
+        Column(Modifier.fillMaxWidth().feedPanel(episode.thumbnailUrl ?: picture.address).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp)) {
             Text(
                 title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = Yt.Light, modifier = Modifier.padding(end = 8.dp)
@@ -189,15 +188,13 @@ private fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownlo
     )
 }
 
-/** The ground under a card's text: YouTube's grey, going over into a little of the picture's colour towards its foot. */
+/** The ground under a card's text: YouTube's grey, going over into a little of the picture's colour towards its foot. [picture] is the card's own one, not the frame that replaces it when its turn comes: the ground must not change then. */
 @Composable
-private fun Modifier.feedPanel(picture: String?, touched: Boolean): Modifier {
+private fun Modifier.feedPanel(picture: String?): Modifier {
     val tint = rememberTint(picture)
     val foot = androidx.compose.animation.animateColorAsState(lerp(Yt.Panel, tint ?: Yt.Panel, 0.4f), Motion.change(), label = "foot")
-    val light = androidx.compose.animation.core.animateFloatAsState(if (touched) 0.08f else 0f, if (touched) Motion.touched() else Motion.ground(), label = "touched")
     return clip(RoundedCornerShape(bottomStart = PANEL_ROUND, bottomEnd = PANEL_ROUND)).drawBehind {
         drawRect(Brush.verticalGradient(0f to Yt.Panel, 0.4f to Yt.Panel, 1f to foot.value))
-        if (light.value > 0f) drawRect(Color.White, alpha = light.value)
     }
 }
 

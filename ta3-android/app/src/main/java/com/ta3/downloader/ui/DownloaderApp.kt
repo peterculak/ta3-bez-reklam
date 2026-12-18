@@ -43,6 +43,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -75,7 +76,8 @@ fun DownloaderApp(viewModel: MainViewModel) {
     // the player service is connected before a page needs it, so its player is there from the page's first frame
     LaunchedEffect(Unit) { withFrameNanos { }; com.ta3.downloader.player.Playback.withController(context) { } }
 
-    CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse) {
+    // rows and buttons that don't choose their own show no tap effect at all (no ripple, no grey ground)
+    CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse, androidx.compose.foundation.LocalIndication provides NoTapEffect) {
     val stage = com.ta3.downloader.player.PlayerStage
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -561,26 +563,46 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
         Triple(Dest.SETTINGS, "Nastavenia", Icons.Outlined.Settings to Icons.Filled.Settings)
     )
     val ground = MaterialTheme.colorScheme.background
+    // one source per tab, shared by what is tapped (over the whole bar) and the pill behind the icon that shows it
+    val sources = remember { items.map { androidx.compose.foundation.interaction.MutableInteractionSource() } }
+    Box {
     Column {
         // they slide behind the strip of the gesture line, which stays
         Box(Modifier.fillMaxWidth().height(BottomTabs.HEIGHT).clipToBounds()) {
         Row(Modifier.fillMaxSize().graphicsLayer { translationY = size.height * BottomTabs.down.value }.background(ground)) {
-            items.forEach { (dest, label, icons) ->
+            items.forEachIndexed { i, (dest, label, icons) ->
                 val selected = dest == current
+                val pressed by sources[i].collectIsPressedAsState()
+                // no shape behind the icon (nothing to show it off-centre): the current tab is the filled white icon, the others
+                // outlined grey, and a press shrinks the icon a little
+                val grow by androidx.compose.animation.core.animateFloatAsState(
+                    if (pressed) 0.84f else 1f, androidx.compose.animation.core.tween(if (pressed) 100 else 200), label = "tabPress"
+                )
                 Box(
-                    Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = label; this.selected = selected }.clickable { onGo(dest) },
+                    Modifier.weight(1f).fillMaxHeight(),
                     contentAlignment = Alignment.Center
                 ) {
                     val icon = @Composable { m: Modifier ->
-                        androidx.compose.animation.Crossfade(selected, animationSpec = Motion.change(), label = "tab") { on -> Icon(if (on) icons.second else icons.first, null, tint = Yt.Light, modifier = m.size(24.dp)) }
+                        androidx.compose.animation.Crossfade(selected, animationSpec = Motion.change(), label = "tab") { on -> Icon(if (on) icons.second else icons.first, null, tint = if (on) Yt.Light else Yt.Grey, modifier = m.size(27.dp)) }
                     }
-                    if (dest == Dest.DOWNLOADED) DownloadsTabIcon(active, icon) else icon(Modifier)
+                    // measured on YouTube's: icons 27 dp, their centre 31.6 dp under the bar's top line (not 24)
+                    Box(Modifier.offset(y = 7.8.dp).graphicsLayer { scaleX = grow; scaleY = grow }, contentAlignment = Alignment.Center) {
+                        if (dest == Dest.DOWNLOADED) DownloadsTabIcon(active, icon) else icon(Modifier)
+                    }
                 }
             }
         }
         HorizontalDivider(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }, thickness = 0.5.dp, color = Yt.Divider)
         }
         Spacer(Modifier.fillMaxWidth().background(ground).navigationBarsPadding())
+    }
+    // each tab is tapped over the whole bar, down to the edge of the screen (not only on its 48 dp of icon), while they are there
+    Row(Modifier.matchParentSize()) {
+        items.forEach { (dest, label, _) ->
+            Box(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = label; this.selected = dest == current }
+                .clickable(enabled = BottomTabs.down.value < 0.5f, interactionSource = sources[items.indexOfFirst { it.first == dest }], indication = null) { onGo(dest) })
+        }
+    }
     }
 }
 
