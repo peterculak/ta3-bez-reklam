@@ -211,19 +211,20 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     ) {
         item { LibraryTitle("Domov") }
         if (inProgress.isNotEmpty()) {
-            item { RowHeading("Pokračovať") }
-            item {
+            item(key = "h:continue") { Box(Modifier.animateItem(placementSpec = Motion.move())) { RowHeading("Pokračovať") } }
+            item(key = "r:continue") {
                 LazyRow(
-                    Modifier.onGloballyPositioned { rowBounds = it.boundsInRoot() },
+                    Modifier.animateItem(placementSpec = Motion.move()).onGloballyPositioned { rowBounds = it.boundsInRoot() }.headroom(FlickHeadroom),
                     state = rememberRowFromStart(inProgress.map { it.key }),
-                    contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = FlickHeadroom), horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     itemsIndexed(inProgress, key = { _, p -> p.key }) { i, p ->
                         MediaCard(
                             // poster cards like Prehraj.to's browse rows (120 dp, 2:3)
                             p.picture, p.title, p.subtitle, p.fraction, 120.dp, poster = true, logo = p.logo,
-                            modifier = Modifier.animateItem(),
-                            onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); editing = true },
+                            modifier = Modifier.animateItem().flickUpToRemove(editing) { PlaybackPositions.hide(context, p.ids) },
+                            // while editing a resting finger mustn't start the hold again, which would block the flick
+                            onLongClick = if (editing) null else ({ haptics.performHapticFeedback(HapticFeedbackType.LongPress); editing = true }),
                             jiggle = if (editing) i else null,
                             onRemove = if (editing) ({ PlaybackPositions.hide(context, p.ids) }) else null,
                         ) { if (editing) editing = false else p.play(context) }
@@ -232,9 +233,9 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             }
         }
         if (newest.isNotEmpty()) {
-            item { RowHeading("Najnovšie stiahnuté") { vm.goTo(com.ta3.downloader.Dest.DOWNLOADED) } }
-            item {
-                LazyRow(state = rememberRowFromStart(newest.map { it.episodeUrl }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            item(key = "h:downloaded") { Box(Modifier.animateItem(placementSpec = Motion.move())) { RowHeading("Najnovšie stiahnuté") { vm.goTo(com.ta3.downloader.Dest.DOWNLOADED) } } }
+            item(key = "r:downloaded") {
+                LazyRow(Modifier.animateItem(placementSpec = Motion.move()), state = rememberRowFromStart(newest.map { it.episodeUrl }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(newest, key = { it.episodeUrl }) { f ->
                         val durationSec = MediaDuration.cached(f.localPath, f.fileSizeBytes) ?: produceState<Int?>(null, f.localPath, f.fileSizeBytes) {
                             if (f.localPath.isNotEmpty()) value = MediaDuration.of(f.localPath, f.fileSizeBytes)
