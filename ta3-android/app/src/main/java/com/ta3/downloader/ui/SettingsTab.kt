@@ -71,6 +71,7 @@ fun SettingsTab(
         items.add(SettingsRow.Static("app_update"))
         items.add(SettingsRow.Static("system_settings"))
         items.add(SettingsRow.Static("online_video"))
+        items.add(SettingsRow.Static("kino_mode"))
         items.add(SettingsRow.Static("storage_access"))
         items.add(SettingsRow.Static("storage_settings"))
         state.sectionOrder.forEach { sectionId ->
@@ -487,6 +488,19 @@ fun RenderStaticSection(
         }
         "app_update" -> UpdateCard()
         "online_video" -> com.ta3.downloader.player.OnlineVideo.SettingsCard()
+        "kino_mode" -> {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val on = com.ta3.downloader.player.PlayerStage.kinoMode
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Kino režim", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        Text("Vypnuté: potiahnutie prehrávača nadol ho hneď zmenší do rohu.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    Switch(checked = on, onCheckedChange = { com.ta3.downloader.player.PlayerStage.kinoMode = it; AppSettings(context).kinoMode = it })
+                }
+            }
+        }
         "storage_access" -> StorageAccessCard()
         "storage_settings" -> {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

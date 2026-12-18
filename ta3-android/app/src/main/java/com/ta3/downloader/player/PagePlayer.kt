@@ -16,7 +16,7 @@ import java.io.File
 
 /**
  * Stiahnuté's player: [PagePlayer] playing [files]. [coming] is the picture of the file it is about to load. On show, the player gets the list loaded paused on its first
- * file, unless it already has one of them (it then stays on that one, as left).
+ * file, unless it already has one of them (it then stays on that one, as left); what is playing is never replaced or started over.
  */
 @Composable
 internal fun PagePlayer(
@@ -37,6 +37,8 @@ internal fun PagePlayer(
             // playing one of them: carry on, past any that were deleted
             currentId in listed && c.isPlaying ->
                 for (i in queue.indices.reversed()) if (gone(queue[i])) c.removeMediaItem(i)
+            // something else is playing (an episode from a channel page, say): it plays on until another is chosen
+            c.currentMediaItem != null && c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED && !gone(currentId.orEmpty()) -> {}
             // the current one was deleted: the one after it takes its place (after the last, the one before)
             currentId != null && gone(currentId) -> {
                 val i = c.currentMediaItemIndex

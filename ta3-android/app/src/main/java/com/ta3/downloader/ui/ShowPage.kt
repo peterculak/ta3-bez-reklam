@@ -352,10 +352,10 @@ fun ShowDescription(description: String?, pending: Boolean) {
  * Subscribe to the show (its newest episodes then download by themselves), or that it is subscribed:
  * just the bell, on the title's line. Subscribing swings the bell once, like a struck one, and fills
  * it; unsubscribing morphs it back to the outline. Downloads already made stay put — this only
- * starts and stops future ones.
+ * starts and stops future ones. [onPicture]: drawn white, over a player's picture (the player's bell uses it).
  */
 @Composable
-private fun SubscribeIconButton(subscribed: Boolean, onClick: () -> Unit) {
+internal fun SubscribeIconButton(subscribed: Boolean, onClick: () -> Unit, onPicture: Boolean = false) {
     val swing = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(subscribed) {
         if (subscribed) {
@@ -378,7 +378,11 @@ private fun SubscribeIconButton(subscribed: Boolean, onClick: () -> Unit) {
                     rotationZ = swing.value
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                 },
-                tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                tint = when {
+                    onPicture -> Color.White
+                    on -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
     }

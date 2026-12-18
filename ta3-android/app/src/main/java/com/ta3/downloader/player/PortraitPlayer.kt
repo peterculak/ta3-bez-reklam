@@ -230,7 +230,7 @@ private fun curve(x: Float, at: FloatArray, value: FloatArray): Float {
  * - swipe up (or back) undoes it. Let go early and it goes back to where it was.
  */
 /** What the sheet's contents get from the player: whether it is in cinema mode, the room to leave under the last row. */
-internal class PortraitSheetScope(val focused: Boolean, val bottomPadding: androidx.compose.ui.unit.Dp, val glideToCinema: () -> Unit)
+internal class PortraitSheetScope(val focused: Boolean, val bottomPadding: androidx.compose.ui.unit.Dp, val glideToCinema: () -> Unit, val kino: Boolean = true)
 
 /**
  * The player's state, refreshed on every player event (tick) and four times a second (position); shared by every
@@ -295,7 +295,8 @@ private fun EpisodesSheet(
     LaunchedEffect(current) { if (current >= 3) listState.animateScrollToItem(current + 1) }
     LaunchedEffect(note != null) { if (note != null) listState.scrollToItem(0) }
     LazyColumn(Modifier.pullsPlayer(listState), state = listState, userScrollEnabled = !scope.focused, contentPadding = PaddingValues(bottom = scope.bottomPadding)) {
-        if (items.size > 1) item {
+        // (the pill goes into cinema mode: without Kino režim it is not there)
+        if (items.size > 1 && scope.kino) item {
             Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(Color.White)
                     .clickable(enabled = !scope.focused) { scope.glideToCinema() }.padding(horizontal = 15.5.dp), contentAlignment = Alignment.Center) {
@@ -387,7 +388,26 @@ internal fun PortraitPlayer(
     }
     // the way from cinema mode's place to the corner, px (the picture's top); 1:1 with the finger
     var miniTravel by remember { mutableStateOf(1f) }
-    val drag = FocusDrag(
+    // Kino režim off: the corner pull runs the whole way from the page, 1:1 with the finger, and cinema mode is never
+    // entered; with no small picture to pull (mini null, or nothing playing) a swipe down does nothing
+    val kino = PlayerStage.kinoMode
+    var offTravel by remember { mutableStateOf(1f) }
+    val drag = if (!kino) FocusDrag(
+        move = { dy ->
+            lastTouch = System.currentTimeMillis()
+            if (mini != null && mini.allowed) scope.launch { mini.m.snapTo((mini.m.value + dy / offTravel).coerceIn(0f, 1f)) }
+        },
+        end = { v ->
+            val m = mini?.m?.value ?: 0f
+            if (mini != null && mini.allowed && m > 0f) {
+                if (v > 800f || v > -800f && m > SMALL_FROM) {
+                    controlsVisible = false
+                    scope.launch { mini.land((1f - m) * offTravel) }
+                    mini.onSmall()
+                } else scope.launch { mini.back(m * offTravel) }
+            }
+        }
+    ) else FocusDrag(
         // a finger on the screen keeps the controls up (or hidden) as they are: restart their hide timer
         move = { dy ->
             lastTouch = System.currentTimeMillis()
@@ -484,7 +504,10 @@ internal fun PortraitPlayer(
         val screen = androidx.compose.ui.geometry.Size(constraints.maxWidth.toFloat(), screenH)
         val small = { mini?.m?.value ?: 0f }
         val corner = { mini!!.corner(density, screen, statusTop) + mini.off.value }
-        if (mini != null) miniTravel = (mini.corner(density, screen, statusTop).y - centreTop).coerceAtLeast(1f)
+        if (mini != null) {
+            miniTravel = (mini.corner(density, screen, statusTop).y - centreTop).coerceAtLeast(1f)
+            offTravel = (mini.corner(density, screen, statusTop).y - statusTop).coerceAtLeast(1f)
+        }
         val pictureTop = { if (small() > 0f) videoTop() + (corner().y - videoTop()) * small() else videoTop() }
         if (mini != null && pip != null) {
             // what Android needs to float it: whether to, and the picture's place, once it rests
@@ -535,7 +558,7 @@ internal fun PortraitPlayer(
                 }
                 // the contents: the host's (the player screen's episodes, Stiahnuté's channels and downloads)
                 androidx.compose.runtime.CompositionLocalProvider(LocalSheetPull provides sheetPull) {
-                    PortraitSheetScope(focused, dp(navBottom.toFloat()) + bottomInset + 8.dp) { glide(true) }.sheet()
+                    PortraitSheetScope(focused, dp(navBottom.toFloat()) + bottomInset + 8.dp, { glide(true) }, kino).sheet()
                 }
             }
         }
@@ -722,6 +745,7 @@ internal fun PortraitPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TvButton(c.currentMediaItem, touch)
+                PlayerSubscribeButton(c.currentMediaItem, touch)
                 PlayerDownloadButton(c, c.currentMediaItem, touch)
                 IconButton(onClick = { touch(); onFullscreen(true) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp))
@@ -796,6 +820,22 @@ internal fun KeepDrawing(view: android.view.TextureView, playing: Boolean) {
             if (view.windowVisibility == android.view.View.VISIBLE && drawn == view.surfaceTexture?.timestamp) { view.invalidate() }
         }
     }
+}
+
+/**
+ * The subscribe bell for the show of what is playing, beside the download button: its newest episodes then download
+ * by themselves, as from the bell on its page. Only where a bell exists ([Subscriptions.of]) — TA3, STVR and Markíza
+ * shows; [item] is what is playing, passed in so the bell follows it (as [PlayerDownloadButton] does).
+ */
+@Composable
+internal fun PlayerSubscribeButton(item: MediaItem?, touch: () -> Unit) {
+    val context = LocalContext.current
+    val sub = remember(item?.mediaMetadata?.extras?.getString(Playback.EXTRA_SHOW)) {
+        item?.mediaMetadata?.extras?.getString(Playback.EXTRA_SHOW)?.let { com.ta3.downloader.Subscriptions.of(it) }
+    } ?: return
+    val changed by com.ta3.downloader.Subscriptions.changes.collectAsState()
+    val subscribed = remember(sub, changed) { com.ta3.downloader.Subscriptions.isSubscribed(context, sub) }
+    com.ta3.downloader.ui.SubscribeIconButton(subscribed, onClick = { touch(); com.ta3.downloader.Subscriptions.set(context, sub, !subscribed) }, onPicture = true)
 }
 
 /** −10 s · play/pause · +10 s, Prime's sizes: 28 dp icons, a 60 dp grey circle behind play. */

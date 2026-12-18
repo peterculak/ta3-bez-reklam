@@ -880,9 +880,8 @@ fun DownloadsTab(
         marked?.takeIf { it != nowPlaying?.id && nowPlaying?.id?.let { com.ta3.downloader.player.gone(it) } != true }
             ?.let { path -> sortedDownloads.firstOrNull { java.io.File(it.localPath).absolutePath == path } }?.let(::downloadedThumbnail)
     }
-    // opening the page plays what is on top, once for each look: a changed pill or a deleted episode starts nothing
-    val opening = remember(look.count) { booleanArrayOf(true) }
-    val plays = { (opening[0] && com.ta3.downloader.player.OnlineVideo.previews).also { opening[0] = false } }
+    // opening the page starts nothing: the first one is loaded paused, until one is chosen
+    val plays = { false }
     val playing by com.ta3.downloader.player.PlaybackService.playing.collectAsState()
     // the list for behind the picture is built once the page has settled, not in the middle of the swipe
     var behind by remember { mutableStateOf(false) }

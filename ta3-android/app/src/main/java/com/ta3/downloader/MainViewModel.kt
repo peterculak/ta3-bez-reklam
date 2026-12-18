@@ -296,6 +296,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // a video that was played or downloaded shows its time in the open list
             BroadcastTimes.noted.collect { _state.update { it.copy(ytEpisodes = BroadcastTimes.known(getApplication(), it.ytEpisodes)) } }
         }
+        viewModelScope.launch {
+            // the player's subscribe bell goes through [Subscriptions] (it has no viewmodel): keep the state's copies
+            // of what is subscribed — the switches, the show lists, the page bells — true with it
+            Subscriptions.changes.collect {
+                _state.update { st -> st.copy(
+                    stvrSubscribed = StvrShows.subscribedShows().map { it.name }.toSet(),
+                    markizaSubscribed = MarkizaShows.subscribedShows().map { it.name }.toSet(),
+                    showEnabledMap = st.showEnabledMap + SHOW_CHANNELS.flatMap { it.autoShows }.associate { it.name to settings.isShowEnabled(it.name) },
+                    shows = st.shows + (Tab.EPISODES to sortedShows(settings, Ta3Channel))
+                ) }
+            }
+        }
         loadChannels()
         _state.value.selectedYtChannel?.let { fetchYtEpisodes(it) }
         // while the app is open, ask every few minutes only for what is newest on the feeds' sites and slide it into Home
