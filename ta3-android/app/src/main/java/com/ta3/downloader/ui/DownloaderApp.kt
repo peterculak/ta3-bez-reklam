@@ -54,6 +54,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.player.pullsPlayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import com.ta3.downloader.*
 
 @Composable
@@ -95,7 +99,18 @@ fun DownloaderApp(viewModel: MainViewModel) {
         // another page, or a player's, starts with the tabs there
         LaunchedEffect(screenOf(state), stage.pageShown) { BottomTabs.show() }
         // the page goes on under the tabs while they are away (read in layout, so sliding recomposes nothing)
-        val pad = Modifier.nestedScroll(flicks).layout { m, c ->
+        // a tap on the strip where they were, while they are away, brings them back instead of opening the card under it
+        val reveal = Modifier.pointerInput(innerPadding, stage) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val top = size.height - innerPadding.calculateBottomPadding().toPx()
+                if (BottomTabs.down.value > 0.5f && !stage.pageShown && down.position.y in top..(top + BottomTabs.HEIGHT.toPx())) {
+                    val up = waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    if (up != null) { up.consume(); scope.launch { BottomTabs.show() } }
+                }
+            }
+        }
+        val pad = Modifier.nestedScroll(flicks).then(reveal).layout { m, c ->
             val below = (innerPadding.calculateBottomPadding() - if (BottomTabs.roomy) BottomTabs.HEIGHT else 0.dp).roundToPx()
             val h = (c.maxHeight - below).coerceAtLeast(0)
             val page = m.measure(c.copy(minHeight = minOf(c.minHeight, h), maxHeight = h))
