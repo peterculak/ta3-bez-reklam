@@ -189,13 +189,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val files = remember(state.downloadedFiles) { state.downloadedFiles.associateBy { it.episodeUrl } }
     val list = LocalScroll.current.list("home")
     val cards = com.ta3.downloader.player.rememberPageCards(list)
-    val actions = remember(vm, context) {
-        FeedActions(
-            onDownload = { vm.startDownload(it) }, onCancel = { vm.cancelDownload(it.url) }, onShare = { vm.shareEpisode(context, it) },
-            onShow = { e -> channelOf(e.showName)?.let { c -> vm.openShow(ShowRef(c.tab, e.showName, c.show(e.showName)?.displayName.orEmpty())) } },
-            onChannel = { e -> channelOf(e.showName)?.let { vm.openChannel(it.tab) } }
-        )
-    }
+    val actions = remember(vm, context) { feedActions(vm, context) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val statusTop = WindowInsets.statusBars.getTop(density)
     val headerPx = with(density) { HEADER.toPx() }

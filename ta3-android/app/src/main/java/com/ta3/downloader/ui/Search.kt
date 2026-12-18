@@ -23,6 +23,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.onSizeChanged
+import com.ta3.downloader.player.cardsPage
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -85,7 +92,30 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
     val shown = LocalScreenShown.current
     androidx.activity.compose.BackHandler(enabled = shown && filter != Filter.ALL) { filter = Filter.ALL }
 
-    Column(modifier.fillMaxSize()) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val listState = rememberLazyListState()
+    val cards = com.ta3.downloader.player.rememberPageCards(listState)
+    val actions = remember(vm, context) { feedActions(vm, context) }
+    // as on Stiahnuté: the field and pills lie over the list and go up with it (the page's own flick sends the bottom tabs away)
+    var headerPx by remember { mutableIntStateOf(0) }
+    val lift = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val headerMoves = remember(headerPx) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (consumed.y != 0f) scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { lift.snapTo((lift.value + consumed.y).coerceIn(-headerPx.toFloat(), 0f)) }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                val to = if (lift.value < -headerPx / 2f && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > headerPx)) -headerPx.toFloat() else 0f
+                scope.launch { lift.animateTo(to, Motion.move()) }
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+    }
+    LaunchedEffect(filter, typed) { lift.animateTo(0f, Motion.move()) }
+
+    Box(modifier.fillMaxSize().nestedScroll(headerMoves)) {
         val focus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
         // the screen stays alive after you leave it: focus the box each time it comes on show, drop the keyboard when it goes
@@ -94,6 +124,9 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             if (shown && query.isEmpty()) focus.requestFocus()
             if (!shown) { keyboard?.hide(); focusManager.clearFocus() }
         }
+        // (drawn after the list below, over it)
+        val pillRow = rememberLazyListState()
+        val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 16.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", Modifier.padding(horizontal = 4.dp), size = 48.dp) { vm.back() }
         Row(
@@ -121,6 +154,18 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 modifier = Modifier.size(20.dp).clickable { query = ""; focus.requestFocus() })
         }
         }
+        if (q.length >= 2) {
+            val filters = Filter.entries.filter { it != Filter.PREHRAJ || withPrehraj }
+            val pills = rememberPills()
+            LaunchedEffect(filter) { pillRow.animateScrollToItem((filters.indexOf(filter) - 1).coerceAtLeast(0)) } // the chosen one whole
+            // Home's pills: the same row, the same glass
+            LazyRow(Modifier.fillMaxWidth().height(48.dp), state = pillRow, contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                items(filters, key = { it.name }) { f ->
+                    Pill(f.label, filter == f, { filter = f; keyboard?.hide() }, pills, glass = true)
+                }
+            }
+        }
+        }
         // asked once the typing pauses (or at once with the keyboard's search key); Prehraj.to only after a longer
         // pause, as it refuses more than a few requests in a row
         LaunchedEffect(typed) {
@@ -130,24 +175,9 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             if (typed.length >= 2) delay(700)
             if (withPrehraj) vm.searchVideos(FoundSource.PREHRAJ, typed)
         }
-        if (q.length < 2) return@Column
-
-        val filters = Filter.entries.filter { it != Filter.PREHRAJ || withPrehraj }
-        val pills = rememberLazyListState()
-        val white = rememberPills()
-        LaunchedEffect(filter) { pills.animateScrollToItem((filters.indexOf(filter) - 1).coerceAtLeast(0)) } // the chosen one whole
-        LazyRow(
-            state = pills, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-        ) {
-            items(filters, key = { it.name }) { f ->
-                Pill(f.label, filter == f, { filter = f; keyboard?.hide() }, white)
-            }
-        }
-
+        if (q.length >= 2) {
         val prehraj = state.found[FoundSource.PREHRAJ] ?: FoundResults()
         val youtube = state.found[FoundSource.YOUTUBE] ?: FoundResults()
-        val listState = rememberLazyListState()
         // until a finger moves the list it stays at its top, whatever arrives above what is there already
         var moved by remember(filter, typed) { mutableStateOf(false) }
         LaunchedEffect(listState, filter, typed) {
@@ -156,10 +186,12 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         val arrived = listOf(filter, typed, state.foundFilms, prehraj, youtube)
         val last = remember { arrayOfNulls<Any>(1) }
         SideEffect { if (last[0] != arrived) { last[0] = arrived; if (!moved) listState.requestScrollToItem(0) } }
+        val found = FeedActions(actions.onDownload, actions.onCancel, actions.onShare, null, null)
         val play = { v: FoundVideo, all: FoundResults -> Playback.playFound(context, v, all.videos, state.downloadedFiles) }
         LazyColumn(
             // the keyboard covers the app's bottom bar, whose room is already taken off
-            Modifier.consumeWindowInsets(PaddingValues(bottom = LocalBottomBar.current)).imePadding(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)
+            Modifier.fillMaxSize().cardsPage(cards).consumeWindowInsets(PaddingValues(bottom = LocalBottomBar.current)).imePadding(), state = listState,
+            contentPadding = PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 24.dp)
         ) {
             if (filter == Filter.ALL || filter == Filter.APP) {
                 val few = if (filter == Filter.ALL) FEW else Int.MAX_VALUE
@@ -178,13 +210,22 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 }
                 if (files.isNotEmpty()) item(key = "h:files") { RowHeading("Stiahnuté", more(files.size)) }
                 items(files.take(few), key = { "f:${it.episodeUrl}" }) { f ->
-                    ListRow(downloadedThumbnail(f), null, downloadTitle(f), listOf(channelLabel(f).replace(" • ", " · "), formatWhen(f.date, f.time ?: "")).filter { it.isNotBlank() }.joinToString(" · ")) {
-                        vm.openDownloaded(context, f)
-                    }
+                    val named = channelLabel(f)
+                    FeedCard(
+                        remember(f) { downloadedEpisode(f) }, feedTitle(named.substringAfter(" \u2022 ", ""), f.title), named.substringBefore(" \u2022 "),
+                        com.ta3.downloader.channelOf(f.showName)?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(f.showName),
+                        f, null, cards, actions, onLift = null
+                    ) { at, _ -> Playback.playFiles(context, files, from = f, open = true, at = at) }
                 }
                 if (episodes.isNotEmpty()) item(key = "h:episodes") { RowHeading("Epizódy", more(episodes.size)) }
                 items(episodes.take(few), key = { "e:${it.first.url}" }) { (e, list, i) ->
-                    ListRow(e.thumbnailUrl, null, e.title, formatWhen(e.date, e.time)) { Playback.playShow(context, list, state.downloadedFiles, i) }
+                    val channel = com.ta3.downloader.channelOf(e.showName)
+                    val named = channelLabel(e.showName)
+                    FeedCard(
+                        e, feedTitle(channel?.show(e.showName)?.displayName ?: named.substringAfter(" \u2022 ", ""), e.title),
+                        channel?.label ?: named.substringBefore(" \u2022 "), channel?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(e.showName),
+                        null, state.activeDownloads[e.url], cards, actions, onLift = null
+                    ) { at, address -> Playback.playShow(context, list, state.downloadedFiles, i, at = at, address = address) }
                 }
                 if (filter == Filter.APP && nothingHere) item(key = "app:none") { Nothing("V aplikácii sa nič nenašlo") }
             }
@@ -193,7 +234,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 if (filter == Filter.ALL) prehrajRow(prehraj, typed, onMore = { filter = Filter.PREHRAJ }, onRetry = { vm.searchVideos(FoundSource.PREHRAJ, typed) }) { play(it, prehraj) }
                 else {
                     if (state.foundFilms.isNotEmpty()) item(key = "h:prehraj") { RowHeading("Videá") }
-                    foundList(prehraj, typed, "Prehraj.to", nothing = "Na Prehraj.to sa nič nenašlo",
+                    foundList(prehraj, cards, found, state, typed, "Prehraj.to", nothing = "Na Prehraj.to sa nič nenašlo",
                         onRetry = { vm.searchVideos(FoundSource.PREHRAJ, typed) }, onMore = { vm.moreVideos(FoundSource.PREHRAJ) }) { play(it, prehraj) }
                 }
             }
@@ -202,10 +243,17 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 fun none(r: FoundResults) = r.query == typed && !r.loading && r.error == null && r.videos.isEmpty()
                 val nowhere = filter == Filter.ALL && nothingHere && none(youtube) && (!withPrehraj || (state.foundFilms.isEmpty() && none(prehraj)))
                 if (filter == Filter.ALL && !nowhere) item(key = "h:youtube") { RowHeading("YouTube") { filter = Filter.YOUTUBE } }
-                foundList(youtube, typed, "YouTube", nothing = if (nowhere) "Nič sa nenašlo" else "Na YouTube sa nič nenašlo",
+                foundList(youtube, cards, found, state, typed, "YouTube", nothing = if (nowhere) "Nič sa nenašlo" else "Na YouTube sa nič nenašlo",
                     onRetry = { vm.searchVideos(FoundSource.YOUTUBE, typed) }, onMore = { vm.moreVideos(FoundSource.YOUTUBE) }) { play(it, youtube) }
             }
         }
+        }
+        Column(
+            Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }
+                .graphicsLayer { translationY = lift.value; alpha = 1f + lift.value / (size.height / 2f).coerceAtLeast(1f) }
+                .background(MaterialTheme.colorScheme.background)
+                .pointerInput(Unit) { detectTapGestures { } }
+        ) { header() }
     }
 }
 
@@ -258,15 +306,16 @@ private fun LazyListScope.prehrajRow(found: FoundResults, query: String, onMore:
 
 /** The videos found in one place, under each other, with what is said while they load, when there are none, and at the end. */
 private fun LazyListScope.foundList(
-    found: FoundResults, query: String, place: String, nothing: String, onRetry: () -> Unit, onMore: () -> Unit, onPlay: (FoundVideo) -> Unit
+    found: FoundResults, cards: com.ta3.downloader.player.PageCards, actions: FeedActions, state: UiState, query: String, place: String, nothing: String, onRetry: () -> Unit, onMore: () -> Unit, onPlay: (FoundVideo) -> Unit
 ) {
     val waiting = found.loading || found.query != query
     items(found.videos, key = { "v:${it.episode.url}" }) { v ->
         Box(Modifier.alpha(if (waiting) 0.5f else 1f)) {
-            ListRow(
-                v.episode.thumbnailUrl, null, v.episode.title, v.facts ?: v.channel,
-                detail = if (v.live) null else agoInSlovak(v.published), length = lengthOf(v), arrow = false
-            ) { onPlay(v) }
+            // the same card as Home's; a found video belongs to no channel here, so no show or channel to open
+            FeedCard(
+                v.episode, v.episode.title, v.channel, null, state.downloadedFiles.firstOrNull { it.episodeUrl == v.episode.url },
+                state.activeDownloads[v.episode.url], cards, actions, meta = if (v.live) "Naživo" else v.facts ?: agoInSlovak(v.published), onLift = null
+            ) { _, _ -> onPlay(v) }
         }
     }
     when {

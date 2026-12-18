@@ -86,6 +86,13 @@ class FeedActions(
     val onShow: ((Episode) -> Unit)?, val onChannel: ((Episode) -> Unit)?
 )
 
+/** The usual actions of a card for an episode of the app's own channels (Home, Stiahnuté, Hľadať). */
+internal fun feedActions(vm: com.ta3.downloader.MainViewModel, context: android.content.Context) = FeedActions(
+    onDownload = { vm.startDownload(it) }, onCancel = { vm.cancelDownload(it.url) }, onShare = { vm.shareEpisode(context, it) },
+    onShow = { e -> com.ta3.downloader.channelOf(e.showName)?.let { c -> vm.openShow(com.ta3.downloader.ShowRef(c.tab, e.showName, c.show(e.showName)?.displayName.orEmpty())) } },
+    onChannel = { e -> com.ta3.downloader.channelOf(e.showName)?.let { vm.openChannel(it.tab) } }
+)
+
 /**
  * A video as on YouTube's Home: the picture from edge to edge, playing silently when its turn comes, and under it a panel
  * in a breath of the picture's colour with the title, the channel and the buttons. A tap makes the picture grow into the player.
@@ -94,7 +101,7 @@ class FeedActions(
 @Composable
 internal fun FeedCard(
     episode: Episode, title: String, channel: String, logo: Any?, file: DownloadedFile?, active: ActiveDownload?,
-    cards: PageCards, actions: FeedActions, modifier: Modifier = Modifier,
+    cards: PageCards, actions: FeedActions, modifier: Modifier = Modifier, meta: String? = null,
     onLift: ((at: Long, address: String, sound: Boolean) -> Unit)?, onPlay: (at: Long?, address: String?) -> Unit
 ) {
     val context = LocalContext.current
@@ -142,7 +149,7 @@ internal fun FeedCard(
                 ChannelCircle(logo, channel, actions.onChannel?.let { { it(episode) } })
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     MetaLine(channel)
-                    MetaLine(if (playing) "Prehráva sa" else formatWhen(episode.date, episode.time), if (playing) Yt.Light else Yt.Grey)
+                    MetaLine(if (playing) "Prehráva sa" else meta ?: formatWhen(episode.date, episode.time), if (playing) Yt.Light else Yt.Grey)
                 }
                 DownloadState(file != null, active, { actions.onDownload(episode) }, { actions.onCancel(episode) })
                 Box {
@@ -164,7 +171,11 @@ internal fun ChannelCircle(logo: Any?, name: String, onClick: (() -> Unit)?, siz
     Modifier.size(size).clip(CircleShape).background(Yt.Glass)
         .then(if (onClick != null) Modifier.clickable(onClickLabel = name, onClick = onClick) else Modifier),
     contentAlignment = Alignment.Center
-) { Logo(logo, size * 0.7f, Modifier.padding(horizontal = 4.dp)) }
+) {
+    // a channel without a logo here (a video found on YouTube) shows its first letter
+    if (logo == null) Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.45f).sp, fontWeight = FontWeight.Medium, color = Yt.Light)
+    else Logo(logo, size * 0.7f, Modifier.padding(horizontal = 4.dp))
+}
 
 @Composable
 private fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownload?, actions: FeedActions): List<MenuAction> {

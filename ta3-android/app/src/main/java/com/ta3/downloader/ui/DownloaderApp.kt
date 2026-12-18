@@ -502,13 +502,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             DownloadsTab(
                 state = state,
                 onDelete = { viewModel.deleteDownload(it.episodeUrl) },
-                actions = remember(viewModel, context) {
-                    FeedActions(
-                        onDownload = { viewModel.startDownload(it) }, onCancel = { viewModel.cancelDownload(it.url) }, onShare = { viewModel.shareEpisode(context, it) },
-                        onShow = { e -> com.ta3.downloader.channelOf(e.showName)?.let { c -> viewModel.openShow(ShowRef(c.tab, e.showName, c.show(e.showName)?.displayName.orEmpty())) } },
-                        onChannel = { e -> com.ta3.downloader.channelOf(e.showName)?.let { viewModel.openChannel(it.tab) } }
-                    )
-                },
+                actions = remember(viewModel, context) { feedActions(viewModel, context) },
                 onCancel = { viewModel.cancelDownload(it.episode.url) },
                 onRetry = { viewModel.retryDownload(it) },
                 onClearAll = { viewModel.clearAllDownloads() },
