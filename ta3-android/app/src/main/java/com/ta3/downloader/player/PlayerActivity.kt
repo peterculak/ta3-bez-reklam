@@ -211,13 +211,12 @@ internal fun formatTime(ms: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
-/** Whether the queue's episodes have pictures of their own; null while that isn't known yet (the first time only). */
+/**
+ * Whether the episodes under the player show their pictures: always, as YouTube's do. (Once a list whose episodes all had one
+ * picture, a show's template, was left with words only; null was "not known yet".)
+ */
 @Composable
-internal fun rememberShowPictures(queue: List<MediaItem>): Boolean? {
-    val artworks = remember(queue) { queue.mapNotNull { it.mediaMetadata.artworkUri?.toString() } }
-    val shows = remember(queue) { queue.mapNotNull { it.mediaMetadata.extras?.getString(Playback.EXTRA_SHOW) }.distinct() }
-    return com.ta3.downloader.ui.rememberPicturesDiffer(shows.singleOrNull() ?: "mix:${shows.sorted().hashCode()}", artworks, some = queue.isNotEmpty())
-}
+internal fun rememberShowPictures(queue: List<MediaItem>): Boolean? = true
 
 /** An item's length: at once when the source gave it or it was read before, else from its file. */
 @Composable
@@ -483,21 +482,28 @@ internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPictur
     val seconds = rememberSeconds(item)
     val status = if (playing) "Prehráva sa" else if (finished) "Pozreté" else null
     val watched = if (finished) 1f else if (resumeAt > 0 && (seconds ?: 0) > 0) (resumeAt / 1000f / seconds!!).coerceIn(0f, 1f) else 0f
-    val light = com.ta3.downloader.ui.Yt.Light
+    // the one that plays takes the colour of its video, as in YouTube's playlist
+    val tones = com.ta3.downloader.ui.playingTones(if (playing) com.ta3.downloader.ui.rememberTint(item.mediaMetadata.artworkUri?.toString()) else null)
+    val light = if (playing) tones.title else com.ta3.downloader.ui.Yt.Light
+    val grey = if (playing) tones.grey else com.ta3.downloader.ui.Yt.Grey
+    val ground = if (playing) Modifier.background(tones.ground) else Modifier
     val words: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
             Text(item.mediaMetadata.title?.toString() ?: "", fontSize = 14.sp, lineHeight = 18.sp, maxLines = 3,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = light)
             val facts = listOfNotNull(status, whenText, seconds?.takeIf { !showPicture }?.let { com.ta3.downloader.ui.formatDuration(it) }).joinToString(" · ")
             if (facts.isNotEmpty()) Text(facts, Modifier.padding(top = 3.dp), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (playing) light else com.ta3.downloader.ui.Yt.Grey)
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = grey)
         }
     }
-    if (!showPicture) { words(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp)); return }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
+    if (!showPicture) { words(Modifier.fillMaxWidth().then(ground).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp)); return }
+    Row(Modifier.fillMaxWidth().then(ground).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Box(Modifier.width(168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface)) {
             com.ta3.downloader.ui.Picture(item.mediaMetadata.artworkUri, Modifier.fillMaxSize())
-            seconds?.let { com.ta3.downloader.ui.LengthBadge(formatTime(it * 1000L), Modifier.align(Alignment.BottomEnd)) }
+            if (playing) Icon(
+                Icons.Filled.GraphicEq, null, tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp).size(width = 20.dp, height = 16.dp)
+            ) else seconds?.let { com.ta3.downloader.ui.LengthBadge(formatTime(it * 1000L), Modifier.align(Alignment.BottomEnd)) }
             if (watched > 0f) com.ta3.downloader.ui.ProgressLine(watched, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
         }
         Spacer(Modifier.width(14.dp))

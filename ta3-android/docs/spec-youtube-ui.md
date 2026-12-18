@@ -52,3 +52,21 @@ the bottom right, not to the large card, and about 450 ms after it sets off Home
 - Another app's window: the card rises and plays silently all the same. Ours too.
 - YouTube's own: never together with the card. Opened from its icon, YouTube turns its window into the video's whole page, also
   when the video was in the small player before. Ours: `PipActivity.onEnlarged`.
+
+## Still to build
+
+Measured on the same phone (2026-12-18), not built yet.
+
+**Channel page** (for our channels; show pages follow it)
+- Top bar 48 dp: back, search, ⋮. The channel's name fades into it as the page scrolls.
+- Banner 344 x 95 dp, rounded 8-12 dp; round logo 72 dp; the name large, bold and condensed; @handle; counts; a grey
+  description ending in "…more"; a full-width subscribe pill 40 dp high.
+- Text tabs, grey and white when chosen, with a 2 dp line under the chosen one. On Videos, chips 32 dp high with 8 dp corners.
+- Rows: picture 160-176 dp wide with about 12 dp corners, length badge and red progress line; title up to 3 lines, a grey line, ⋯.
+- The page slides in from the right in about 190 ms, ease-in-out. So does search.
+
+**Search**: back arrow and a round field; suggestions are rows of two lines with a 64 x 36 dp picture and ↖. (The field is built.)
+
+**⋯ menu**: 342 dp wide popup, rows 48 dp, icon 24 dp, text 52 dp from the left. (Built: `GlassMenu`.)
+
+**Stiahnuté**: nothing measured; YouTube's own Downloads or a channel's rows are the model.

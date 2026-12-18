@@ -3,6 +3,8 @@ package com.ta3.downloader.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -16,6 +18,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.GridView
@@ -138,8 +143,8 @@ fun Logo(logo: Any?, height: Dp, modifier: Modifier = Modifier) {
  * a tile never looks broken. [show]: what it opens ([showKey] or [channelKey]), into whose page the picture grows.
  */
 @Composable
-fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, badge: Boolean = true, show: String? = null, subscribed: Boolean = false) {
-    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).tilePicture(show, 8.dp).background(MaterialTheme.colorScheme.surface)) {
+fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, badge: Boolean = true, show: String? = null, subscribed: Boolean = false, corner: Dp = 8.dp) {
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(corner)).tilePicture(show, corner).background(MaterialTheme.colorScheme.surface)) {
         if (picture != null) {
             Picture(picture, Modifier.fillMaxSize())
             if (badge && logo != null) {
@@ -222,7 +227,7 @@ private fun newestPictures(files: List<com.ta3.downloader.DownloadedFile>): Map<
 /** A tile with its name and one grey line under it. [morph]: what it is in a [GridOrList], for it and for [ListRow]. */
 @Composable
 fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?, badge: Boolean = false, reserve: Boolean = false, modifier: Modifier = Modifier, show: String? = null, morph: Any? = null, subscribed: Boolean = false, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick)) {
+    Column(modifier.clip(RoundedCornerShape(8.dp)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, GlassPress, onClick = onClick)) {
         PictureTile(picture, logo, Modifier.fillMaxWidth().morphPicture(morph), badge = badge, show = show, subscribed = subscribed)
         Spacer(Modifier.height(6.dp))
         Box(Modifier.morphText(morph)) { CardText(title, subtitle, 15.sp, 19.sp, reserve) }
@@ -236,19 +241,19 @@ internal fun LengthBadge(length: String, modifier: Modifier = Modifier) = Text(
     modifier = modifier.padding(8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp)
 )
 
-/** A list row: small picture (or logo), name, grey line, arrow. */
+/** A list row: small picture (or logo), name, grey line, arrow. [wide]: YouTube's row, a 160 dp picture with 12 dp corners. */
 @Composable
 fun ListRow(
     picture: String?, logo: Any?, title: String, subtitle: String?, logoOnly: Boolean = false,
     /** For a video: a second grey line, and its length on the picture; it plays, so it has no arrow. */
-    detail: String? = null, length: String? = null, arrow: Boolean = true, show: String? = null, morph: Any? = null, onClick: () -> Unit
+    detail: String? = null, length: String? = null, arrow: Boolean = true, wide: Boolean = false, show: String? = null, morph: Any? = null, onClick: () -> Unit
 ) {
     // a channel without a logo of its own shows its first word in the logo's place
     val noLogo: @Composable () -> Unit = {
         Text(title.split(" ").first(), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, color = MaterialTheme.colorScheme.onBackground)
     }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, GlassPress, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = if (arrow) Alignment.CenterVertically else Alignment.Top
     ) {
         if (logoOnly) {
@@ -257,7 +262,7 @@ fun ListRow(
             }
         } else {
             Box {
-                PictureTile(picture, logo, Modifier.width(if (arrow) 112.dp else 128.dp).morphPicture(morph), badge = false, show = show)
+                PictureTile(picture, logo, Modifier.width(if (wide) 160.dp else if (arrow) 112.dp else 128.dp).morphPicture(morph, if (wide) 12.dp else 8.dp), badge = false, show = show, corner = if (wide) 12.dp else 8.dp)
                 if (length != null) LengthBadge(length, Modifier.align(Alignment.BottomEnd))
             }
         }
@@ -274,22 +279,30 @@ fun ListRow(
 
 /** The white full-width "Prehrať všetko" of a channel page and of Stiahnuté. */
 @Composable
-fun PlayAllButton(loading: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun PlayAllButton(loading: Boolean = false, modifier: Modifier = Modifier, pill: Boolean = false, onClick: () -> Unit) {
+    if (pill) {
+        PillButton(if (loading) "Načítavam…" else "Prehrať všetko", modifier, enabled = !loading, icon = {
+            if (loading) CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+            else Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }, onClick = onClick)
+        return
+    }
     Button(
         onClick = onClick,
         enabled = !loading,
-        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp),
-        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = if (pill) 40.dp else 50.dp),
+        shape = RoundedCornerShape(if (pill) 20.dp else 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.White, contentColor = Color.Black,
             disabledContainerColor = Color.White.copy(alpha = 0.7f), disabledContentColor = Color.Black
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (pill) 0.dp else 10.dp)
     ) {
-        if (loading) CircularProgressIndicator(Modifier.size(22.dp), color = Color.Black, strokeWidth = 2.dp)
-        else Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
+        if (loading) CircularProgressIndicator(Modifier.size(if (pill) 18.dp else 22.dp), color = Color.Black, strokeWidth = 2.dp)
+        else Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(if (pill) 20.dp else 26.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (loading) "Načítavam…" else "Prehrať všetko", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+        Text(if (loading) "Načítavam…" else "Prehrať všetko", fontSize = if (pill) 14.sp else 17.sp, lineHeight = if (pill) 20.sp else 22.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -375,8 +388,9 @@ fun ListHeading(title: String, modifier: Modifier = Modifier, button: @Composabl
 val UnderListHeading = 16.dp
 
 /**
- * A channel made of shows: its picture on top, into which its tile grew, name and logo, "Prehrať všetko", then its shows
- * as a grid or list.
+ * A channel made of shows, in YouTube's channel layout: a top bar (back, the name once it has scrolled up, ⋮), the banner
+ * the channel's tile grew into, round logo with the name, "Prehrať všetko" as a pill, sort chips, then its shows as rows
+ * or a grid.
  */
 @Composable
 fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
@@ -398,18 +412,19 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     // a newer one that comes while the page is open waits for the next visit
     val kept = remember(tab) { mutableStateOf<String?>(null) }
     val picture = kept.value ?: channelPicture(tab, vm, state)?.also { kept.value = it }
-    val hero: @Composable () -> Unit = { Box(Modifier.morphSame("hero")) { ShowHero(picture, logoFor = shows.firstOrNull()?.name.orEmpty(), video = { HeroVideo(tab) { vm.newestOf(tab) } }) } }
+    val name = channelName(tab)
+    val banner: @Composable () -> Unit = { Box(Modifier.morphSame("hero").padding(bottom = 16.dp)) { ChannelBanner(picture, logo) } }
+    val chips = rememberPills()
     val header: @Composable (Dp) -> Unit = { pad ->
-        Column(Modifier.fillMaxWidth().padding(horizontal = pad).morphSame("header")) {
-            LogoHeading(logo, channelName(tab), showCount(shows.size)) {
-                channelAt(tab)?.feed?.let { feed -> SyncFeedButton(syncing = state.feedSyncing == feed.key) { vm.syncFeed(tab) } }
-            }
-            PlayAllButton(loading = state.playAllLoading == tab) { vm.playChannel(context, tab) }
-            UnderPlay { Text("Všetky relácie spolu, od najnovšej", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            ListHeading("Relácie") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ShowsSortButton(state.showsSort, vm::setShowsSort)
-                    GridToggle(state.gridView, vm::setGridView)
+        Column(Modifier.fillMaxWidth().morphSame("header")) {
+            PageHeader(logo, name, showCount(shows.size), Modifier.padding(horizontal = pad))
+            PlayAllButton(loading = state.playAllLoading == tab, pill = true, modifier = Modifier.padding(horizontal = pad).padding(top = 16.dp)) { vm.playChannel(context, tab) }
+            Row(
+                Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = pad),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(ShowsSort.NEWEST to "Najnovšie", ShowsSort.NAME_ASC to "A–Z", ShowsSort.NAME_DESC to "Z–A").forEach { (s, label) ->
+                    Pill(label, s == state.showsSort, { vm.setShowsSort(s) }, chips)
                 }
             }
         }
@@ -417,34 +432,120 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     val asGrid = LocalScroll.current.grid("channel:${tab.name}")
     val asList = LocalScroll.current.list("channel:${tab.name}:list")
     KeepPlace(state.gridView, asGrid, asList)
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR
+    // the name comes into the top bar as the one under the banner goes up under it
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val nameAt = with(density) { 96.dp.toPx() }
+    val nameFade by remember(state.gridView, asGrid, asList) {
+        derivedStateOf {
+            val (i, offset) = if (state.gridView) asGrid.firstVisibleItemIndex to asGrid.firstVisibleItemScrollOffset
+                else asList.firstVisibleItemIndex to asList.firstVisibleItemScrollOffset
+            nameFade(i, offset, nameAt)
+        }
+    }
+    var menu by remember { mutableStateOf(false) }
     Box(modifier.fillMaxSize()) {
         GridOrList(state.gridView, Modifier.fillMaxSize()) { grid -> if (grid) {
             LazyVerticalGrid(
                 state = asGrid,
                 columns = GridCells.Adaptive(160.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = bar + 8.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "hero", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.edgeToEdge(16.dp)) { hero() } }
+                item(key = "hero", span = { GridItemSpan(maxLineSpan) }) { banner() }
                 item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header(0.dp) }
                 items(shows, key = { it.name }) { ref ->
                     TileWithText(
-                        picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null, modifier = Modifier.padding(top = UnderListHeading),
+                        picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null, modifier = Modifier.padding(top = 16.dp),
                         show = showKey(ref.channel, ref.name), morph = ref.name, subscribed = subscribedTo(ref)
                     ) { vm.openShow(ref) }
                 }
             }
         } else {
-            LazyColumn(state = asList, contentPadding = PaddingValues(bottom = 24.dp)) {
-                item(key = "hero") { hero() }
+            LazyColumn(state = asList, contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp)) {
+                item(key = "hero") { Box(Modifier.padding(horizontal = 16.dp)) { banner() } }
                 item(key = "header") { header(16.dp) }
                 items(shows, key = { it.name }) { ref ->
-                    ListRow(picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = null, show = showKey(ref.channel, ref.name), morph = ref.name) { vm.openShow(ref) }
+                    ListRow(
+                        picture = showPicture(ref, state), logo = logo, title = ref.title, subtitle = if (subscribedTo(ref)) "Odoberané" else null,
+                        arrow = false, wide = true, show = showKey(ref.channel, ref.name), morph = ref.name
+                    ) { vm.openShow(ref) }
                 }
             }
         } }
-        val scrolled by remember(state.gridView, asGrid, asList) { derivedStateOf { (if (state.gridView) asGrid.firstVisibleItemIndex else asList.firstVisibleItemIndex) > 0 } }
-        BackOnPicture(scrolled, channelName(tab)) { vm.back() }
+        ChannelTopBar(name, { nameFade }, onBack = { vm.back() }) {
+            Box {
+                GlassIcon(Icons.Filled.MoreVert, "Ďalšie možnosti") { menu = true }
+                GlassMenu(menu, { menu = false }, listOfNotNull(
+                    channelAt(tab)?.feed?.let { feed ->
+                        if (state.feedSyncing == feed.key) null else MenuAction(Icons.Filled.Refresh, "Synchronizovať") { vm.syncFeed(tab) }
+                    },
+                    if (state.gridView) MenuAction(Icons.Outlined.ViewAgenda, "Zobraziť ako zoznam") { vm.setGridView(false) }
+                    else MenuAction(Icons.Outlined.GridView, "Zobraziť ako mriežku") { vm.setGridView(true) }
+                ))
+            }
+        }
+    }
+}
+
+/** Under the status bar: back, the page's name (once [nameShown] is up) and what [actions] puts at the end. */
+internal val TOP_BAR = 48.dp
+
+@Composable
+internal fun BoxScope.ChannelTopBar(title: String, nameShown: () -> Float, onBack: () -> Unit, actions: @Composable () -> Unit) {
+    Row(
+        Modifier.align(Alignment.TopStart).fillMaxWidth().background(Yt.Page).statusBarsPadding().height(TOP_BAR).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", onClick = onBack)
+        Text(
+            title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp).graphicsLayer { alpha = nameShown() }
+        )
+        actions()
+    }
+}
+
+/**
+ * A banner in YouTube's shape (344 x 95 dp): the picture its tile grew into, or the logo where there is none. [pending]: the
+ * picture is still being looked up (a loader keeps its place); [standIn]: the tile's picture, kept until this one is there.
+ */
+@Composable
+internal fun ChannelBanner(picture: String?, logo: Any?, pending: Boolean = false, standIn: String? = null) {
+    val waited = remember { pending && picture == null }
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(344f / 95f).clip(RoundedCornerShape(12.dp)).pagePicture(12.dp).background(Yt.Glass),
+        contentAlignment = Alignment.Center
+    ) {
+        key(picture) {
+            when {
+                picture != null -> Picture(picture, Modifier.fillMaxSize(), loaderAtOnce = waited, standIn = standIn)
+                standIn != null && (pending || waited) -> Picture(standIn, Modifier.fillMaxSize())
+                pending -> PictureLoader(Modifier.fillMaxSize())
+                else -> Logo(logo, 40.dp)
+            }
+        }
+    }
+}
+
+/** How far the name has come into the top bar: the header (item 1) has gone up under it, [at] px of it. */
+internal fun nameFade(index: Int, offset: Int, at: Float) = when {
+    index >= 2 -> 1f
+    index == 1 -> ((offset - at * 0.5f) / (at * 0.5f)).coerceIn(0f, 1f)
+    else -> 0f
+}
+
+/** The round logo with the name and one grey line beside it, as at the top of a channel's page. [trailing] ends the row. */
+@Composable
+internal fun PageHeader(logo: Any?, title: String, meta: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        ChannelCircle(logo, title, null, 72.dp)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(meta, fontSize = 14.sp, lineHeight = 20.sp, color = Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
     }
 }
 

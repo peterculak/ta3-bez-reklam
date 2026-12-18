@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,20 +115,21 @@ fun ShowPage(
     val kept = remember(showName) { mutableStateOf<String?>(null) }
     val picture = kept.value ?: (state.showPictures[showName] ?: sorted.firstNotNullOfOrNull { it.thumbnailUrl })?.also { kept.value = it }
     cards.topPicture = picture
-    val newest = rememberNewest(showName, sorted)
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR
+    val nameAt = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    val nameShown by remember(listState) { derivedStateOf { nameFade(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, nameAt) } }
+    var searching by rememberSaveable(listKey) { mutableStateOf(query.isNotEmpty()) }
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().cardsPage(cards),
-            contentPadding = PaddingValues(bottom = 120.dp)
+            contentPadding = PaddingValues(top = bar + 8.dp, bottom = 120.dp)
         ) {
-            item(key = "hero") { ShowHero(picture, logoFor = showName, pending = loading && episodes.isEmpty()) { ShowHighlights(showName, newest, state, cards) } }
+            item(key = "hero") { Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) { ChannelBanner(picture, logo, pending = loading && episodes.isEmpty()) } }
             item(key = "head") {
                 val meta = listOfNotNull(channel.takeIf { it.isNotBlank() }, if (loading && episodes.isEmpty()) null else episodeCount(episodes.size)).joinToString(" · ")
-                Box(Modifier.padding(horizontal = 16.dp)) {
-                    LogoHeading(logo, title, meta, trailing = {
-                        if (subscribed != null && onSubscribe != null) SubscribeIconButton(subscribed, onSubscribe)
-                    })
+                PageHeader(logo, title, meta, Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                    if (subscribed != null && onSubscribe != null) SubscribeIconButton(subscribed, onSubscribe)
                 }
             }
             when {
@@ -144,7 +147,8 @@ fun ShowPage(
                     showEpisodes(
                         sorted, state, cards, showTitle = title, afterLoading = waited,
                         onDownload = onDownload, onCancelDownload = onCancelDownload,
-                        search = EpisodeSearch(query, onQuery)
+                        search = EpisodeSearch(query, onQuery, searching),
+                        channel = channel, logo = logo
                     )
                     if (onLoadMoreEpisodes != null && hasMoreEpisodes && episodes.isNotEmpty()) {
                         item(key = "more") {
@@ -159,8 +163,11 @@ fun ShowPage(
                 }
             }
         }
-        val scrolled by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-        BackOnPicture(scrolled, title, onBack)
+        ChannelTopBar(title, { nameShown }, onBack) {
+            GlassIcon(if (searching) Icons.Default.Close else Icons.Default.Search, if (searching) "Zavrieť hľadanie" else "Hľadať epizódy") {
+                if (searching) onQuery(""); searching = !searching
+            }
+        }
     }
 }
 
@@ -179,7 +186,7 @@ internal fun ShowHighlights(show: Any, newest: Episode?, state: UiState, cards: 
 }
 
 /** The search box behind the "Epizódy" heading's icon. */
-class EpisodeSearch(val query: String, val onQuery: (String) -> Unit)
+class EpisodeSearch(val query: String, val onQuery: (String) -> Unit, val open: Boolean)
 
 /** "1 epizóda", "3 epizódy", "20 epizód" */
 fun episodeCount(n: Int): String = "$n " + when (n) { 1 -> "epizóda"; in 2..4 -> "epizódy"; else -> "epizód" }
@@ -200,6 +207,9 @@ internal fun LazyListScope.showEpisodes(
     onShare: ((Episode) -> Unit)? = null,
     search: EpisodeSearch? = null,
     afterLoading: Boolean = false,
+    /** What the cards' panels say: the channel and its logo. */
+    channel: String = "",
+    logo: Any? = null,
     belowPlay: LazyListScope.() -> Unit = {}
 ) {
     // while searching, the list is the matches; the play button still plays the show from its newest
@@ -212,7 +222,7 @@ internal fun LazyListScope.showEpisodes(
     }
     if (episodes.isNotEmpty() && search?.query.isNullOrEmpty()) item(key = "play") { PlayNewest(episodes, state) }
     belowPlay()
-    item(key = "rows-header") { EpisodesHeading(search) }
+    if (search?.open == true) item(key = "rows-header") { EpisodeSearchField(search) }
     if (episodes.isEmpty()) {
         item(key = "no-match") {
             Text("Nič sa nenašlo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp,
@@ -226,6 +236,7 @@ internal fun LazyListScope.showEpisodes(
         ShowEpisodeRow(
             episode = episode,
             title = remember(episode.title, showTitle) { episodeTitle(episode.title, showTitle) },
+            channel = channel, logo = logo,
             file = state.downloadedFiles.firstOrNull { it.episodeUrl == episode.url },
             active = state.activeDownloads[episode.url],
             cards = cards,
@@ -370,7 +381,7 @@ internal fun SubscribeIconButton(subscribed: Boolean, onClick: () -> Unit, onPic
             })
         }
     }
-    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
+    TapTarget(onClick, size = 44.dp) {
         androidx.compose.animation.Crossfade(subscribed, animationSpec = Motion.touched(), label = "subscribe bell") { on ->
             Icon(
                 if (on) Icons.Filled.Notifications else Icons.Outlined.Notifications,
@@ -404,42 +415,17 @@ internal fun GhostLine(line: androidx.compose.ui.unit.TextUnit, width: Float) {
  */
 fun LazyListScope.episodesLoading() {
     item(key = "play") {
-        Column(Modifier.padding(horizontal = 16.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             PlayButton("Prehrať najnovšiu", enabled = false) {}
             UnderPlay { GhostLine(12.sp, 0.5f) }
         }
     }
-    item(key = "rows-header") { EpisodesHeading(null) }
-    items(2, key = { "ghost$it" }) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
-                PictureLoader(Modifier.fillMaxSize())
-            }
-            Spacer(Modifier.height(10.dp))
-            Spacer(Modifier.height(2.dp))
-            GhostLine(TitleLine, 0.7f)
-            Spacer(Modifier.height(4.dp))
-            GhostLine(MetaLine, 0.35f)
-        }
-    }
+    items(2, key = { "ghost$it" }) { GhostCard() }
 }
 
 @Composable
-private fun PlayButton(label: String, enabled: Boolean = true, onClick: () -> Unit) = Button(
-    onClick = onClick,
-    enabled = enabled,
-    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-    shape = RoundedCornerShape(8.dp),
-    colors = ButtonDefaults.buttonColors(
-        containerColor = Color.White, contentColor = Color.Black,
-        disabledContainerColor = Color.White.copy(alpha = 0.7f), disabledContentColor = Color.Black
-    ),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-) {
-    Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(26.dp))
-    Spacer(Modifier.width(8.dp))
-    Text(label, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
-}
+private fun PlayButton(label: String, enabled: Boolean = true, onClick: () -> Unit) =
+    PillButton(label, enabled = enabled, icon = { Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(20.dp).padding(end = 0.dp)); Spacer(Modifier.width(8.dp)) }, onClick = onClick)
 
 /**
  * Prime's Play: a white full-width button ("Prehrať najnovšiu" / "Pokračovať"), and when part-watched a progress bar
@@ -458,7 +444,7 @@ private fun PlayNewest(episodes: List<Episode>, state: UiState) {
     }
     val resuming = resumeMs > 0
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         PlayButton(if (resuming) "Pokračovať" else "Prehrať najnovšiu") { Playback.playShow(context, episodes, state.downloadedFiles, 0) }
         val left: (@Composable RowScope.() -> Unit)? = if (resuming && totalMs > resumeMs) ({
             ProgressLine(resumeMs.toFloat() / totalMs, Modifier.weight(1f), white = true)
@@ -474,43 +460,28 @@ private fun PlayNewest(episodes: List<Episode>, state: UiState) {
     }
 }
 
-/** "Epizódy" with a search icon on the right; the icon opens a search field in place. */
+/** The search field the top bar's icon opens, in place above the episodes. */
 @Composable
-private fun EpisodesHeading(search: EpisodeSearch?) {
-    var open by remember { mutableStateOf(!search?.query.isNullOrEmpty()) }
-    // the first row brings 10 dp of its own
-    Column(Modifier.fillMaxWidth().padding(bottom = UnderListHeading - 10.dp)) {
-        ListHeading("Epizódy", Modifier.padding(horizontal = 16.dp)) {
-            if (search != null) {
-                IconButton(onClick = { if (open) search.onQuery(""); open = !open }) {
-                    Icon(if (open) Icons.Default.Close else Icons.Default.Search, if (open) "Zavrieť hľadanie" else "Hľadať epizódy",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+private fun EpisodeSearchField(search: EpisodeSearch) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (search.query.isEmpty()) focus.requestFocus() }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            .clip(RoundedCornerShape(20.dp)).background(Yt.Glass).heightIn(min = 40.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.Search, null, tint = Yt.Grey, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            value = search.query, onValueChange = search.onQuery, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Yt.Light),
+            cursorBrush = SolidColor(Yt.Light),
+            modifier = Modifier.weight(1f).focusRequester(focus),
+            decorationBox = { inner ->
+                if (search.query.isEmpty()) Text("Hľadať v epizódach", color = Yt.Grey, fontSize = 14.sp)
+                inner()
             }
-        }
-        if (search != null && open) {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { if (search.query.isEmpty()) focus.requestFocus() }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp)
-                    .clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = search.query, onValueChange = search.onQuery, singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f).focusRequester(focus),
-                    decorationBox = { inner ->
-                        if (search.query.isEmpty()) Text("Hľadať v epizódach", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                        inner()
-                    }
-                )
-            }
-        }
+        )
     }
 }
 
@@ -519,6 +490,8 @@ private fun EpisodesHeading(search: EpisodeSearch?) {
 private fun ShowEpisodeRow(
     episode: Episode,
     title: String,
+    channel: String,
+    logo: Any?,
     file: DownloadedFile?,
     active: ActiveDownload?,
     cards: PageCards?,
@@ -595,31 +568,15 @@ private fun ShowEpisodeRow(
         .background(if (playing && video == null) accent.copy(alpha = 0.10f) else Color.Transparent)
 
     if (cards != null && video != null && picture != null) {
-        // Prime's episode card: the picture full width, then title, "length · date" and the download button beside them
-        val touched by remember(cards, episode.url) { derivedStateOf { cards.touched == episode.url } }
-        val chosen = touched || playing || com.ta3.downloader.player.CardPreview.takeover?.ids == ids
-        Column(Modifier.cardGround(video, groundOf, chosen).then(rowModifier).underFinger(cards, episode.url).padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface)) {
-                Picture(picture.address, Modifier.fillMaxSize(), loaderAtOnce = loaderAtOnce && picture.before == null, standIn = picture.before)
-                com.ta3.downloader.player.CardVideoView(video)
-                // news pictures carry captions, so only the playing one gets a mark on it
-                if (playing) Icon(
-                    Icons.Filled.GraphicEq, null, tint = Color.White,
-                    modifier = Modifier.align(Alignment.Center).size(44.dp).clip(CircleShape).background(accent).padding(6.dp)
-                )
-                if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
-                CardSigns(cards, video)
-            }
-            Spacer(Modifier.height(10.dp))
-            Row {
-                Column(Modifier.weight(1f).padding(top = 2.dp)) {
-                    titleText()
-                    Spacer(Modifier.height(4.dp))
-                    facts()
-                }
-                Box(Modifier.offset(x = 10.dp)) { DownloadState(file != null, active, onDownload, onCancel, kind = kind) }
-            }
+        // the same card as on Home, and it does the same when tapped
+        val scope = rememberCoroutineScope()
+        val actions = remember(onDownload, onCancel, episode) {
+            FeedActions(
+                onDownload = { onDownload?.invoke() }, onCancel = { onCancel() }, onShare = { scope.launch { shareVideo(context, it) } },
+                onShow = null, onChannel = null
+            )
         }
+        FeedCard(episode, title, channel, logo, file, active, cards, actions, onLift = null, onPlay = onPlay)
     } else {
         Row(rowModifier.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
             Column(Modifier.weight(1f).padding(top = 2.dp)) {
@@ -658,7 +615,7 @@ internal fun DownloadState(
     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
         when {
             active != null && active.status != DownloadStatus.DONE && active.status != DownloadStatus.FAILED ->
-                IconButton(onClick = onCancel) {
+                TapTarget(onCancel, size = 44.dp) {
                     if (active.status == DownloadStatus.DOWNLOADING) {
                         CircularProgressIndicator(progress = { active.progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp,
                             trackColor = if (onPicture) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceVariant)
@@ -674,7 +631,7 @@ internal fun DownloadState(
                     if (kind != null) Text(kind, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.primary)
                 }
             onDownload != null ->
-                IconButton(onClick = onDownload) {
+                TapTarget(onDownload, size = 44.dp) {
                     Icon(Icons.Outlined.FileDownload, "Stiahnuť", modifier = Modifier.size(24.dp),
                         tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else Yt.Light)
                 }

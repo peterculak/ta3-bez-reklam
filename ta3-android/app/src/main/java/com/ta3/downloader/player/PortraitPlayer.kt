@@ -291,14 +291,15 @@ private fun EpisodesSheet(
     head: @Composable () -> Unit, note: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit
 ) {
     val listState = rememberLazyListState()
-    val playingId = items.getOrNull(current)?.mediaId
-    LaunchedEffect(playingId) { listState.scrollToItem(0) }
-    val next = remember(items, current) { (items.indices.filter { it > current } + items.indices.filter { it < current }) }
+    // the list stays as it is whichever episode is picked: only the highlight moves (as in YouTube's playlist); it is put
+    // back on top only when the queue itself is another
+    LaunchedEffect(items.size, items.firstOrNull()?.mediaId) { listState.scrollToItem(0) }
+    val next = remember(items) { items.indices.toList() }
     LazyColumn(Modifier.pullsPlayer(listState), state = listState, userScrollEnabled = !scope.focused, contentPadding = PaddingValues(bottom = scope.bottomPadding)) {
         item(key = "head") { head() }
         note?.let { item(key = "note") { it() } }
         items(next.size, key = { "${next[it]}|${items[next[it]].mediaId}" }) { n ->
-            EpisodeRow(items[next[n]], playing = false, tick = tick, showPicture = showPictures) { onPick(next[n]) }
+            EpisodeRow(items[next[n]], playing = next[n] == current, tick = tick, showPicture = showPictures) { onPick(next[n]) }
         }
     }
 }

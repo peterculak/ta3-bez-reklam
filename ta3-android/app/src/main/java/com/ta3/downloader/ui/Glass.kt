@@ -12,6 +12,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -73,11 +77,17 @@ object Yt {
  * What a touched button does: a light ground fills in 100 ms; let go, it drains in about 400 ms while a thin edge, as of
  * glass, stays a little longer. A quick tap shows all of it.
  */
-object GlassPress : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = GlassPressNode(interactionSource)
-    override fun equals(other: Any?) = other === this
-    override fun hashCode() = 1
+class GlassPressOf(private val tint: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = GlassPressNode(interactionSource, tint)
+    override fun equals(other: Any?) = other is GlassPressOf && other.tint == tint
+    override fun hashCode() = tint.hashCode()
 }
+
+/** The touch on anything dark. */
+val GlassPress = GlassPressOf(Color.White)
+
+/** The touch on a white button, where a lighter ground wouldn't show: the ground goes grey instead. */
+val GlassPressDark = GlassPressOf(Color.Black)
 
 private const val PRESS_IN_MS = 100
 private const val PRESS_OUT_MS = 400
@@ -85,7 +95,7 @@ private const val EDGE_OUT_MS = 480
 private const val PRESS_FILL = 0.19f
 private const val PRESS_EDGE = 0.22f
 
-private class GlassPressNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
+private class GlassPressNode(private val source: InteractionSource, private val tint: Color) : Modifier.Node(), DrawModifierNode {
     private val fill = Animatable(0f)
     private val edge = Animatable(0f)
 
@@ -118,10 +128,10 @@ private class GlassPressNode(private val source: InteractionSource) : Modifier.N
         val f = fill.value; val e = edge.value
         if (f == 0f && e == 0f) return
         val round = CornerRadius(minOf(size.minDimension / 2f, 20.dp.toPx()))
-        if (f > 0f) drawRoundRect(Color.White, cornerRadius = round, alpha = f * PRESS_FILL)
+        if (f > 0f) drawRoundRect(tint, cornerRadius = round, alpha = f * PRESS_FILL)
         if (e > 0f) {
             val w = 1.dp.toPx()
-            drawRoundRect(Color.White, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), round, Stroke(w), alpha = e * PRESS_EDGE)
+            drawRoundRect(tint, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), round, Stroke(w), alpha = e * PRESS_EDGE)
         }
     }
 }
@@ -182,4 +192,30 @@ fun Modifier.glass(b: Backdrop, top: () -> Float) = drawBehind {
         drawLayer(b.blurred)
     }
     if (blurs) drawRect(Yt.Page, alpha = 0.8f)
+}
+
+
+/** YouTube's white pill button (Subscribe's shape): 40 dp high, answering a finger as the rest of the app does. */
+@Composable
+fun PillButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, icon: @Composable () -> Unit = {}, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = if (enabled) 1f else 0.7f))
+            .clickable(remember { MutableInteractionSource() }, GlassPressDark, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
+        Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Color.Black, maxLines = 1)
+    }
+}
+
+/** A round 40 dp tap target that answers a finger as YouTube's icons do; [content] is drawn in it. */
+@Composable
+fun TapTarget(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 40.dp, enabled: Boolean = true, content: @Composable () -> Unit) {
+    Box(
+        modifier.size(size).clip(CircleShape).clickable(remember { MutableInteractionSource() }, GlassPress, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
 }

@@ -47,16 +47,20 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
 
     val picture = detail?.backdropUrl ?: state.showPictures["joj:${show.id}"]
     cards.topPicture = picture
-    val newest = rememberNewest(show.id, sortedEpisodes)
+    val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR
+    val nameAt = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    val nameShown by remember(listState) { derivedStateOf { nameFade(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, nameAt) } }
     Box(modifier.fillMaxSize().background(bg)) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().cardsPage(cards), contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().cardsPage(cards), contentPadding = PaddingValues(top = bar + 8.dp, bottom = 120.dp)) {
             // keyed on the show so the previous show's picture never lingers while the next loads
             item(key = "hero:${show.id}") {
-                ShowHero(picture = picture, logoFor = "joj", pending = !state.jojDetailDone, standIn = show.posterUrl) { ShowHighlights(show.id, newest, state, cards) }
+                Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                    ChannelBanner(picture, com.ta3.downloader.R.drawable.logo_joj, pending = !state.jojDetailDone, standIn = show.posterUrl)
+                }
             }
             item(key = "head") {
                 Column {
-                    Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(null, show.title, "JOJ", word = "JOJ") }
+                    PageHeader(com.ta3.downloader.R.drawable.logo_joj, show.title, "JOJ", Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp))
                     ShowDescription(detail?.description, pending = !state.jojDetailDone)
                 }
             }
@@ -87,6 +91,7 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
                 else -> {
                     showEpisodes(
                         sortedEpisodes, state, cards, showTitle = show.title, afterLoading = waited,
+                        channel = "JOJ", logo = com.ta3.downloader.R.drawable.logo_joj,
                         onDownload = { viewModel.startDownload(it) },
                         onCancelDownload = { viewModel.cancelDownload(it) },
                         onShare = { viewModel.shareEpisode(context, it) }
@@ -120,8 +125,6 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
             ) { Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Hore") }
         }
 
-        // back stays put; once the picture is gone it sits in a solid bar with the show's name
-        val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-        BackOnPicture(scrolled, show.title) { viewModel.backToJojShows() }
+        ChannelTopBar(show.title, { nameShown }, { viewModel.backToJojShows() }) {}
     }
 }

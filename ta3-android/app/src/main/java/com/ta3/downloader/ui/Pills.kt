@@ -85,7 +85,7 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
                 )
             }
             .clip(RoundedCornerShape(round))
-            .clickable(onClick = onClick)
+            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, if (selected && !glass) GlassPressDark else GlassPress, onClick = onClick)
             .padding(horizontal = if (glass) 10.dp else 12.dp, vertical = if (glass) 3.dp else 5.dp)
             .wrapContentHeight()
     )

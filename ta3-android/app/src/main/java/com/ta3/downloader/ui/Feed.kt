@@ -95,7 +95,7 @@ class FeedActions(
 internal fun FeedCard(
     episode: Episode, title: String, channel: String, logo: Any?, file: DownloadedFile?, active: ActiveDownload?,
     cards: PageCards, actions: FeedActions, modifier: Modifier = Modifier,
-    onLift: (at: Long, address: String, sound: Boolean) -> Unit, onPlay: (at: Long?, address: String?) -> Unit
+    onLift: ((at: Long, address: String, sound: Boolean) -> Unit)?, onPlay: (at: Long?, address: String?) -> Unit
 ) {
     val context = LocalContext.current
     val changes by PlaybackPositions.changes.collectAsState()
@@ -115,7 +115,8 @@ internal fun FeedCard(
     val touched by remember(cards, episode.url) { derivedStateOf { cards.touched == episode.url } }
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
-    com.ta3.downloader.player.LiftsAfterAWhile(cards, video, episode, file, held = menu, onLift)
+    // [onLift] null: this page's cards don't rise into the large card (only Home's do)
+    if (onLift != null) com.ta3.downloader.player.LiftsAfterAWhile(cards, video, episode, file, held = menu, onLift)
     Column(
         modifier.fillMaxWidth().padding(bottom = FEED_GAP)
             .combinedClickable(

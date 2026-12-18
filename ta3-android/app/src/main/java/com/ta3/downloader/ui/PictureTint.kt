@@ -3,6 +3,7 @@ package com.ta3.downloader.ui
 import android.content.Context
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -49,6 +50,21 @@ object PictureTint {
     }
 
     private const val HUES = 24
+}
+
+/**
+ * What the row of the video that is playing looks like in YouTube's playlist: its ground nearly black, its title nearly white
+ * and its grey lighter, all three of the hue of the video's picture (sampled on the phone: teal picture, `#070C0C`, `#E5FEFF`,
+ * `#A3CACC`). A picture without a hue gives YouTube's plain `#080808`, `#F1F1F1` and `#AAAAAA`.
+ */
+class PlayingTones(val ground: Color, val title: Color, val grey: Color)
+
+fun playingTones(tint: Color?): PlayingTones {
+    if (tint == null || tint == PictureTint.plain) return PlayingTones(Color(0xFF080808), Yt.Light, Yt.Grey)
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(tint.toArgb(), hsv)
+    val h = hsv[0]
+    return PlayingTones(Color.hsl(h, 0.26f, 0.037f), Color.hsl(h, 1f, 0.95f), Color.hsl(h, 0.28f, 0.72f))
 }
 
 /** [PictureTint] of the picture at [address]; null until it is known. */
