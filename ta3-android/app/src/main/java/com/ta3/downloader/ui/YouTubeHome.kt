@@ -117,7 +117,8 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
                     else foundList(
                         // a refresh leaves the cards as they are until the new ones are here
                         found.copy(loading = false), cards, actions, state, found.query, "YouTube", nothing = "YouTube tu teraz nič nemá",
-                        onRetry = { vm.loadYtFeed(view.feed!!, again = true) }, onMore = { vm.moreYtFeed(view.feed!!) }
+                        onRetry = { vm.loadYtFeed(view.feed!!, again = true) }, onMore = { vm.moreYtFeed(view.feed!!) },
+                        onShort = { com.ta3.downloader.player.ShortsPage.show(it, view.feed!!) }
                     ) { Playback.playFound(context, it, found.videos, state.downloadedFiles) }
                 }
             }

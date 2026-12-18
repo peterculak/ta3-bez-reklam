@@ -325,7 +325,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
     val inFront by remember(cards, episode.url) { derivedStateOf { cards.front == episode.url } }
     val beside by remember(cards, episode.url) { derivedStateOf { episode.url in cards.beside } }
     val calm = LocalScreenShown.current && lifecycle.isAtLeast(Lifecycle.State.STARTED) &&
-        !PlayerStage.pageShown && !PlayerPage.open && CardPreview.takeover == null && Tv.device == null &&
+        !PlayerStage.pageShown && !PlayerPage.covers && CardPreview.takeover == null && Tv.device == null &&
         !PlayerStage.floats && now?.id !in ids
     if (!video.soundOnly && isPodcast(episode)) video.soundOnly = true
     // online only on the networks the user lets it, and for a download of the sound only if its video is wanted at all
@@ -429,7 +429,7 @@ private suspend fun ExoPlayer.fadeVolume(to: Float) =
     androidx.compose.animation.core.animate(volume, to, animationSpec = tween(Motion.SHORT3)) { v, _ -> volume = v }
 
 /** No sound, and other apps may have theirs. */
-private fun ExoPlayer.silence() { volume = 0f; setAudioAttributes(CARD_SOUND, false); setHandleAudioBecomingNoisy(false) }
+internal fun ExoPlayer.silence() { volume = 0f; setAudioAttributes(CARD_SOUND, false); setHandleAudioBecomingNoisy(false) }
 
 /**
  * Tells [cards] of a finger on the card of [url] from the moment it lands, also one that lands to stop the list. (A click's

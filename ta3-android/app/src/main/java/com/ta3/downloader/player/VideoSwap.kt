@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.runtime.Composable
@@ -206,11 +207,12 @@ private enum class Mode { SEEK, WAIT, RUN, PAUSED }
 
 /**
  * The online picture, on top of the still picture. It is on screen (invisible) from the start, so the stream has
- * a surface to decode into while it gets in step, and fades in once it is.
+ * a surface to decode into while it gets in step, and fades in once it is. [fillUpTo]: a picture as narrow as this (width to
+ * height) fills the height and loses something at its sides; others lie in the middle, whole.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null, playing: Boolean = false, onView: (android.view.TextureView) -> Unit = {}) {
+internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null, playing: Boolean = false, fillUpTo: Float = 0f, onView: (android.view.TextureView) -> Unit = {}) {
     val player = picture.player ?: return
     var ratio by remember(player) { mutableStateOf(16f / 9f) }
     DisposableEffect(player) {
@@ -234,9 +236,17 @@ internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx -> android.view.TextureView(ctx).also { player.setVideoTextureView(it); view = it; onView(it) } },
             onRelease = { player.clearVideoTextureView(it) },
-            modifier = androidx.compose.ui.Modifier.aspectRatio(ratio)
+            modifier = if (ratio <= fillUpTo) androidx.compose.ui.Modifier.fillingHeight(ratio) else androidx.compose.ui.Modifier.aspectRatio(ratio)
         )
     }
+}
+
+/** As high as its place, or as wide where that is more; what is too much hangs over evenly at both sides. */
+private fun androidx.compose.ui.Modifier.fillingHeight(ratio: Float) = layout { m, c ->
+    val (w, h) = c.maxWidth to c.maxHeight
+    val wide = maxOf(w, kotlin.math.round(h * ratio).toInt())
+    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(wide, maxOf(h, kotlin.math.round(wide / ratio).toInt())))
+    layout(w, h) { p.place((w - p.width) / 2, (h - p.height) / 2) }
 }
 
 /**

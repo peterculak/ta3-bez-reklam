@@ -398,7 +398,14 @@ object YouTubeScraper {
     private val published = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun publishedOn(videoUrl: String): String? = published[videoUrl]
 
+    /** Whose each video looked up is: the list of Shorts doesn't say. */
+    private val uploaders = java.util.concurrent.ConcurrentHashMap<String, YtChannelRef>()
+    fun uploaderOf(videoUrl: String): YtChannelRef? = uploaders[videoUrl]
+
     private fun lookUp(videoUrl: String): StreamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl).also { info ->
+        val id = info.uploaderUrl?.substringAfter("/channel/", "")?.substringBefore('/').orEmpty()
+        if (id.isNotBlank() && !info.uploaderName.isNullOrBlank())
+            uploaders[videoUrl] = YtChannelRef(id, info.uploaderName, avatar = info.uploaderAvatars.maxByOrNull { it.width }?.url)
         info.uploadDate?.offsetDateTime()?.let {
             published[videoUrl] = it.atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate().toString()
             // a broadcast still on gives the moment it was set up
@@ -483,6 +490,7 @@ object YouTubeScraper {
             ),
             channel = channel, published = item.textualUploadDate,
             live = item.streamType == StreamType.LIVE_STREAM || item.streamType == StreamType.AUDIO_LIVE_STREAM,
+            short = item.isShortFormContent,
             from = item.uploaderUrl?.substringAfter("/channel/", "")?.takeIf { it.startsWith("UC") }
                 ?.let { YtChannelRef(it, channel, avatar = item.uploaderAvatars.maxByOrNull { a -> a.width }?.url) }
         )

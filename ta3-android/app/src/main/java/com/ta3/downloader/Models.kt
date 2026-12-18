@@ -45,6 +45,8 @@ data class FoundVideo(
     val from: YtChannelRef? = null,
     /** The upright picture of a Short. */
     val tall: String? = null,
+    /** It is a Short, also one found by a search. */
+    val short: Boolean = false,
     /** The Shorts that YouTube's list has right under it. */
     val shorts: List<FoundVideo> = emptyList()
 )

@@ -24,15 +24,18 @@ object FoundHistory {
 
     fun all(context: Context): List<FoundVideo> = try {
         val arr = JSONArray(prefs(context).getString(KEY, "[]"))
-        (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+        (0 until arr.length()).map { arr.getJSONObject(it) }.filterNot { !it.has("short") && maybeShort(fromJson(it)) }.map(::fromJson)
     } catch (e: Exception) { emptyList() }
+
+    /** Shorts don't belong in "Pokračovať" and aren't kept. An entry from before they were told apart counts as one by its length: they have 3 minutes at most, or none given. */
+    internal fun maybeShort(v: FoundVideo) = "youtube.com/" in v.episode.url && v.episode.durationSeconds <= 180
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     // "3 months ago" is not kept: it would be wrong by the time it is shown again
     private fun toJson(v: FoundVideo) = JSONObject()
         .put("url", v.episode.url).put("title", v.episode.title).put("show", v.episode.showName)
-        .put("seconds", v.episode.durationSeconds).put("thumb", v.episode.thumbnailUrl ?: "").put("channel", v.channel)
+        .put("short", v.short).put("seconds", v.episode.durationSeconds).put("thumb", v.episode.thumbnailUrl ?: "").put("channel", v.channel)
 
     private fun fromJson(o: JSONObject) = FoundVideo(
         Episode(

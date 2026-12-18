@@ -204,7 +204,7 @@ object YouTubeLists {
     private fun ofShort(v: JsonObject): FoundVideo? {
         val id = find(v.get("onTap"), "reelWatchEndpoint")?.at("videoId")?.text
         return video(id, v.at("overlayMetadata", "primaryText").words(), channel = null, published = null, seconds = 0, live = false)
-            ?.copy(tall = pictureIn(find(v.get("thumbnailViewModel"), "image")?.get("sources") ?: v.at("thumbnail", "sources")) ?: "https://i.ytimg.com/vi/$id/oar2.jpg")
+            ?.copy(short = true, tall = pictureIn(find(v.get("thumbnailViewModel"), "image")?.get("sources") ?: v.at("thumbnail", "sources")) ?: "https://i.ytimg.com/vi/$id/oar2.jpg")
     }
 
     private fun ofLockup(v: JsonObject, channel: YtChannelRef?): FoundVideo? {

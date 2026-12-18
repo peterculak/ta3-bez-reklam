@@ -296,7 +296,7 @@ object Playback {
     ) {
         found = listed
         foundFiles = downloads
-        if (!video.live) FoundHistory.record(context, video)
+        if (!video.live && !video.short) FoundHistory.record(context, video)
         val file = com.ta3.downloader.SameRecording.find(video, downloads)?.takeIf { File(it.localPath).exists() }
         start(context, listOf(file?.let(::itemFor) ?: foundItemFor(video)), 0)
     }

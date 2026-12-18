@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.ta3.downloader.player.cardsPage
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -90,11 +91,12 @@ fun DownloaderApp(viewModel: MainViewModel) {
             Column(
                 Modifier.layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (stage.tabsAlpha() > 0f) p.place(0, 0) } }
                     .graphicsLayer { alpha = stage.tabsAlpha(); translationY = size.height * stage.tabsDown() }
+                    .drawWithContent { drawContent(); com.ta3.downloader.player.ShortsPage.run { dotOnTabs() } }
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
                 BottomNav(state.dest, state.activeDownloads.values) { dest ->
-                    if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.open && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
+                    if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
                     viewModel.goTo(dest)
                 }
             }
@@ -127,7 +129,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             Screens(state, viewModel, pad)
             // under the players' pages, which cover it as they open
             Notices(
-                allowed = !stage.pageShown && !com.ta3.downloader.player.PlayerPage.open && state.movieDetail == null &&
+                allowed = !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null &&
                     com.ta3.downloader.player.CardPreview.takeover == null,
                 updates = state.dest != Dest.SETTINGS,
                 onSettings = viewModel::openPreviewSettings
@@ -139,6 +141,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             MovieDetailScreen(state, viewModel)
             com.ta3.downloader.player.PlayerStageHost(LocalBottomBar.current, viewModel::openPlayer)
             com.ta3.downloader.player.TakeoverHost()
+            com.ta3.downloader.player.ShortsHost(state, viewModel, LocalBottomBar.current)
         }
 
         state.ytRule?.let { YouTubeRuleSheet(it, state, viewModel) }

@@ -68,6 +68,33 @@ doesn't (the user's wish). Ours: Domov, Stiahnuté, and Kanály on the YouTube f
 Two by two from edge to edge, 2:3 each, 3 dp between, 12 dp outer corners, title of two lines on the picture, no heading. They are
 where YouTube's answer has them (two blocks in its first page that day).
 
+## Shorts player
+Recorded 2026-12-18 (two clips, 60-90 frames a second). Ours: `player/Shorts.kt`.
+
+- **Place:** from under the status bar (black) down to the bottom tabs, which stay. An upright video (9:16) fills that height and
+  loses a little at the sides; a square one lies whole in the middle, on black.
+- **Opening:** not out of the tile. The page stands at 40 % in the middle of the screen at once and grows to full in 300 ms,
+  cubic-bezier(0.4, 0, 0.2, 1); the list darkens behind it as it grows. The same from any tile.
+- **Back:** it shrinks towards 40 % in the middle in about 370 ms, slowly first (way = t squared), and fades meanwhile.
+  The list is at the same place.
+- **Swipe:** the page goes with the finger, title and buttons with it, the top bar stays. 3.5 dp of black between two pages.
+  Let go, it settles along 1-(1-t)^2, in 0.31 ms per dp of the way left (187 ms for 1740 px, 122 ms for 1113 px).
+  350 px (17 % of the page) at 390 px/s was enough for the next one, both ways. The next one's first frame is there as it comes in.
+  Not measured: a release without any speed (ours: the nearer page).
+- **Repeats** at the end, at once.
+- **Sideways** (seen on screenshots, not measured): a swipe to the left opens the channel's page, and Back from there leads to the same
+  Short; to the right does nothing. Ours has only the Kanál button, and Back from the channel leads to the feed.
+- **Tap:** pauses. A 73 dp dark disc with the pause sign springs up in the middle in 100 ms (a little too large first, 84 dp), stays
+  till 0.85 s and goes in 130 ms, shrinking. The line turns red with a 11 dp dot while paused.
+- **Line:** on the page's lower edge, white on grey. Dragged: red, 20 dp dot under the finger wherever it was put down, everything else
+  on the picture is gone; the video jumps when let go; the red one goes about 0.4 s later.
+- **On the picture:** back 28 dp from the left and 24 dp under the status bar. Buttons in a column 32 dp from the right, 60 dp apart,
+  the word 29 dp under its icon. Channel (31 dp picture) 65 dp and title (one line) 28 dp above the lower edge.
+
+Ours differs: the buttons are Stiahnuť, Zdieľať and Kanál; the tile's picture stands in until the video is there (YouTube's is black);
+after the last Short of a block come those of the next block in the feed, which is read on in time (the user's choice);
+Shorts are not remembered and never in "Pokračovať" (the user's wish).
+
 ## Still to build
 
 Measured on the same phone (2026-12-18), not built yet.

@@ -64,7 +64,7 @@ internal fun HeroVideo(of: Any, cards: PageCards? = null, file: DownloadedFile? 
     var done by remember(of) { mutableStateOf(false) }
     var clip by remember { mutableStateOf<Clip?>(null) }
     val on = seen && !done && LocalScreenShown.current && lifecycle.isAtLeast(Lifecycle.State.STARTED) && now == null &&
-        !PlayerStage.pageShown && !PlayerPage.open && !PlayerStage.floats && CardPreview.takeover == null && Tv.device == null && OnlineVideo.mayShow(file)
+        !PlayerStage.pageShown && !PlayerPage.covers && !PlayerStage.floats && CardPreview.takeover == null && Tv.device == null && OnlineVideo.mayShow(file)
     if (cards != null) {
         androidx.compose.runtime.SideEffect {
             cards.topSeen = seen && OnlineVideo.mayShow(file)

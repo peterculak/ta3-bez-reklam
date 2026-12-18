@@ -468,6 +468,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Bottom bar tap. Tapping the place you are on goes back to its start (Prime does the same). */
     fun goTo(dest: Dest, onYouTube: Boolean = false) {
         intoShow = false
+        if (com.ta3.downloader.player.ShortsPage.open) {
+            com.ta3.downloader.player.ShortsPage.close()
+            if (_state.value.dest == dest) return
+        }
         // the player over a tab: its own tab shows that tab again as it was; it plays on in the bar
         if (com.ta3.downloader.player.PlayerPage.open) {
             com.ta3.downloader.player.PlayerPage.open = false
@@ -492,6 +496,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The player of what is playing (the bar above the tabs, the notification): Stiahnuté's, or over the current tab. */
     fun openPlayer() {
+        com.ta3.downloader.player.ShortsPage.close()
         if (_state.value.movieDetail != null) return   // a film's page is its player
         val playing = com.ta3.downloader.player.Playback.nowPlaying.value?.id
         leftMovie?.takeIf { playing != null && it.isOf(playing) }?.let { was ->

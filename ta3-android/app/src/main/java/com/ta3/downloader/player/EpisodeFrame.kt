@@ -56,7 +56,7 @@ internal fun rememberCardPicture(cards: PageCards, episode: Episode, file: Downl
     var frame by remember(episode.url) { mutableStateOf(saved) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val may = frame == null && !isPodcast(episode) && OnlineVideo.mayShow(file) && LocalScreenShown.current &&
-        lifecycle.isAtLeast(Lifecycle.State.STARTED) && !PlayerStage.pageShown && !PlayerPage.open
+        lifecycle.isAtLeast(Lifecycle.State.STARTED) && !PlayerStage.pageShown && !PlayerPage.covers
     val top = cards.topPicture
     LaunchedEffect(episode.url, may, top) {
         if (!may) return@LaunchedEffect

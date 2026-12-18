@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -171,12 +172,23 @@ internal fun FeedCard(
 
 /** YouTube's block of Shorts between the videos: four upright pictures, two by two, from edge to edge (measured 2026-12-18). */
 @Composable
-internal fun ShortsBlock(shorts: List<com.ta3.downloader.FoundVideo>, state: com.ta3.downloader.UiState, actions: FeedActions, onPlay: (com.ta3.downloader.FoundVideo) -> Unit) = Column(
-    Modifier.fillMaxWidth().padding(bottom = FEED_GAP).clip(RoundedCornerShape(12.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)
-) {
-    for (pair in shorts.take(4).chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        for (v in pair) ShortTile(v, state, actions, Modifier.weight(1f)) { onPlay(v) }
-        if (pair.size == 1) Spacer(Modifier.weight(1f))
+internal fun ShortsBlock(shorts: List<com.ta3.downloader.FoundVideo>, state: com.ta3.downloader.UiState, actions: FeedActions, onPlay: (com.ta3.downloader.FoundVideo) -> Unit) {
+    // looked up while they are in view, so that a tap doesn't wait for it; not those that only fly by
+    val ahead = com.ta3.downloader.player.OnlineVideo.previews
+    LaunchedEffect(shorts, ahead) {
+        if (!ahead) return@LaunchedEffect
+        kotlinx.coroutines.delay(300)
+        for (v in shorts.take(4)) try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.ta3.downloader.PlayResolver.resolveShared(v.episode) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }   // said when it is opened
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = FEED_GAP).clip(RoundedCornerShape(12.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        for (pair in shorts.take(4).chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (v in pair) ShortTile(v, state, actions, Modifier.weight(1f)) { onPlay(v) }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
     }
 }
 

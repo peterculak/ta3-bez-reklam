@@ -310,7 +310,8 @@ private fun LazyListScope.prehrajRow(found: FoundResults, query: String, onMore:
 
 /** The videos found in one place, under each other, with what is said while they load, when there are none, and at the end. */
 internal fun LazyListScope.foundList(
-    found: FoundResults, cards: com.ta3.downloader.player.PageCards, actions: FeedActions, state: UiState, query: String, place: String, nothing: String, onRetry: () -> Unit, onMore: () -> Unit, onPlay: (FoundVideo) -> Unit
+    found: FoundResults, cards: com.ta3.downloader.player.PageCards, actions: FeedActions, state: UiState, query: String, place: String, nothing: String, onRetry: () -> Unit, onMore: () -> Unit,
+    onShort: ((FoundVideo) -> Unit)? = null, onPlay: (FoundVideo) -> Unit
 ) {
     val waiting = found.loading || found.query != query
     for (v in found.videos) {
@@ -321,7 +322,7 @@ internal fun LazyListScope.foundList(
                 state.activeDownloads[v.episode.url], cards, actions, meta = if (v.live) "Naživo" else v.facts ?: agoInSlovak(v.published), onLift = null
             ) { _, _ -> onPlay(v) }
         } }
-        if (v.shorts.isNotEmpty()) item(key = "s:${v.episode.url}", contentType = "shorts") { ShortsBlock(v.shorts, state, actions, onPlay) }
+        if (v.shorts.isNotEmpty()) item(key = "s:${v.episode.url}", contentType = "shorts") { ShortsBlock(v.shorts, state, actions, onShort ?: onPlay) }
     }
     when {
         waiting -> if (found.videos.isEmpty()) item(key = "$place:wait") { Waiting() }
