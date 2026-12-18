@@ -335,7 +335,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
 /** YouTube's header: the name and the search button (48 dp), and the pills (48 dp) under them. */
 private val HEADER = 96.dp
 /** A download as the episode it was, for the list. Without a date of its own it counts from the day it was downloaded. */
-private fun downloadedEpisode(f: DownloadedFile): Episode {
+internal fun downloadedEpisode(f: DownloadedFile): Episode {
     val day = f.date.takeIf { d -> runCatching { java.time.LocalDate.parse(d) }.isSuccess }
         ?: java.time.Instant.ofEpochMilli(f.downloadedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
     return Episode(f.title, day, f.time.orEmpty(), f.episodeUrl, f.showName, thumbnailUrl = downloadedThumbnail(f))

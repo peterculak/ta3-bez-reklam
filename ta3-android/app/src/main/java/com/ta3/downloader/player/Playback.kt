@@ -119,13 +119,13 @@ object Playback {
      * Plays [files] one after another in the order given, from [from] (else the first). Stiahnuté plays them in its
      * own player on the page.
      */
-    fun playFiles(context: Context, files: List<DownloadedFile>, from: DownloadedFile? = null) {
+    fun playFiles(context: Context, files: List<DownloadedFile>, from: DownloadedFile? = null, open: Boolean = false, at: Long? = null) {
         val queue = files.filter { File(it.localPath).exists() }
         if (queue.isEmpty()) {
             android.widget.Toast.makeText(context, "Súbory sa nenašli", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == from?.localPath }.coerceAtLeast(0), open = false, downloads = true)
+        start(context, queue.map(::itemFor), queue.indexOfFirst { it.localPath == from?.localPath }.coerceAtLeast(0), open = open, at = at, downloads = true)
     }
 
     /**

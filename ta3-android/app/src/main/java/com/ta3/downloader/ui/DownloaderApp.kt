@@ -54,7 +54,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ta3.downloader.player.pullsPlayer
+import com.ta3.downloader.player.cardsPage
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -496,11 +498,17 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             }
         }
         // full height: its player's cinema mode covers the bottom bar (the page leaves room for it otherwise)
-        Dest.DOWNLOADED -> Column {
+        Dest.DOWNLOADED -> Column(pad) {
             DownloadsTab(
                 state = state,
                 onDelete = { viewModel.deleteDownload(it.episodeUrl) },
-                onOpen = { viewModel.openDownloaded(context, it) },
+                actions = remember(viewModel, context) {
+                    FeedActions(
+                        onDownload = { viewModel.startDownload(it) }, onCancel = { viewModel.cancelDownload(it.url) }, onShare = { viewModel.shareEpisode(context, it) },
+                        onShow = { e -> com.ta3.downloader.channelOf(e.showName)?.let { c -> viewModel.openShow(ShowRef(c.tab, e.showName, c.show(e.showName)?.displayName.orEmpty())) } },
+                        onChannel = { e -> com.ta3.downloader.channelOf(e.showName)?.let { viewModel.openChannel(it.tab) } }
+                    )
+                },
                 onCancel = { viewModel.cancelDownload(it.episode.url) },
                 onRetry = { viewModel.retryDownload(it) },
                 onClearAll = { viewModel.clearAllDownloads() },
@@ -817,7 +825,7 @@ private fun PlayButtons(onPlay: (() -> Unit)?, onPlayLocal: (() -> Unit)?, downl
 fun DownloadsTab(
     state: UiState,
     onDelete: (DownloadedFile) -> Unit,
-    onOpen: (DownloadedFile) -> Unit,
+    actions: FeedActions,
     onCancel: (ActiveDownload) -> Unit,
     onRetry: (ActiveDownload) -> Unit,
     onClearAll: () -> Unit,
@@ -866,7 +874,7 @@ fun DownloadsTab(
     if (allRows.isEmpty()) {
         LibraryTitle("Stiahnuté")
         if (!storageGranted) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { StorageAccessCard() }
-        Box(modifier.fillMaxSize().padding(bottom = bottomBar), contentAlignment = Alignment.Center) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.FolderOpen, null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(64.dp))
@@ -885,86 +893,61 @@ fun DownloadsTab(
         val row = rows.indexOfFirst { it.file.localPath == state.revealDownload }
         if (state.revealDownload == null) return@LaunchedEffect
         // the count is above the rows
-        if (row == 0) listState.scrollToItem(0) else if (row > 0) listState.scrollToItem(1 + row)
+        if (row == 0) listState.scrollToItem(0) else if (row > 0) listState.scrollToItem(2 + row)
         onRevealed()
     }
     val chips: @Composable () -> Unit = {
         val pills = rememberPills()
-        if (channels.size > 1) LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-        ) {
-            item { Pill("Všetko", channel == null, { onChannel(null) }, pills) }
-            items(channels) { c -> Pill(c, channel == c, { onChannel(c) }, pills) }
+        // Home's pills: the same row, the same glass
+        if (channels.size > 1) LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            item { Pill("Všetko", channel == null, { onChannel(null) }, pills, glass = true) }
+            items(channels) { c -> Pill(c, channel == c, { onChannel(c) }, pills, glass = true) }
         }
     }
-    // Like a series page: the show player's own player on top, playing the list right here; the channel pills
-    // stay put under it and the list scrolls in its sheet
-    val playable = remember(allSorted) { allSorted.any { java.io.File(it.localPath).exists() } }
-    // The video can leave the page for the corner (swiped small, or one from elsewhere that was there already, which a
-    // look at this page must not stop): the page is then the plain list
-    // the row swiped open, shared by both lists below; leaving the page or changing the pill closes it
+    // the row swiped open, shared by the list; leaving the page or changing the pill closes it
     var openRow by remember(shown, channel) { mutableStateOf<String?>(null) }
     val onOpenRow = { url: String? -> openRow = url; if (url != null) onSwipeTipSeen() }
-    val tip: @Composable () -> Unit = {
-        androidx.compose.animation.AnimatedVisibility(state.swipeTip && state.downloadedFiles.isNotEmpty(), enter = EnterTransition.None, exit = Motion.fadeOut + shrinkVertically(Motion.move())) {
-            SwipeTip(onSwipeTipSeen, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
-        }
-    }
     val nowPlaying by com.ta3.downloader.player.Playback.nowPlaying.collectAsState()
     val inList = remember(sortedDownloads) { sortedDownloads.map { java.io.File(it.localPath).absolutePath } }
-    val paths = remember(allSorted) { allSorted.map { java.io.File(it.localPath).absolutePath }.toSet() }
-    // (decided at each look at the page, and kept while the page fades out)
-    var small by remember(look.count) {
-        val now = com.ta3.downloader.player.Playback.controllerOrNull()
-        mutableStateOf(now?.currentMediaItem != null && now.currentMediaItem?.mediaId !in paths &&
-            (com.ta3.downloader.player.PlayerStage.floats || now.isPlaying))
-    }
-    LaunchedEffect(state.revealDownload) { if (state.revealDownload != null) small = false }
-    // The marked row: what is loaded, else the one the page is about to load (a pill was changed, the first look): marking
-    // it only once it has loaded moved the rows under it
-    val first = remember(inList) { inList.firstOrNull { java.io.File(it).exists() } }
-    val marked = nowPlaying?.id?.takeIf { it in inList } ?: first.takeIf { !small && com.ta3.downloader.player.Tv.device == null }
-    // its picture comes with the list, not once the player has loaded it (one that was deleted is followed by another, see PagePlayer)
-    val coming = remember(marked, nowPlaying?.id, sortedDownloads) {
-        marked?.takeIf { it != nowPlaying?.id && nowPlaying?.id?.let { com.ta3.downloader.player.gone(it) } != true }
-            ?.let { path -> sortedDownloads.firstOrNull { java.io.File(it.localPath).absolutePath == path } }?.let(::downloadedThumbnail)
-    }
-    // opening the page starts nothing: the first one is loaded paused, until one is chosen
-    val plays = { false }
-    val playing by com.ta3.downloader.player.PlaybackService.playing.collectAsState()
-    // the list for behind the picture is built once the page has settled, not in the middle of the swipe
-    var behind by remember { mutableStateOf(false) }
-    LaunchedEffect(shown) { if (shown) { kotlinx.coroutines.delay(600); behind = true } }
-    // It is seen only once the picture leaves the page. On the way in there is nothing under the player but the dark page:
-    // the plain list would show for a moment and be covered.
-    val stage = com.ta3.downloader.player.PlayerStage
-    var settled by remember(look.count) { mutableStateOf(false) }
-    LaunchedEffect(look.count, small) {
-        if (!small) androidx.compose.runtime.snapshotFlow { stage.pageShown && stage.small.value == 0f }.first { it }
-        settled = true
-    }
-    val listSeen = { !playable || small || shown && settled && stage.small.value > 0f }
-    if (!playable || small || behind) {
-        val plainState = rememberLazyListState()
-        LaunchedEffect(small) { if (small) plainState.scrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
-        Column(modifier.layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (listSeen()) p.place(0, 0) } }.padding(bottom = bottomBar)) {
-            LibraryTitle("Stiahnuté")
-            chips()
-            tip()
-            DownloadsList(rows, marked, playing, sortedDownloads.size, channel, look.count, if (playable) plainState else listState, PaddingValues(top = 4.dp, bottom = 32.dp), true,
-                openRow, onOpenRow, onOpen = onOpen, onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true }, storageGranted = storageGranted)
+    val cards = com.ta3.downloader.player.rememberPageCards(listState)
+    // as on Home: the title and pills lie over the list and go up with it (the page's own flick sends the bottom tabs away)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var headerPx by remember { mutableIntStateOf(0) }
+    val lift = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val headerMoves = remember(headerPx) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (consumed.y != 0f) scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { lift.snapTo((lift.value + consumed.y).coerceIn(-headerPx.toFloat(), 0f)) }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                val to = if (lift.value < -headerPx / 2f && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > headerPx)) -headerPx.toFloat() else 0f
+                scope.launch { lift.animateTo(to, Motion.move()) }
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
         }
     }
-    if (playable) {
-        com.ta3.downloader.player.PagePlayer(sortedDownloads, shown && !small && !com.ta3.downloader.player.PlayerPage.open, bottomBar, coming, onSmall = { small = true }, plays = plays) { focused, bottomPadding ->
-            Column {
-                chips()
-                tip()
-                DownloadsList(rows, marked, playing, sortedDownloads.size, channel, look.count, listState, PaddingValues(bottom = bottomPadding), !focused, openRow, onOpenRow,
-                    onOpen = { f -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f) },
-                    onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true }, storageGranted = storageGranted)
-            }
+    LaunchedEffect(channel) { lift.animateTo(0f, Motion.move()) }
+    Box(modifier.fillMaxSize().nestedScroll(headerMoves)) {
+        DownloadsList(rows, nowPlaying?.id?.takeIf { it in inList }, sortedDownloads.size, channel, look.count, listState,
+            PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 32.dp),
+            cards, actions, openRow, onOpenRow,
+            tip = {
+                androidx.compose.animation.AnimatedVisibility(state.swipeTip && state.downloadedFiles.isNotEmpty(), enter = EnterTransition.None, exit = Motion.fadeOut + shrinkVertically(Motion.move())) {
+                    SwipeTip(onSwipeTipSeen, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+                }
+            },
+            onPlay = { f, at -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f, open = true, at = at) },
+            onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true }, storageGranted = storageGranted)
+        Column(
+            Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }
+                .graphicsLayer { translationY = lift.value; alpha = 1f + lift.value / (size.height / 2f).coerceAtLeast(1f) }
+                .background(MaterialTheme.colorScheme.background)
+                .pointerInput(Unit) { detectTapGestures { } }
+        ) {
+            LibraryTitle("Stiahnuté")
+            chips()
         }
     }
 }
@@ -972,8 +955,8 @@ fun DownloadsTab(
 /** Stiahnuté's list: the count of finished ones ([finished]) and Vymazať všetko, then the rows. [look]: see [DownloadRows]. */
 @Composable
 private fun DownloadsList(
-    rows: List<DownloadRow>, marked: String?, playing: Boolean, finished: Int, channel: String?, look: Int, listState: androidx.compose.foundation.lazy.LazyListState,
-    padding: PaddingValues, scrollable: Boolean, openRow: String?, onOpenRow: (String?) -> Unit, onOpen: (DownloadedFile) -> Unit, onDelete: (DownloadedFile) -> Unit,
+    rows: List<DownloadRow>, marked: String?, finished: Int, channel: String?, look: Int, listState: androidx.compose.foundation.lazy.LazyListState,
+    padding: PaddingValues, cards: com.ta3.downloader.player.PageCards, actions: FeedActions, openRow: String?, onOpenRow: (String?) -> Unit, tip: @Composable () -> Unit, onPlay: (DownloadedFile, Long?) -> Unit, onDelete: (DownloadedFile) -> Unit,
     onCancel: (ActiveDownload) -> Unit, onRetry: (ActiveDownload) -> Unit, onClearAll: () -> Unit, storageGranted: Boolean = true
 ) {
     LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) onOpenRow(null) }
@@ -984,9 +967,8 @@ private fun DownloadsList(
     if (rows.size != before) moved = true
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize().pullsPlayer(listState),
-        contentPadding = padding,
-        userScrollEnabled = scrollable
+        modifier = Modifier.fillMaxSize().cardsPage(cards),
+        contentPadding = padding
     ) {
         if (!storageGranted) {
             item(key = "storage-access") {
@@ -994,6 +976,7 @@ private fun DownloadsList(
             }
         }
         if (rows.isNotEmpty()) {
+            item(key = "tip") { tip() }
             item {
                 Row(
                     // the button's height kept when it is hidden, so the list doesn't jump between pills
@@ -1035,82 +1018,31 @@ private fun DownloadsList(
                         fadeOutSpec = if (moving) Motion.change() else null
                     )
                 ) {
-                    if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
                     SwipeToDelete(
                         open, onOpen = { onOpenRow(if (it) file.episodeUrl else null) },
                         onDelete = { moved = true; if (active != null) { onOpenRow(null); onCancel(active) } else onDelete(file) },
                         label = if (active != null && active.status != DownloadStatus.FAILED) "Zrušiť" else "Vymazať",
                         icon = if (active != null && active.status != DownloadStatus.FAILED) Icons.Default.Close else Icons.Outlined.Delete
                     ) {
-                        DownloadedFileCard(file, active, current = active == null && marked == java.io.File(file.localPath).absolutePath, playing = playing,
-                            onCancel = { moved = true; active?.let(onCancel) },
-                            onOpen = {
-                                when {
-                                    open -> onOpenRow(null)
-                                    active == null -> onOpen(it)
-                                    active.status == DownloadStatus.FAILED -> onRetry(active)
-                                }
-                            })
+                        // the same card as on Home; one still coming has no file yet
+                        val episode = remember(file) { downloadedEpisode(file) }
+                        val named = remember(file) { channelLabel(file) }
+                        val channelInfo = remember(file.showName) { com.ta3.downloader.channelOf(file.showName) }
+                        FeedCard(
+                            episode, feedTitle(named.substringAfter(" \u2022 ", ""), file.title), named.substringBefore(" \u2022 "),
+                            channelInfo?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(file.showName),
+                            file.takeIf { active == null }, active, cards, actions, onLift = null
+                        ) { at, _ ->
+                            when {
+                                open -> onOpenRow(null)
+                                active == null -> onPlay(file, at)
+                                active.status == DownloadStatus.FAILED -> onRetry(active)
+                            }
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-fun DownloadedFileCard(
-    file: DownloadedFile,
-    /** On its way: how it goes is shown in place of the length and size, so the row stays as it is when done. */
-    active: ActiveDownload?,
-    /** Loaded in the player on top: marked as in the player's own episode list. */
-    current: Boolean,
-    /** The player isn't paused. */
-    playing: Boolean,
-    onCancel: () -> Unit,
-    onOpen: (DownloadedFile) -> Unit
-) {
-    val channelInfo = channelLabel(file)
-
-    val isYouTube = remember(file.showName) { com.ta3.downloader.CustomChannelManager.getAllYouTubeChannels().any { it.name == file.showName } }
-
-    // Prime-style row: picture with the facts beside it, the title at full width under both; tap plays
-    val thumbnail = remember(file.thumbnailUrl, file.episodeUrl) { downloadedThumbnail(file) }
-    val durationSec = MediaDuration.cached(file.localPath, file.fileSizeBytes) ?: produceState<Int?>(null, file.localPath, file.fileSizeBytes) {
-        if (file.localPath.isNotEmpty()) value = MediaDuration.of(file.localPath, file.fileSizeBytes)
-    }.value
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val accent = MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxWidth().clickable { onOpen(file) }.background(if (current) accent.copy(alpha = 0.10f) else Color.Transparent).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row {
-            Box(Modifier.width(132.dp).clip(RoundedCornerShape(8.dp))) {
-                PictureTile(thumbnail, com.ta3.downloader.ChannelLogos.fixedLogo(file.showName), badge = false)
-                DownloadOverPicture(active, onCancel)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(channelInfo.replace(" • ", " · "), fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val whenText = file.whenText()
-                if (whenText.isNotBlank()) Text(whenText, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
-                if (active != null) Text(progressText(active), fontSize = 12.sp, lineHeight = 16.sp,
-                    color = if (active.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else accent, maxLines = 2)
-                // as on the show pages: "Prehráva sa" takes the length's place, so the row keeps its height
-                else Text(
-                    androidx.compose.ui.text.buildAnnotatedString {
-                        if (current && playing) {
-                            pushStyle(androidx.compose.ui.text.SpanStyle(color = accent)); append("Prehráva sa"); pop()
-                        } else durationSec?.let { append(formatDuration(it)) }
-                        if (length > 0) append(" · ")
-                        append(formatFileSize(file.fileSizeBytes))
-                    },
-                    fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 2)
-                if (isYouTube && file.source == "manual") Text("Stiahnuté ručne", fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.tertiary, maxLines = 1)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(remember(file.title) { downloadTitle(file) }, color = if (current) accent else MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 20.sp,
-            maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }
 
