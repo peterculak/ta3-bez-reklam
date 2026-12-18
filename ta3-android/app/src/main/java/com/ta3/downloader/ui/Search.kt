@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -85,7 +86,6 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
     androidx.activity.compose.BackHandler(enabled = shown && filter != Filter.ALL) { filter = Filter.ALL }
 
     Column(modifier.fillMaxSize()) {
-        LibraryTitle("Hľadať")
         val focus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
         // the screen stays alive after you leave it: focus the box each time it comes on show, drop the keyboard when it goes
@@ -94,13 +94,12 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             if (shown && query.isEmpty()) focus.requestFocus()
             if (!shown) { keyboard?.hide(); focusManager.clearFocus() }
         }
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 16.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", Modifier.padding(horizontal = 4.dp), size = 48.dp) { vm.back() }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 12.dp),
+            Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Yt.Glass).heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
             BasicTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -120,6 +119,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             )
             if (query.isNotEmpty()) Icon(Icons.Default.Close, "Vymazať", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp).clickable { query = ""; focus.requestFocus() })
+        }
         }
         // asked once the typing pauses (or at once with the keyboard's search key); Prehraj.to only after a longer
         // pause, as it refuses more than a few requests in a row

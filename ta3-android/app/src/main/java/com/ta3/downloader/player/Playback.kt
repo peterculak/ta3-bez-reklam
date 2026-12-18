@@ -36,6 +36,26 @@ object Playback {
     var started by androidx.compose.runtime.mutableStateOf(false)
         private set
 
+    /** It plays without sound: a preview that rose off its card ([CardPreview.lift]), or the large card's speaker did it. */
+    var silent by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    /** It began by itself and nobody has taken it up yet (its page, its sound): its place isn't remembered, and it stays in the app. */
+    var unasked by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
+    /** Turns the sound of [c] on or off. Off, other apps may have theirs. */
+    fun setSound(c: Player, on: Boolean) {
+        if (on) unasked = false
+        val volume = if (on) 1f else 0f
+        if (silent == !on && c.volume == volume) return
+        silent = !on
+        c.volume = volume
+        c.setAudioAttributes(SPEECH, on)
+    }
+
+    internal val SPEECH = androidx.media3.common.AudioAttributes.Builder()
+        .setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH).build()
+
     data class NowPlaying(val id: String, val title: String, val artworkUri: Uri?)
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -249,16 +269,16 @@ object Playback {
      * Online episodes go in as placeholders that [PlaybackService] turns into a stream just before they play, so
      * the queue carries on into older episodes whether or not they were downloaded. [at]: where to start it, and
      * [address] its stream, when it has been playing in its card ([CardPreview]). [open]: its page opens; otherwise it
-     * plays on in the corner.
+     * plays on in the corner. [unasked]: it goes on by itself from its card, without [sound] unless that was on.
      */
-    fun playShow(context: Context, episodes: List<Episode>, downloads: List<DownloadedFile>, index: Int, at: Long? = null, address: String? = null, open: Boolean = true) {
+    fun playShow(context: Context, episodes: List<Episode>, downloads: List<DownloadedFile>, index: Int, at: Long? = null, address: String? = null, open: Boolean = true, unasked: Boolean = false, sound: Boolean = true) {
         if (episodes.isEmpty()) return
         val byUrl = downloads.associateBy { it.episodeUrl }
         val items = episodes.mapIndexed { i, e ->
             byUrl[e.url]?.takeIf { File(it.localPath).exists() }?.let(::itemFor)
                 ?: pendingItemFor(e).let { if (i == index && address != null) resolved(it, address) else it }
         }
-        start(context, items, index, open = open, at = at)
+        start(context, items, index, open = open, at = at, unasked = unasked, sound = sound)
     }
 
     /** The results [playFound] was started from, listed under the player while one of them plays. */
@@ -306,7 +326,7 @@ object Playback {
     /** Remembers where [p] is in what it plays. */
     private fun savePlace(context: Context, p: Player) {
         val item = p.currentMediaItem ?: return
-        if (!isLive(item)) PlaybackPositions.save(context, item.mediaId, p.currentPosition, p.duration)
+        if (!isLive(item) && !unasked) PlaybackPositions.save(context, item.mediaId, p.currentPosition, p.duration)
     }
 
     /** Ids an episode can be remembered under (online address, downloaded file), for watched/continue marks. */
@@ -498,8 +518,9 @@ object Playback {
         return item.mediaMetadata.extras?.getString(EXTRA_EPISODE)?.let { PlaybackPositions.resumeAt(context, it) } ?: 0L
     }
 
-    private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true, downloads: Boolean = false, at: Long? = null) {
+    private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true, downloads: Boolean = false, at: Long? = null, unasked: Boolean = false, sound: Boolean = true) {
         queueIsDownloads = downloads
+        if (!unasked) CardPreview.lifted = null
         val i = index.coerceIn(0, items.lastIndex)
         withController(context) { c ->
             val sameQueue = at == null && c.mediaItemCount == items.size &&
@@ -517,6 +538,8 @@ object Playback {
                 c.setMediaItems(items, i, at ?: resumeAt(context, items[i]))
                 c.prepare()
             }
+            setSound(c, sound)
+            Playback.unasked = unasked && !sound
             if (play) c.play()
         }
         if (open) PlayerPage.open = true

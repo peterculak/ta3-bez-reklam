@@ -2,7 +2,6 @@ package com.ta3.downloader.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,7 +19,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
@@ -40,9 +42,12 @@ class Pills {
 @Composable
 fun rememberPills(): Pills = remember { Pills() }
 
-/** Prime-style pill: the chosen one white with dark text, the others outlined. [row]: the pills it is one of. */
+/**
+ * The chosen pill is white with dark text, the others quiet grey. [row]: the pills it is one of.
+ * [glass]: the pills on top of Home, where the chosen one is a piece of glass with a red glow and the others are only names.
+ */
 @Composable
-fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modifier: Modifier = Modifier) {
+fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modifier: Modifier = Modifier, glass: Boolean = false) {
     val place = remember { PillPlace() }
     val light = MaterialTheme.colorScheme.onBackground
     // just chosen: the white sets out from where it is; a pill that comes into view chosen has it already
@@ -55,25 +60,33 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
         row.white = { place.at?.takeIf { it.isAttached }?.let { slide.now(Rect(Offset.Zero, it.size.toSize())).translate(it.positionInRoot()) } }
     }
     LaunchedEffect(slide) { slide.way.animateTo(1f, Motion.move()) }
-    val text = animateColorAsState(if (selected) MaterialTheme.colorScheme.background else light, Motion.change(), label = "pill")
-    val line = animateColorAsState(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (selected) 0f else 0.45f), Motion.change(), label = "pill's line")
+    val text = animateColorAsState(if (selected && !glass) MaterialTheme.colorScheme.background else light, Motion.change(), label = "pill")
+    val round = if (glass) 18.dp else 8.dp
     Text(
-        label, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        fontWeight = FontWeight.SemiBold,   // one weight, so that choosing it doesn't make it wider
+        label, fontSize = if (glass) 16.sp else 14.sp, lineHeight = if (glass) 20.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        fontWeight = FontWeight.Medium,   // one weight, so that choosing it doesn't make it wider
         color = text.value,
         modifier = modifier
             .zIndex(if (selected) -1f else 0f)   // the white passes under the names between
             .onPlaced { place.at = it }
-            .heightIn(min = 34.dp)
+            .heightIn(min = if (glass) 36.dp else 32.dp)
             .drawBehind {
+                val corner = CornerRadius(round.toPx())
+                if (!glass) drawRoundRect(Yt.Glass, cornerRadius = corner)
                 if (!selected) return@drawBehind
                 val r = slide.now(Rect(Offset.Zero, size))
-                drawRoundRect(light, r.topLeft, r.size, CornerRadius(17.dp.toPx()), alpha = if (slide.from == null) slide.way.value else 1f)
+                val there = if (slide.from == null) slide.way.value else 1f
+                if (!glass) { drawRoundRect(light, r.topLeft, r.size, corner, alpha = there); return@drawBehind }
+                drawRoundRect(Brush.horizontalGradient(0f to Yt.PillGlow, 0.35f to Yt.Glass, startX = r.left, endX = r.right), r.topLeft, r.size, corner, alpha = there)
+                val w = 1.dp.toPx()
+                drawRoundRect(
+                    Brush.verticalGradient(listOf(Yt.PillEdge, Yt.PillGlow), r.top, r.bottom),
+                    r.topLeft + Offset(w / 2, w / 2), Size(r.width - w, r.height - w), corner, alpha = there, style = Stroke(w)
+                )
             }
-            .clip(RoundedCornerShape(17.dp))
-            .border(1.dp, line.value, RoundedCornerShape(17.dp))
+            .clip(RoundedCornerShape(round))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = if (glass) 10.dp else 12.dp, vertical = if (glass) 3.dp else 5.dp)
             .wrapContentHeight()
     )
 }

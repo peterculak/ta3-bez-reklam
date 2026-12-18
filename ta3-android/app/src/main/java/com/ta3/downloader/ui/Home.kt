@@ -31,7 +31,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -42,6 +42,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import com.ta3.downloader.player.cardsPage
+import com.ta3.downloader.player.formatTime
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -57,7 +64,6 @@ import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.FEEDS
-import com.ta3.downloader.NewestFeed
 import com.ta3.downloader.channelOf
 import com.ta3.downloader.inOrder
 import com.ta3.downloader.ShowRef
@@ -148,22 +154,72 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
     }
 }
 
-/** Home, Prime style: what you were watching, the newest downloads, then each channel's shows in a row. */
+/** Chosen on top of Home: everything, or one channel. */
+private const val ALL = "all"
+
+/**
+ * Home as YouTube's: one list of videos from edge to edge, newest first, under a glass header with a pill for every
+ * channel. "Všetko" also has what you were watching, on top, and the newest downloads a few videos down. A channel
+ * without a list of its newest episodes shows its shows.
+ */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val inProgress = rememberInProgress(state, vm)
-    val feeds = FEEDS.map { it to rememberNewest(it, state) }
     val newest = remember(state.downloadedFiles) { newestByDownload(state.downloadedFiles) }
     val channels = channelsOf(state)
-    // the newest episodes of each feed's other channels, each in play order; null until they are known
-    val channelRows = FEEDS.flatMap { feed ->
-        feed.channels.drop(1).filter { it.tab in channels }.map { channel ->
-            val channelEpisodes = state.newest[channel.tab]
-            channel to remember(channelEpisodes) { channelEpisodes?.let { inOrder(it, channel.feed?.newestByBroadcastTime ?: true) } }
+    var chosen by rememberSaveable { mutableStateOf(ALL) }
+    if (chosen != ALL && channels.none { it.name == chosen }) chosen = ALL
+    val tab = channels.find { it.name == chosen }
+    // null until they are known
+    val videos = remember(chosen, state.newest, channels) {
+        if (tab != null) state.newest[tab]?.let { inOrder(it, channelAt(tab)?.feed?.newestByBroadcastTime ?: true).distinctBy { e -> e.url } }
+        else channels.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.let(::homeFeed)
+    }
+    // the one that rose into the large card is out of the list while it plays there
+    val now by Playback.nowPlaying.collectAsState()
+    val away = com.ta3.downloader.player.CardPreview.let { p -> p.lifted?.takeIf { l -> p.takeover?.run { lifts && placed } == true || p.takeover == null && now?.id in l.ids }?.url }
+    // (the rest stay on their side of the downloads, or the list would jump as it comes and goes)
+    fun List<Episode>.stay() = if (away == null) this else filter { it.url != away }
+    val files = remember(state.downloadedFiles) { state.downloadedFiles.associateBy { it.episodeUrl } }
+    val list = LocalScroll.current.list("home")
+    val cards = com.ta3.downloader.player.rememberPageCards(list)
+    val actions = remember(vm, context) {
+        FeedActions(
+            onDownload = { vm.startDownload(it) }, onCancel = { vm.cancelDownload(it.url) }, onShare = { vm.shareEpisode(context, it) },
+            onShow = { e -> channelOf(e.showName)?.let { c -> vm.openShow(ShowRef(c.tab, e.showName, c.show(e.showName)?.displayName.orEmpty())) } },
+            onChannel = { e -> channelOf(e.showName)?.let { vm.openChannel(it.tab) } }
+        )
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val statusTop = WindowInsets.statusBars.getTop(density)
+    val headerPx = with(density) { HEADER.toPx() }
+    // how far the header has gone up with the list, px (0 .. -headerPx); it comes back with the first pull down
+    val lift = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val headerMoves = remember(headerPx) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (consumed.y != 0f) scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { lift.snapTo((lift.value + consumed.y).coerceIn(-headerPx, 0f)) }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                val to = if (lift.value < -headerPx / 2 && (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > headerPx)) -headerPx else 0f
+                scope.launch { lift.animateTo(to, Motion.move()) }
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
         }
     }
+    LaunchedEffect(chosen) { lift.animateTo(0f, Motion.move()) }
+    // back from a video's page the header slides in once the picture has landed in its corner (YouTube's: after 450 ms, in 170)
+    val page = com.ta3.downloader.player.PlayerStage.pageShown
+    LaunchedEffect(page) {
+        if (page || lift.value == 0f) return@LaunchedEffect
+        kotlinx.coroutines.delay(450)
+        lift.animateTo(0f, tween(170))
+    }
+    val backdrop = rememberBackdrop()
     // "Pokračovať" edit mode (hold a card): cards shake and show ✕; back, a tap elsewhere or an empty row ends it
     var editing by remember { mutableStateOf(false) }
     var rowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -186,7 +242,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                 // clear of the status bar (and the band drawn over it), instead of clipping at the screen's top edge
                 androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
                     state = ptrState, isRefreshing = false,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 44.dp),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = with(density) { statusTop.toDp() } + HEADER),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -194,7 +250,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         }
     ) {
     LazyColumn(
-        Modifier.fillMaxSize()
+        Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(headerMoves).cardsPage(cards)
             .onGloballyPositioned { listOrigin = it.positionInRoot() }
             .pointerInput(editing) {
                 if (!editing) return@pointerInput
@@ -207,10 +263,9 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                     }
                 }
             },
-        state = LocalScroll.current.list("home"), contentPadding = PaddingValues(bottom = 24.dp)
+        state = list, contentPadding = PaddingValues(top = with(density) { statusTop.toDp() } + HEADER, bottom = 24.dp)
     ) {
-        item { LibraryTitle("Domov") }
-        if (inProgress.isNotEmpty()) {
+        if (tab == null && inProgress.isNotEmpty()) {
             item(key = "h:continue") { Box(Modifier.animateItem(placementSpec = Motion.move())) { RowHeading("Pokračovať") } }
             item(key = "r:continue") {
                 LazyRow(
@@ -232,139 +287,137 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
                 }
             }
         }
-        if (newest.isNotEmpty()) {
-            item(key = "h:downloaded") { Box(Modifier.animateItem(placementSpec = Motion.move())) { RowHeading("Najnovšie stiahnuté") { vm.goTo(com.ta3.downloader.Dest.DOWNLOADED) } } }
-            item(key = "r:downloaded") {
-                LazyRow(Modifier.animateItem(placementSpec = Motion.move()), state = rememberRowFromStart(newest.map { it.episodeUrl }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(newest, key = { it.episodeUrl }) { f ->
-                        val durationSec = MediaDuration.cached(f.localPath, f.fileSizeBytes) ?: produceState<Int?>(null, f.localPath, f.fileSizeBytes) {
-                            if (f.localPath.isNotEmpty()) value = MediaDuration.of(f.localPath, f.fileSizeBytes)
-                        }.value
-                        MediaCard(
-                            downloadedThumbnail(f), downloadTitle(f),
-                            listOfNotNull(f.whenText().takeIf { it.isNotBlank() }, channelLabel(f).replace(" • ", " · ")).joinToString(" · "),
-                            null, 240.dp, length = durationSec?.let(::formatDuration),
-                            logo = com.ta3.downloader.ChannelLogos.fixedLogo(f.showName)
-                        ) {
-                            vm.openDownloaded(context, f)
-                        }
-                    }
+        val feedCard: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Episode) -> Unit = { e ->
+            val channel = channelOf(e.showName)
+            FeedCard(
+                e, feedTitle(channel?.show(e.showName)?.displayName.orEmpty(), e.title), channel?.label.orEmpty(), channel?.logo,
+                files[e.url], state.activeDownloads[e.url], cards, actions, Modifier.animateItem(placementSpec = Motion.move()),
+                onLift = { at, address, sound ->
+                    val same = videos.orEmpty().filter { it.showName == e.showName }
+                    Playback.playShow(context, same, state.downloadedFiles, same.indexOf(e), at = at, address = address, open = false, unasked = true, sound = sound)
                 }
+            ) { at, address ->
+                // after it come the older ones of the same show
+                val same = videos.orEmpty().filter { it.showName == e.showName }
+                Playback.playShow(context, same, state.downloadedFiles, same.indexOf(e), at = at, address = address)
             }
         }
-        feeds.forEach { (feed, episodes) -> newestRow(feed.key, feed.title, feed.channels.firstOrNull()?.logo, episodes, state) }
-        // each other channel of a feed gets its own newest row too, under its own name — not the feed's title repeated
-        channelRows.forEach { (channel, episodes) -> newestRow(channel.key, channel.label, channel.logo, episodes, state) { vm.openChannel(channel.tab) } }
-        channels.forEach { tab ->
-            val shows = vm.showsOf(tab, state)
-            when {
-                // its newest episodes are above, and its shows on its page
-                channelAt(tab)?.feed != null -> {}
-                shows.isNotEmpty() -> {
-                    item(key = "h:${tab.name}") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
-                    item(key = "r:${tab.name}") {
-                        val logo = channelLogo(tab, vm)
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(shows, key = { it.name }) { ref ->
-                                TileWithText(showPicture(ref, state), logo, ref.title, null, reserve = true, modifier = Modifier.width(200.dp), show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
-                            }
-                        }
-                    }
-                }
-                tab == Tab.JOJ && state.jojShows.isNotEmpty() -> {
-                    item(key = "h:joj") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
-                    item(key = "r:joj") {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(state.jojShows.take(20), key = { it.id }) { show ->
-                                Box(
-                                    Modifier.width(110.dp).aspectRatio(150f / 230f).clip(RoundedCornerShape(8.dp))
-                                        .tilePicture(showKey(Tab.JOJ, show.id), 8.dp)
-                                        .background(MaterialTheme.colorScheme.surface)
-                                        .clickable { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
-                                ) {
-                                    Picture(show.posterUrl, Modifier.fillMaxSize(), show.title)
-                                }
-                            }
-                        }
-                    }
-                }
-                tab == Tab.TA3_ARCHIVE && state.ta3Shows.isNotEmpty() -> {
-                    item(key = "h:ta3archiv") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
-                    item(key = "r:ta3archiv") {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(state.ta3Shows.take(20), key = { it.slug }) { show ->
-                                Box(
-                                    Modifier.width(200.dp).aspectRatio(1080f / 486f).clip(RoundedCornerShape(8.dp))
-                                        .tilePicture(showKey(Tab.TA3_ARCHIVE, show.slug), 8.dp)
-                                        .background(MaterialTheme.colorScheme.surface)
-                                        .clickable { vm.openChannel(Tab.TA3_ARCHIVE); vm.selectTa3Show(show) }
-                                ) {
-                                    Picture(show.posterUrl, Modifier.fillMaxSize(), show.title)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        if (tab == null && inProgress.isNotEmpty()) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
+        val first = (if (tab == null) videos?.take(BEFORE_DOWNLOADS) else videos)?.stay()
+        if (first != null) items(first, key = { "v:${it.url}" }) { feedCard(it) }
+        else if (tab == null && FEEDS.any { f -> f.channels.any { it.tab in channels } } || channelAt(tab)?.feed != null) items(3, key = { "ghost:$it" }) { GhostCard() }
+        if (tab == null && newest.isNotEmpty()) { downloadedRow(newest, context, vm); item(key = "gap2") { Spacer(Modifier.height(16.dp)) } }
+        if (tab == null && videos != null) items(videos.drop(BEFORE_DOWNLOADS).stay(), key = { "v:${it.url}" }) { feedCard(it) }
+        if (tab != null && channelAt(tab)?.feed == null) channelShows(tab, state, vm)
     }
+        HomeHeader(channels, chosen, backdrop, { lift.value }, statusTop, onSearch = { vm.goTo(com.ta3.downloader.Dest.SEARCH) }) { key ->
+            if (key == chosen) scope.launch { list.animateScrollToItem(0) }
+            else { chosen = key; list.requestScrollToItem(0) }
+        }
         // the classic bar: staged progress (pages and chunks as they land) from 0 to 100 under the status bar
         AnimatedVisibility(
             state.quickChecking, enter = Motion.fadeIn, exit = Motion.fadeOut,
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(top = 28.dp)
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().graphicsLayer { translationY = statusTop + headerPx + lift.value }
         ) {
             // drawn by hand: a full-width track with the fill growing from the left in stages, no surprises from the stock indicator
-            Box(Modifier.fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(state.quickProgress.coerceIn(0f, 1f)).background(MaterialTheme.colorScheme.primary))
+            Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(state.quickProgress.coerceIn(0f, 1f)).background(Yt.Red))
             }
         }
     }
 }
 
-/** A feed's episodes, each once, in order; null until they are known. */
+/** YouTube's header: the name and the search button (48 dp), and the pills (48 dp) under them. */
+private val HEADER = 96.dp
+/** So many videos come before the newest downloads. */
+private const val BEFORE_DOWNLOADS = 4
+
 @Composable
-private fun rememberNewest(feed: NewestFeed, state: UiState): List<Episode>? {
-    val lists = feed.channels.map { state.newest[it.tab] ?: return null }
-    return remember(lists) {
-        val gathered = lists.flatten().distinctBy { it.url }
-        if (feed.newestByBroadcastTime) inOrder(gathered) else com.ta3.downloader.combinedOrder(gathered)
+private fun HomeHeader(
+    channels: List<Tab>, chosen: String, backdrop: Backdrop, lift: () -> Float, statusTop: Int, onSearch: () -> Unit, onChoose: (String) -> Unit
+) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val status = with(density) { statusTop.toDp() }
+    // the glass stays behind the clock when the rest has gone up
+    Box(
+        Modifier.fillMaxWidth()
+            .layout { m, c ->
+                val h = (status + HEADER).roundToPx() + lift().toInt()
+                val p = m.measure(c.copy(minHeight = h, maxHeight = h))
+                layout(p.width, h) { p.place(0, 0) }
+            }
+            .clipToBounds().glass(backdrop) { 0f }
+            .pointerInput(Unit) { detectTapGestures { } }   // what is under the glass takes no taps through it
+    ) {
+        Column(Modifier.requiredHeight(status + HEADER).wrapContentHeight(Alignment.Top, unbounded = true).align(Alignment.BottomStart).graphicsLayer { alpha = 1f + lift() / (size.height / 2f).coerceAtLeast(1f) }.padding(top = status)) {
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Logo(com.ta3.downloader.R.drawable.logo_ta3, 22.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Downloader", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
+                GlassIcon(Icons.Outlined.Search, "Hľadať", size = 48.dp, onClick = onSearch)
+            }
+            val row = rememberPills()
+            LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                item(key = ALL) { Pill("Všetko", chosen == ALL, { onChoose(ALL) }, row, glass = true) }
+                items(channels, key = { it.name }) { t -> Pill(channelName(t), chosen == t.name, { onChoose(t.name) }, row, glass = true) }
+            }
+        }
     }
 }
 
-/** Newest episodes under [title] (a feed's heading, or one of its channels' own name), newest first. */
-private fun LazyListScope.newestRow(key: String, title: String, logo: Any?, episodes: List<Episode>?, state: UiState, onMore: (() -> Unit)? = null) {
-    if (episodes?.isEmpty() == true) return
-    // a row that appears (or, with the quick check, grows) moves in its place: nothing scrolls the page to it,
-    // and rows below slide rather than jump when it arrives above them
-    item(key = "h:new:$key") { Box(Modifier.animateItem(placementSpec = Motion.move())) { RowHeading(title, logo, onMore) } }
-    item(key = "r:new:$key") {
-        val context = LocalContext.current
-        // its place is kept while the list comes for the first time
-        if (episodes == null) LazyRow(Modifier.animateItem(placementSpec = Motion.move()), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), userScrollEnabled = false) {
-            items(3) { MediaCard(null, "", "Načítavam…", null, 240.dp, pending = true) {} }
-        } else LazyRow(Modifier.animateItem(placementSpec = Motion.move()), state = rememberRowFromStart(episodes.map { it.url }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(episodes, key = { it.url }) { e ->
-                val channel = channelOf(e.showName)
-                val show = channel?.show(e.showName)?.displayName.orEmpty()
-                // "Televízne noviny 12. 12. 2026" says no more than the show and the day do
-                val about = e.title.takeUnless { it.startsWith(show) }
-                MediaCard(
-                    e.thumbnailUrl, show, listOfNotNull(formatWhen(e.date, e.time), about).joinToString(" · "), null, 240.dp,
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = tween(Motion.MEDIUM1, easing = Motion.StandardDecelerate),
-                        fadeOutSpec = tween(Motion.SHORT4, easing = Motion.StandardAccelerate),
-                        placementSpec = Motion.move()
-                    ),
-                    length = e.durationSeconds.takeIf { it > 0 }?.let(::formatDuration), logo = channel?.logo
-                ) {
-                    // after it come the older ones of the same show
-                    val list = episodes.filter { it.showName == e.showName }
-                    Playback.playShow(context, list, state.downloadedFiles, list.indexOf(e))
+/** The newest downloads, sideways. */
+private fun LazyListScope.downloadedRow(newest: List<DownloadedFile>, context: android.content.Context, vm: MainViewModel) {
+    if (newest.isEmpty()) return
+        item(key = "h:downloaded") { Box(Modifier.animateItem(placementSpec = Motion.move())) { RowHeading("Najnovšie stiahnuté") { vm.goTo(com.ta3.downloader.Dest.DOWNLOADED) } } }
+        item(key = "r:downloaded") {
+            LazyRow(Modifier.animateItem(placementSpec = Motion.move()), state = rememberRowFromStart(newest.map { it.episodeUrl }), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(newest, key = { it.episodeUrl }) { f ->
+                    val durationSec = MediaDuration.cached(f.localPath, f.fileSizeBytes) ?: produceState<Int?>(null, f.localPath, f.fileSizeBytes) {
+                        if (f.localPath.isNotEmpty()) value = MediaDuration.of(f.localPath, f.fileSizeBytes)
+                    }.value
+                    MediaCard(
+                        downloadedThumbnail(f), downloadTitle(f),
+                        listOfNotNull(f.whenText().takeIf { it.isNotBlank() }, channelLabel(f).replace(" • ", " · ")).joinToString(" · "),
+                        null, 240.dp, length = durationSec?.let { formatTime(it * 1000L) },
+                        logo = com.ta3.downloader.ChannelLogos.fixedLogo(f.showName)
+                    ) {
+                        vm.openDownloaded(context, f)
+                    }
                 }
             }
         }
+}
+
+/** A channel that has no list of its newest episodes: its shows, two beside each other. */
+private fun LazyListScope.channelShows(tab: Tab, state: UiState, vm: MainViewModel) {
+    val shows = vm.showsOf(tab, state)
+    item(key = "h:shows") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
+    when {
+        tab == Tab.JOJ -> rowsOf(state.jojShows, 3, { "joj:${it.id}" }) { show, m ->
+            Box(
+                m.aspectRatio(150f / 230f).clip(RoundedCornerShape(8.dp)).tilePicture(showKey(Tab.JOJ, show.id), 8.dp)
+                    .background(MaterialTheme.colorScheme.surface).clickable { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
+            ) { Picture(show.posterUrl, Modifier.fillMaxSize(), show.title) }
+        }
+        tab == Tab.TA3_ARCHIVE -> rowsOf(state.ta3Shows, 2, { "ta3:${it.slug}" }) { show, m ->
+            Box(
+                m.aspectRatio(1080f / 486f).clip(RoundedCornerShape(8.dp)).tilePicture(showKey(Tab.TA3_ARCHIVE, show.slug), 8.dp)
+                    .background(MaterialTheme.colorScheme.surface).clickable { vm.openChannel(Tab.TA3_ARCHIVE); vm.selectTa3Show(show) }
+            ) { Picture(show.posterUrl, Modifier.fillMaxSize(), show.title) }
+        }
+        else -> rowsOf(shows, 2, { "show:${it.name}" }) { ref, m ->
+            TileWithText(showPicture(ref, state), channelLogo(tab, vm), ref.title, null, reserve = true, modifier = m, show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
+        }
     }
 }
+
+private fun <T> LazyListScope.rowsOf(all: List<T>, across: Int, key: (T) -> String, tile: @Composable (T, Modifier) -> Unit) =
+    items(all.chunked(across), key = { key(it.first()) }) { row ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            row.forEach { tile(it, Modifier.weight(1f)) }
+            repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
 
 /** Row title; with [onMore] it gets an arrow and opens the full list. [logo] (a channel's, left of the title) is optional. */
 @Composable

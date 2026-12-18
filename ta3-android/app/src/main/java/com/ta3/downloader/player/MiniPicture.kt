@@ -6,6 +6,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -41,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -93,6 +96,8 @@ private const val PINCH_START = 7f
 // double tap, and letting go of a pinch: 3 % too far after 0.41 s
 private const val GROW_DAMPING = 0.75f
 private const val GROW_STIFFNESS = 133f
+/** A preview's way from the list to the top (YouTube's: 350-400 ms). */
+private const val LIFT_MS = 380
 private const val THROW_DAMPING = 0.71f
 private const val THROW_STIFFNESS = 75f
 /** How far a throw carries when the corner is picked, in seconds at the speed it was let go with (not measured). */
@@ -154,7 +159,7 @@ internal class MiniPicture(val m: Animatable<Float, *>) {
             if (hidden) { if (atRight) screen.width else -s.width }
             else if (atRight) screen.width - SIDE_GAP.toPx() - s.width else SIDE_GAP.toPx(),
             if (hidden) hiddenY
-            else if (atBottom) screen.height - bottomBar.toPx() - PlayerStage.raised.value.toPx() - BOTTOM_GAP.toPx() - s.height else statusTop + TOP_GAP.toPx()
+            else if (atBottom) screen.height - bottomBar.toPx() + com.ta3.downloader.ui.BottomTabs.run { HEIGHT.toPx() * down.value } - PlayerStage.raised.value.toPx() - BOTTOM_GAP.toPx() - s.height else statusTop + TOP_GAP.toPx()
         )
     }
 
@@ -171,6 +176,24 @@ internal class MiniPicture(val m: Animatable<Float, *>) {
         val to = if (on) 1f else 0f
         launch { panelOpen.animateTo(to, spring, (to - panelOpen.value) * start) }
         big.animateTo(to, spring, (to - big.value) * start)
+        Unit
+    }
+
+    /**
+     * A preview rises off its card in the list, whose picture is at [from], into the large card at the top: straight up, getting as
+     * narrow as the card, and the panel comes out under it on the way. [placed]: it lies over the one in the list and may show.
+     */
+    suspend fun lift(from: androidx.compose.ui.geometry.Rect, d: Density, screen: Size, statusTop: Int, placed: () -> Unit) = kotlinx.coroutines.coroutineScope {
+        hidden = false; atRight = true; atBottom = false; blank = false
+        panelOpen.snapTo(0f)
+        big.snapTo((from.width - small(d)) / (cardWidth(d, screen) - small(d)).coerceAtLeast(1f))
+        off.snapTo(from.topLeft - corner(d, screen, statusTop))
+        placed()
+        // it shows, and the panel is built, before it sets off
+        repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+        launch { off.animateTo(Offset.Zero, tween(LIFT_MS, easing = FastOutSlowInEasing)) }
+        launch { big.animateTo(1f, tween(LIFT_MS, easing = FastOutSlowInEasing)) }
+        panelOpen.animateTo(1f, tween(LIFT_MS - 100, delayMillis = 100, easing = FastOutSlowInEasing))
         Unit
     }
 
@@ -343,7 +366,8 @@ internal fun MiniPictureUnder(mini: MiniPicture, density: Density, screen: Size,
             val s = mini.block(density, screen)
             val p = m.measure(Constraints.fixed(s.width.toInt(), s.height.toInt()))
             layout(p.width, p.height) {
-                if (mini.panelOpen.value > 0f && mini.m.value > 0.8f) place().let { at ->
+                // (tapped, the card's panel is gone at once and only its picture grows into the page: YouTube's)
+                if (!mini.open && mini.panelOpen.value > 0f && mini.m.value > 0.8f) place().let { at ->
                     p.placeWithLayer(at.x.toInt(), at.y.toInt()) {
                         alpha = (1f - mini.ending()) * ((mini.m.value - 0.8f) / 0.2f).coerceIn(0f, 1f)
                         shape = RoundedCornerShape(ROUND)
@@ -472,6 +496,10 @@ internal fun MiniPictureControls(mini: MiniPicture, c: MediaController, playing:
                 if (playing) c.pause() else { if (c.playbackState == Player.STATE_ENDED) c.seekTo(0); c.play() }
             }
             MiniButton(Icons.Filled.Close, "Zavrieť", Modifier.align(Alignment.TopEnd), { signs.value }, { circles.value }) { mini.onClose() }
+            // the card has a speaker, and so has anything that is silent
+            val speaks by androidx.compose.animation.core.animateFloatAsState(if (mini.big.targetValue > 0.5f || Playback.silent) 1f else 0f, tween(150), label = "speaker")
+            if (speaks > 0f) MiniButton(if (Playback.silent) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (Playback.silent) "Zapnúť zvuk" else "Vypnúť zvuk",
+                Modifier.align(Alignment.BottomEnd), { signs.value * speaks }, { circles.value * speaks }) { Playback.setSound(c, Playback.silent) }
             // the card has its own line, in the panel
             Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).graphicsLayer { alpha = signs.value * (1f - mini.panelOpen.value * 4f).coerceIn(0f, 1f) }

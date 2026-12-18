@@ -28,4 +28,10 @@ class TabOrderTest {
             MainViewModel.orderTabs(listOf("ta3", "stvr", "tyzden", "yt", "prehraj"))
         )
     }
+
+    @Test fun aChannelWithASectionInTheSettingsIsThereOnce() {
+        val tabs = MainViewModel.orderTabs(listOf("ta3", "markiza", "stvr", "tyzden", "yt", "prehraj"))
+        assertEquals(tabs.distinct(), tabs)
+        assertEquals(listOf(Tab.EPISODES, Tab.MARKIZA, Tab.DOMA), tabs.take(3))
+    }
 }

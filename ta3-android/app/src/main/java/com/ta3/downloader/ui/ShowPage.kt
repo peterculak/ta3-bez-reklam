@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -639,7 +640,7 @@ private fun ShowEpisodeRow(
 @Composable
 internal fun ProgressLine(fraction: Float, modifier: Modifier, onPicture: Boolean = false, white: Boolean = false) {
     Box(modifier.height(3.dp).clip(RoundedCornerShape(2.dp)).background(if (onPicture) Color.Black.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(if (white) Color.White else MaterialTheme.colorScheme.primary))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(if (white) Color.White else Yt.Red))
     }
 }
 
@@ -674,8 +675,8 @@ internal fun DownloadState(
                 }
             onDownload != null ->
                 IconButton(onClick = onDownload) {
-                    Icon(Icons.Outlined.Download, "Stiahnuť", modifier = Modifier.size(22.dp),
-                        tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else if (onPicture) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.FileDownload, "Stiahnuť", modifier = Modifier.size(24.dp),
+                        tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else Yt.Light)
                 }
         }
     }

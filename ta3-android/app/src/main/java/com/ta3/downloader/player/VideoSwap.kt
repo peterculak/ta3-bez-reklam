@@ -244,8 +244,15 @@ internal fun OnlinePictureView(picture: OnlinePicture, mini: MiniPicture? = null
  * while the online picture is on its way (the sound never stops either way).
  */
 @Composable
-internal fun VideoAudioButton(picture: OnlinePicture, touch: () -> Unit) {
+internal fun VideoAudioButton(picture: OnlinePicture, touch: () -> Unit, small: Boolean = false) {
     if (!picture.available) return
+    if (small && !picture.loading) {
+        com.ta3.downloader.ui.GlassIcon(
+            if (VideoSwap.on) androidx.compose.material.icons.Icons.Filled.Headphones else androidx.compose.material.icons.Icons.Filled.Videocam,
+            if (VideoSwap.on) "Iba zvuk" else "S videom"
+        ) { touch(); VideoSwap.wanted = !VideoSwap.on; VideoSwap.byHand = true }
+        return
+    }
     androidx.compose.material3.TextButton(onClick = { touch(); VideoSwap.wanted = !VideoSwap.on; VideoSwap.byHand = true }) {
         if (picture.loading) androidx.compose.material3.CircularProgressIndicator(
             color = androidx.compose.ui.graphics.Color.White, strokeWidth = androidx.compose.ui.unit.Dp(2f),

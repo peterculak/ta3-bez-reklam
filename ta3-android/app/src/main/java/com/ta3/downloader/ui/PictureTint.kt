@@ -50,3 +50,12 @@ object PictureTint {
 
     private const val HUES = 24
 }
+
+/** [PictureTint] of the picture at [address]; null until it is known. */
+@androidx.compose.runtime.Composable
+fun rememberTint(address: String?): Color? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val tint = androidx.compose.runtime.remember(address) { androidx.compose.runtime.mutableStateOf(PictureTint.known(address)) }
+    androidx.compose.runtime.LaunchedEffect(address) { if (address != null && tint.value == null) tint.value = PictureTint.of(context, address) }
+    return tint.value
+}

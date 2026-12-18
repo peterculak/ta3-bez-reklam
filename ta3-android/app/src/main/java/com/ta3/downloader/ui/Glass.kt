@@ -1,0 +1,185 @@
+package com.ta3.downloader.ui
+
+import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/*
+ * YouTube's look on Android, read pixel by pixel from its app on the phone on 2026-12-18
+ * (docs/spec-youtube-ui.md has the measurements).
+ */
+object Yt {
+    val Page = Color(0xFF0F0F0F)
+    /** Under a video's picture: its title and buttons. */
+    val Panel = Color(0xFF212121)
+    /** Pills, fields and quiet buttons. */
+    val Glass = Color(0xFF272727)
+    val Menu = Color(0xFF282828)
+    val Divider = Color(0xFF2B2B2B)
+    val Light = Color(0xFFF1F1F1)
+    val Grey = Color(0xFFAAAAAA)
+    val Red = Color(0xFFFF0033)
+    /** The glow at the chosen pill's left end and along its edge. */
+    val PillGlow = Color(0xFF3A2328)
+    val PillEdge = Color(0xFF4A2C32)
+}
+
+/**
+ * What a touched button does: a light ground fills in 100 ms; let go, it drains in about 400 ms while a thin edge, as of
+ * glass, stays a little longer. A quick tap shows all of it.
+ */
+object GlassPress : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = GlassPressNode(interactionSource)
+    override fun equals(other: Any?) = other === this
+    override fun hashCode() = 1
+}
+
+private const val PRESS_IN_MS = 100
+private const val PRESS_OUT_MS = 400
+private const val EDGE_OUT_MS = 480
+private const val PRESS_FILL = 0.19f
+private const val PRESS_EDGE = 0.22f
+
+private class GlassPressNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
+    private val fill = Animatable(0f)
+    private val edge = Animatable(0f)
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            var coming: Job? = null
+            var going: Job? = null
+            source.interactions.collect { i ->
+                when (i) {
+                    is PressInteraction.Press -> {
+                        going?.cancel()
+                        coming = launch { fill.animateTo(1f, tween(PRESS_IN_MS, easing = LinearOutSlowInEasing)) }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        val before = coming
+                        going = launch {
+                            before?.join()
+                            edge.snapTo(1f)
+                            launch { edge.animateTo(0f, tween(EDGE_OUT_MS, easing = LinearEasing)) }
+                            fill.animateTo(0f, tween(PRESS_OUT_MS, easing = LinearOutSlowInEasing))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        val f = fill.value; val e = edge.value
+        if (f == 0f && e == 0f) return
+        val round = CornerRadius(minOf(size.minDimension / 2f, 20.dp.toPx()))
+        if (f > 0f) drawRoundRect(Color.White, cornerRadius = round, alpha = f * PRESS_FILL)
+        if (e > 0f) {
+            val w = 1.dp.toPx()
+            drawRoundRect(Color.White, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), round, Stroke(w), alpha = e * PRESS_EDGE)
+        }
+    }
+}
+
+/** An icon that answers a finger as YouTube's do. */
+@Composable
+fun GlassIcon(icon: ImageVector, said: String?, modifier: Modifier = Modifier, size: Dp = 40.dp, tint: Color = Yt.Light, onClick: () -> Unit) {
+    Box(
+        modifier.size(size).clip(CircleShape).clickable(remember { MutableInteractionSource() }, GlassPress, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, said, tint = tint, modifier = Modifier.size(24.dp)) }
+}
+
+/** One line of a ⋯ menu. */
+class MenuAction(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+
+/** YouTube's ⋯ menu: 48 dp rows on a dark rounded card, over the page without dimming it. */
+@Composable
+fun GlassMenu(open: Boolean, onClose: () -> Unit, actions: List<MenuAction>) {
+    DropdownMenu(open, onClose, containerColor = Yt.Menu, shape = RoundedCornerShape(12.dp)) {
+        for (a in actions) DropdownMenuItem(
+            text = { Text(a.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1) },
+            leadingIcon = { Icon(a.icon, null, tint = Yt.Light, modifier = Modifier.size(24.dp)) },
+            onClick = { onClose(); a.onClick() },
+            colors = MenuDefaults.itemColors()
+        )
+    }
+}
+
+/** What lies under a glass bar: the page keeps a copy of itself, which the bar draws out of focus. */
+class Backdrop internal constructor(internal val page: GraphicsLayer, internal val blurred: GraphicsLayer)
+
+/** Phones before Android 12 can't blur: the bar is nearly solid there. */
+private val blurs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+@Composable
+fun rememberBackdrop(): Backdrop {
+    val page = rememberGraphicsLayer()
+    val blurred = rememberGraphicsLayer()
+    return remember(page, blurred) {
+        if (blurs) blurred.renderEffect = BlurEffect(70f, 70f, TileMode.Clamp)
+        Backdrop(page, blurred)
+    }
+}
+
+/** On the page itself. */
+fun Modifier.underGlass(b: Backdrop) = if (!blurs) this else drawWithContent {
+    b.page.record { this@drawWithContent.drawContent() }
+    drawLayer(b.page)
+}
+
+/** On the bar over it; [top]: how far from the page's top the bar is now, px. */
+fun Modifier.glass(b: Backdrop, top: () -> Float) = drawBehind {
+    drawRect(Yt.Page)   // the page itself must not show through, only its blurred copy
+    if (blurs) {
+        val y = top()
+        b.blurred.record(size = IntSize(size.width.toInt(), size.height.toInt())) { translate(0f, -y) { drawLayer(b.page) } }
+        drawLayer(b.blurred)
+    }
+    if (blurs) drawRect(Yt.Page, alpha = 0.8f)
+}

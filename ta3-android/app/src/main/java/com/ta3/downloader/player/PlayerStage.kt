@@ -52,6 +52,8 @@ internal class StagePage {
     var bottomInset by mutableStateOf(0.dp)
     /** The page keeps the app's bottom tabs. */
     var tabs by mutableStateOf(true)
+    /** Its sheet has the buttons for the video ([WatchHeader]), so they aren't on the picture. */
+    var acts by mutableStateOf(false)
     var emptyPicture by mutableStateOf<String?>(null)
     /** The picture of what the page is about to load into the player. */
     var coming by mutableStateOf<String?>(null)
@@ -78,6 +80,8 @@ object PlayerStage {
     var floats by mutableStateOf(false)
         internal set
     val pageShown get() = page != null
+    /** The next page is there at once, with no way from the corner: the window over other apps becomes it. */
+    internal var atOnce = false
 
     /** 0 = on its page, 1 = in the corner. */
     internal val small = Animatable(1f)
@@ -86,8 +90,6 @@ object PlayerStage {
     /** The open page's sheet fades into cinema mode, and the app's tabs with it. */
     internal var sheetAlpha by mutableFloatStateOf(1f)
     internal var cinema by mutableStateOf(false)
-    /** Kino režim ([com.ta3.downloader.AppSettings.kinoMode]), live: the swipe down and the Epizódy pill follow it at once. */
-    internal var kinoMode by mutableStateOf(true)
     /** How far the small picture stands above its place at the bottom, for a notice under it ([com.ta3.downloader.ui.Notices]). */
     internal val raised = Animatable(0.dp, Dp.VectorConverter)
     /** The page last shown has the app's tabs; kept while the picture moves away from it. */
@@ -134,11 +136,12 @@ internal fun PlayerStageHost(bottomBar: Dp, onOpen: () -> Unit) {
     LaunchedEffect(Unit) { if (page == null && floats) alpha.snapTo(1f) }
     LaunchedEffect(page, floats) {
         when {
+            page != null && PlayerStage.atOnce -> { PlayerStage.atOnce = false; page.forCurrent = true; m.snapTo(0f); alpha.snapTo(1f) }
             page != null -> {
                 val grows = page.forCurrent && alpha.value > 0f
                 page.forCurrent = true
                 val card = CardPreview.takeover
-                if (card != null) {
+                if (card != null && !card.lifts) {
                     // the page comes with the card's picture growing into it; another video in the corner makes way
                     if (alpha.value > 0f) alpha.animateTo(0f, tween(60))
                     m.snapTo(0f)
@@ -150,7 +153,13 @@ internal fun PlayerStageHost(bottomBar: Dp, onOpen: () -> Unit) {
                 } else { alpha.snapTo(0f); m.snapTo(0f); alpha.animateTo(1f, tween(150)) }
             }
             floats ->
-                if (alpha.value < 1f && m.value == 1f) alpha.animateTo(1f, tween(150))
+                if (CardPreview.takeover?.lifts == true) {
+                    // it takes the place of the card in the list at once, with the same picture, and rises from there
+                    val card = CardPreview.takeover
+                    m.snapTo(1f)
+                    androidx.compose.runtime.snapshotFlow { card?.placed == true || CardPreview.takeover !== card }.first { it }
+                    alpha.snapTo(1f)
+                } else if (alpha.value < 1f && m.value == 1f) alpha.animateTo(1f, tween(150))
                 // a swipe already has it on its way, at its own speed
                 else if (!(m.isRunning && m.targetValue == 1f)) {
                     launch { alpha.animateTo(1f, tween(100)) }
@@ -184,7 +193,7 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
         val o = LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> toFullscreen = false
-                Lifecycle.Event.ON_STOP -> if (!toFullscreen && pip?.replaced != true && pip?.aside != true && (c.videoSize.width > 0 || pip?.floating == true) && !screenLocked(context)) c.pause()
+                Lifecycle.Event.ON_STOP -> if (Playback.unasked) c.pause() else if (!toFullscreen && pip?.replaced != true && pip?.aside != true && (c.videoSize.width > 0 || pip?.floating == true) && !screenLocked(context)) c.pause()
                 else -> {}
             }
         }
@@ -194,7 +203,7 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
 
     // A page stays upright; turning the phone while something plays goes to full screen (with auto-rotate on). Leaving
     // full screen with the phone still on its side stays on the page: it has to be held upright once before it turns again.
-    val fullScreen = { toFullscreen = true; pip?.staysInApp(); Playback.openFullScreen(context) }
+    val fullScreen = { Playback.setSound(c, true); toFullscreen = true; pip?.staysInApp(); Playback.openFullScreen(context) }
     val activity = context as? ComponentActivity
     // So does the app with the small picture over it: else it would come back on its side from full screen.
     DisposableEffect(activity) {
@@ -218,6 +227,9 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
         if (turns.canDetectOrientation()) turns.enable()
         onDispose { turns.disable() }
     }
+
+    // on its page it has its sound, however it got there
+    LaunchedEffect(open) { if (open) Playback.setSound(c, true) }
 
     // cinema mode hides the system bars, as the player screen has them hidden
     val bars = remember(activity) { activity?.window?.let { WindowInsetsControllerCompat(it, it.decorView) } }
@@ -264,7 +276,7 @@ private fun Stage(c: MediaController, page: StagePage?, floats: Boolean, alpha: 
             }
         },
         onSheetAlpha = { PlayerStage.sheetAlpha = it },
-        emptyPicture = last?.emptyPicture, coming = page?.coming,
+        emptyPicture = last?.emptyPicture, coming = page?.coming, acts = last?.acts == true,
         mini = mini
     ) { last?.let { p -> key(p) { with(p) { content(c, s) } } } }
     CardPreview.takeover?.let { t ->

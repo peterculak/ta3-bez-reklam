@@ -129,9 +129,13 @@ abstract class PipActivity : ComponentActivity() {
         // closed with the window's X after it had stopped; enlarged, it is started
         val closed = floating && !isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         if (isInPictureInPictureMode) frame?.entered(taken)
+        if (floating && !isInPictureInPictureMode && !closed && !replaced) onEnlarged()
         floating = isInPictureInPictureMode
         if (closed && !screenLocked(this) && !replaced) onWindowClosed()
     }
+
+    /** The floating window became the app's screen again: by its own button, or the app was opened. */
+    protected open fun onEnlarged() {}
 
     /** The floating window was closed. */
     protected open fun onWindowClosed() { Playback.controllerOrNull()?.pause() }
@@ -150,7 +154,7 @@ abstract class PipActivity : ComponentActivity() {
 
 /** What [c] plays (or the online picture over it) is worth floating: it plays, here, and has a picture. */
 internal fun canFloat(c: Player, online: OnlinePicture) =
-    Tv.device == null && c.playWhenReady && (c.playbackState == Player.STATE_READY || c.playbackState == Player.STATE_BUFFERING) &&
+    Tv.device == null && !Playback.unasked && c.playWhenReady && (c.playbackState == Player.STATE_READY || c.playbackState == Player.STATE_BUFFERING) &&
         (c.videoSize.width > 0 || online.showing)
 
 /** Width to height of the picture that shows. */

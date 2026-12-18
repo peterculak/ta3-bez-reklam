@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -127,7 +128,7 @@ private fun BottomNotice(notice: Notice?) {
     LaunchedEffect(visible, height) {
         PlayerStage.raised.animateTo(if (visible) height else 0.dp, if (visible) Motion.enter() else Motion.leave())
     }
-    Box(Modifier.fillMaxSize().padding(bottom = LocalBottomBar.current), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().padding(bottom = LocalBottomBar.current).offset { androidx.compose.ui.unit.IntOffset(0, (BottomTabs.HEIGHT.toPx() * BottomTabs.down.value).toInt()) }, contentAlignment = Alignment.BottomCenter) {
         // from behind the bottom bar, which is drawn over it
         AnimatedVisibility(visible, enter = slideInVertically(Motion.enter()) { it }, exit = slideOutVertically(Motion.leave()) { it }) {
             AnimatedContent(

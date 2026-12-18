@@ -5,7 +5,7 @@ description: Record the Android app on the phone and find flicker, layout shifts
 
 # Flicker check
 
-1. Build and install a **release** build (debug is several times slower): `./gradlew assembleRelease` in `ta3-android`, then `adb install -r app/build/outputs/apk/release/app-arm64-v8a-release.apk`. Never uninstall: that deletes the user's downloads.
+1. Build and install a **release** build (debug is several times slower): `./gradlew assembleRelease` in `ta3-android`, then `adb install -r app/build/outputs/apk/release/app-release.apk`. Never uninstall: that deletes the user's downloads.
 2. Ask the user to leave the phone alone while it runs; if it is locked, ask them to unlock it.
 3. Run **only what the change touches**, as with unit tests: one test (`run.sh cards`), several (`run.sh cards mini`) or a group by pattern (`run.sh 'grow*'`), about half a minute each. `run.sh` without names lists them. For something no scenario covers: `run.sh --do 'K; sleep 1; t 258 552; sleep 2; E Relácie'` (helpers are explained in `scenarios.txt`). `run.sh all` takes minutes: only before a release or after a change to navigation or motion as a whole, in the background. With `--compare <folder of an earlier run>` the earlier totals are printed below the new ones.
    Which one: show page cards `cards`, `cardsjoj`; a picture growing into its page `grow`, `growjoj`, `growback`, `growhome`; small player `mini`; Stiahnuté `pills`; tabs `tabs`, `fast`, `back`; loading `cold`, `first`, `browse`, `shows`, `channels`; Hľadať `search`.

@@ -274,7 +274,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
         return
     }
 
-    PortraitPlayer(c, snapshot, onClose, onFullscreen) { EpisodesSheet(this, c, snapshot, showPictures) }
+    PortraitPlayer(c, snapshot, onClose, onFullscreen, acts = true) { EpisodesSheet(this, c, snapshot, showPictures) }
 }
 
 /** Where the cinema-mode swipe goes: each move in px, and the speed (px/s, down positive) on letting go. */
@@ -468,8 +468,8 @@ internal fun readable(text: String): String =
     }
 
 /**
- * One episode under the player, laid out like the show page: with pictures, a small picture with the facts beside it
- * and the title at full width under both (long titles stay short); without, the title with one grey line.
+ * One episode under the player, YouTube's small card: the picture (176 dp, its length and how far it was watched on it)
+ * with the title and one grey line beside it; where all episodes have the same picture, only the words.
  */
 @Composable
 internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPicture: Boolean, onClick: () -> Unit) {
@@ -481,50 +481,27 @@ internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPictur
     val whenText = extras?.getString(Playback.EXTRA_ABOUT)?.takeIf { it.isNotBlank() }
         ?: extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable)
     val seconds = rememberSeconds(item)
-    val accent = MaterialTheme.colorScheme.primary
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val status = when {
-        playing -> "Prehráva sa"
-        finished -> "Pozreté"
-        resumeAt > 0 -> "Pokračovať od ${formatTime(resumeAt)}"
-        else -> null
-    }
-    val statusColor = if (playing) accent else if (finished) MaterialTheme.colorScheme.secondary else muted
-    val title: @Composable () -> Unit = {
-        Text(
-            item.mediaMetadata.title?.toString() ?: "", fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Bold,
-            color = if (playing) accent else MaterialTheme.colorScheme.onBackground
-        )
-    }
-    Column(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        if (showPicture) {
-            Row {
-                Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
-                    com.ta3.downloader.ui.Picture(item.mediaMetadata.artworkUri, Modifier.fillMaxSize())
-                    if (playing) Icon(Icons.Filled.GraphicEq, null, tint = Color.White,
-                        modifier = Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(accent).padding(4.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    whenText?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 2) }
-                    seconds?.let { Text(com.ta3.downloader.ui.formatDuration(it), fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1) }
-                    status?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = statusColor, maxLines = 1) }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            title()
-        } else {
-            title()
-            val facts = listOfNotNull(whenText, seconds?.let { com.ta3.downloader.ui.formatDuration(it) }).joinToString(" · ")
-            if (facts.isNotEmpty() || status != null) Spacer(Modifier.height(3.dp))
-            if (facts.isNotEmpty()) Text(facts, fontSize = 12.sp, lineHeight = 16.sp, color = muted, maxLines = 1)
-            status?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = statusColor, maxLines = 1) }
+    val status = if (playing) "Prehráva sa" else if (finished) "Pozreté" else null
+    val watched = if (finished) 1f else if (resumeAt > 0 && (seconds ?: 0) > 0) (resumeAt / 1000f / seconds!!).coerceIn(0f, 1f) else 0f
+    val light = com.ta3.downloader.ui.Yt.Light
+    val words: @Composable (Modifier) -> Unit = { m ->
+        Column(m) {
+            Text(item.mediaMetadata.title?.toString() ?: "", fontSize = 14.sp, lineHeight = 18.sp, maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = light)
+            val facts = listOfNotNull(status, whenText, seconds?.takeIf { !showPicture }?.let { com.ta3.downloader.ui.formatDuration(it) }).joinToString(" · ")
+            if (facts.isNotEmpty()) Text(facts, Modifier.padding(top = 3.dp), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = if (playing) light else com.ta3.downloader.ui.Yt.Grey)
         }
+    }
+    if (!showPicture) { words(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp)); return }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Box(Modifier.width(168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface)) {
+            com.ta3.downloader.ui.Picture(item.mediaMetadata.artworkUri, Modifier.fillMaxSize())
+            seconds?.let { com.ta3.downloader.ui.LengthBadge(formatTime(it * 1000L), Modifier.align(Alignment.BottomEnd)) }
+            if (watched > 0f) com.ta3.downloader.ui.ProgressLine(watched, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
+        }
+        Spacer(Modifier.width(14.dp))
+        words(Modifier.weight(1f))
     }
 }
 
@@ -658,14 +635,9 @@ internal fun SeekBar(fraction: Float, active: Boolean, onDrag: (Float) -> Unit, 
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF30363B)))
-        Box(Modifier.fillMaxWidth(fraction).height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
-        if (active) Box(
-            Modifier
-                .padding(start = (maxWidth - 14.dp) * fraction)
-                .size(14.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
+        Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f)))
+        Box(Modifier.fillMaxWidth(fraction).height(3.dp).background(com.ta3.downloader.ui.Yt.Red))
+        val dot = if (active) 18.dp else 12.dp
+        Box(Modifier.padding(start = (maxWidth - dot) * fraction).size(dot).clip(CircleShape).background(com.ta3.downloader.ui.Yt.Red))
     }
 }

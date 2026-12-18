@@ -100,13 +100,17 @@ internal class Takeover(
     /** The card's player, let go when the movement is over (doing it costs a frame). */
     val spare: ExoPlayer?,
     /** [picture] is from inside the video, not the one the player shows until it has a video. */
-    val fromVideo: Boolean = false
+    val fromVideo: Boolean = false,
+    /** It doesn't go to the page: it rises into the large card over the list ([CardPreview.lift]). */
+    val lifts: Boolean = false
 ) {
     val way = Animatable(0f)
     val alpha = Animatable(1f)
     /** It is drawn over the page, so the card's own is hidden. */
     var flying by mutableStateOf(false)
-    var landed by mutableStateOf(false)
+    var landed by mutableStateOf(lifts)
+    /** The large card lies exactly over the one it rises from. */
+    var placed by mutableStateOf(false)
     /** The player's page is built under it. */
     var page by mutableStateOf(false)
     /** The player shows its video. */
@@ -128,6 +132,9 @@ internal const val TAKEOVER_PAGE_MS = 160
 internal object CardPreview {
     var takeover by mutableStateOf<Takeover?>(null)
         private set
+
+    /** The video that rose off its card, which leaves the list for as long as it plays. */
+    var lifted by mutableStateOf<Lifted?>(null)
 
     /** The cards of the page on the screen. */
     val pages = mutableSetOf<PageCards>()
@@ -160,7 +167,12 @@ internal object CardPreview {
     }
 }
 
+/** An episode out of its list, by its address and the [ids] it can play under. */
+internal data class Lifted(val url: String, val ids: List<String>)
+
 private const val TAG = "CardPreview"
+/** A preview left alone this long rises into the large card by itself (YouTube's: 11 s of playing). */
+private const val LIFT_AFTER_MS = 11_000L
 /** The page has come to rest before its card starts. */
 private const val START_AFTER_MS = 450L
 /** The still picture is back over a video that stopped. */
@@ -533,6 +545,36 @@ internal fun openCard(context: Context, video: CardVideo, episode: Episode, file
     if (sound) Playback.withController(context) { VideoSwap.wanted = true }   // once the queue is in
 }
 
+/**
+ * YouTube's: a preview that has played for a while rises off its card into the large card over the list, and plays on there
+ * while one scrolls. [play] gets the moment, the address and whether the sound is on. Not while a finger is on the list, nor
+ * [held] (its menu is open); and a download of the sound alone stays, its picture being only online.
+ */
+@Composable
+internal fun LiftsAfterAWhile(cards: PageCards, video: CardVideo, episode: Episode, file: DownloadedFile?, held: Boolean, play: (at: Long, address: String, sound: Boolean) -> Unit) {
+    val context = LocalContext.current
+    val act by androidx.compose.runtime.rememberUpdatedState(play)
+    val goes = video.showing && video.marked && video.goes && !held && (file == null || file.isVideo())
+    LaunchedEffect(video, goes) {
+        if (!goes) return@LaunchedEffect
+        delay(LIFT_AFTER_MS)
+        snapshotFlow { cards.finger }.first { !it }
+        cards.settled()
+        val at = video.at?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val p = video.player ?: return@LaunchedEffect
+        val address = video.address ?: return@LaunchedEffect
+        val frame = video.view?.takeIf { it.isAvailable }?.bitmap?.asImageBitmap() ?: return@LaunchedEffect
+        val sound = cards.sound
+        val ids = Playback.idsOf(episode, file)
+        // the card's player stays, paused at this frame, until the large card lies over it
+        p.pause()
+        p.silence()
+        CardPreview.begin(context, Takeover(ids, frame, null, Rect(at.positionInRoot(), at.size.toSize()), spare = null, lifts = true))
+        CardPreview.lifted = Lifted(episode.url, ids)
+        act(p.currentPosition, address, sound)
+    }
+}
+
 /** There is no video of it anywhere. */
 internal fun isPodcast(episode: Episode) = channelOf(episode.showName)?.soundOnly == true
 
@@ -548,6 +590,14 @@ internal fun TakeoverHost() {
 @Composable
 private fun TakeoverFlight(t: Takeover, statusTop: Int, width: Int) {
     LaunchedEffect(t) {
+        if (t.lifts) {
+            // the stage moves it ([MiniPicture.lift]); here its frame only waits for the player's own picture
+            try {
+                withTimeoutOrNull(12_000) { snapshotFlow { t.placed && t.playing }.first { it } }
+                t.alpha.animateTo(0f, tween(Motion.SHORT3))
+            } finally { CardPreview.end(t) }
+            return@LaunchedEffect
+        }
         try {
             t.flying = true
             val flight = launch {

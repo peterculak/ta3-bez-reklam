@@ -1008,21 +1008,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun shareEpisode(context: android.content.Context, episode: Episode) {
-        viewModelScope.launch {
-            android.widget.Toast.makeText(context, "Získavam URL videa…", android.widget.Toast.LENGTH_SHORT).show()
-            try {
-                val url = PlayResolver.resolve(episode)
-                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_SUBJECT, episode.title)
-                    putExtra(android.content.Intent.EXTRA_TEXT, url)
-                }
-                context.startActivity(android.content.Intent.createChooser(intent, "Zdieľať URL videa"))
-            } catch (e: Exception) {
-                AppLogger.e("Share", "Share failed for ${episode.title}: ${e.message}")
-                android.widget.Toast.makeText(context, "Nepodarilo sa zdieľať: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
+        viewModelScope.launch { com.ta3.downloader.ui.shareVideo(context, episode) }
     }
 
     fun setBrowseSort(sort: TmdbSort) {
@@ -2091,7 +2077,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (it) {
                     "yt" -> Tab.YOUTUBE
                     "prehraj" -> Tab.PREHRAJ
-                    else -> SHOW_CHANNELS.find { ch -> ch.key == it }?.tab
+                    // (the settings have a section for Markíza too, which is pinned below: twice in the list, its shows crash it)
+                    else -> SHOW_CHANNELS.find { ch -> ch.picked && ch.key == it }?.tab
                 }
             }.toMutableList()
             tabs.addAll(tabs.indexOf(Tab.EPISODES) + 1, SHOW_CHANNELS.filter { !it.picked }.map { it.tab } + listOf(Tab.JOJ24, Tab.JOJ, Tab.TA3_ARCHIVE)) // no TA3 -> index 0

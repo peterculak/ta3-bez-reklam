@@ -55,14 +55,14 @@ internal fun PagePlayer(
  * player over a tab): the page's own contents go in its sheet. It draws nothing here itself. On show, and whenever
  * [loadKey] changes, [load] gets the page's queue into the player (paused, as the page decides); a null key loads
  * nothing yet. [tabs]: the page keeps the app's bottom tabs, which fade with the sheet. [onLeave]: Back and the close
- * button leave the page (playing on, small); without it there is no close button. [onSmall]: the picture was swiped
+ * button leave the page (playing on, small); [acts]: the sheet has the buttons for download and the like itself; without it there is no close button. [onSmall]: the picture was swiped
  * small. [coming]: the picture of what is about to be loaded, shown at once, as loading takes the player a moment.
  * [isCurrent]: whether the player already has what the page is for: a small picture then grows into the page.
  */
 @Composable
 internal fun PagePlayer(
     shown: Boolean, bottomInset: Dp, loadKey: Any?, load: (MediaController) -> Unit,
-    tabs: Boolean = true, onLeave: (() -> Unit)? = null, onSmall: () -> Unit = { onLeave?.invoke() },
+    tabs: Boolean = true, acts: Boolean = false, onLeave: (() -> Unit)? = null, onSmall: () -> Unit = { onLeave?.invoke() },
     emptyPicture: String? = null, coming: String? = null, isCurrent: (MediaController) -> Boolean = { true },
     content: @Composable PortraitSheetScope.(c: MediaController, s: PlayerSnapshot) -> Unit
 ) {
@@ -78,6 +78,7 @@ internal fun PagePlayer(
         page.content = content
         page.bottomInset = bottomInset
         page.tabs = tabs
+        page.acts = acts
         page.emptyPicture = emptyPicture
         page.onLeave = onLeave
         page.onSmall = onSmall

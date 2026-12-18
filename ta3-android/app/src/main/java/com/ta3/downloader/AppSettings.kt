@@ -155,11 +155,6 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("keep_youtube_downloads", false)
         set(v) = prefs.edit { putBoolean("keep_youtube_downloads", v) }
 
-    /** Kino režim: a swipe down on the page's player goes to cinema mode (on), or straight to the corner (off). Default: on. */
-    var kinoMode: Boolean
-        get() = prefs.getBoolean("kino_mode", true)
-        set(v) = prefs.edit { putBoolean("kino_mode", v) }
-
     // ─── App self-update ───────────────────────────────────────────────────────
 
     /** Download and install new releases from GitHub automatically. Default: true. */

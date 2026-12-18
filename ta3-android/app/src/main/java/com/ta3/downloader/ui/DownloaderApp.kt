@@ -12,6 +12,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -80,12 +84,23 @@ fun DownloaderApp(viewModel: MainViewModel) {
                     .graphicsLayer { alpha = stage.tabsAlpha(); translationY = size.height * stage.tabsDown() }
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
-                if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) MiniPlayer(viewModel::openPlayer)
+                if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
                 BottomNav(state.dest, state.activeDownloads.values, viewModel::goTo)
             }
         }
     ) { innerPadding ->
-        val pad = Modifier.padding(innerPadding)
+        val scope = rememberCoroutineScope()
+        val flick = with(androidx.compose.ui.platform.LocalDensity.current) { BottomTabs.FLICK.toPx() }
+        val flicks = remember(flick) { FlickHidesTabs(scope, flick) { !stage.pageShown } }
+        // another page, or a player's, starts with the tabs there
+        LaunchedEffect(screenOf(state), stage.pageShown) { BottomTabs.show() }
+        // the page goes on under the tabs while they are away (read in layout, so sliding recomposes nothing)
+        val pad = Modifier.nestedScroll(flicks).layout { m, c ->
+            val below = (innerPadding.calculateBottomPadding() - if (BottomTabs.roomy) BottomTabs.HEIGHT else 0.dp).roundToPx()
+            val h = (c.maxHeight - below).coerceAtLeast(0)
+            val page = m.measure(c.copy(minHeight = minOf(c.minHeight, h), maxHeight = h))
+            layout(page.width, c.maxHeight) { page.place(0, 0) }
+        }
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
             Screens(state, viewModel, pad)
             // under the players' pages, which cover it as they open
@@ -98,7 +113,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
         }
 
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
-            com.ta3.downloader.player.PlayerPageHost(LocalBottomBar.current)
+            com.ta3.downloader.player.PlayerPageHost()
             MovieDetailScreen(state, viewModel)
             com.ta3.downloader.player.PlayerStageHost(LocalBottomBar.current, viewModel::openPlayer)
             com.ta3.downloader.player.TakeoverHost()
@@ -413,7 +428,7 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                     saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }
                 }
                 // dark band behind the status bar so scrolled content never runs under the clock (channels' and shows' pages have a picture there)
-                if (layer.screen.channel == null) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
+                if (layer.screen.channel == null && layer.screen.dest != Dest.HOME) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
             }
             layer.flight?.let { f -> key(f) { FlightHost(f, Modifier.zIndex(layer.z + 0.5f), way = { layer.shown }, fade = { layer.alpha }) } }
         }
@@ -521,38 +536,36 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
     }
 }
 
-/** Prime-style bottom bar: icons with short names, the current one white, no pill behind it. */
+/** YouTube's bottom bar: 48 dp of icons alone, the current one filled. Hľadať is on top of Home. */
 @Composable
 private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (Dest) -> Unit) {
     val items = listOf(
         Triple(Dest.HOME, "Domov", Icons.Outlined.Home to Icons.Filled.Home),
         Triple(Dest.CHANNELS, "Kanály", Icons.Outlined.LiveTv to Icons.Filled.LiveTv),
         Triple(Dest.DOWNLOADED, "Stiahnuté", Icons.Outlined.FileDownload to Icons.Filled.FileDownload),
-        Triple(Dest.SEARCH, "Hľadať", Icons.Outlined.Search to Icons.Filled.Search),
         Triple(Dest.SETTINGS, "Nastavenia", Icons.Outlined.Settings to Icons.Filled.Settings)
     )
-    // the labels keep their size at large system font scales so "Nastavenia" fits under its icon
-    val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = minOf(density.fontScale, 1.15f))) {
-    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(IntrinsicSize.Min)) {
+    val ground = MaterialTheme.colorScheme.background
+    Column {
+        // they slide behind the strip of the gesture line, which stays
+        Box(Modifier.fillMaxWidth().height(BottomTabs.HEIGHT).clipToBounds()) {
+        Row(Modifier.fillMaxSize().graphicsLayer { translationY = size.height * BottomTabs.down.value }.background(ground)) {
             items.forEach { (dest, label, icons) ->
                 val selected = dest == current
-                val color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().clickable { onGo(dest) }.padding(top = 8.dp, bottom = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = label; this.selected = selected }.clickable { onGo(dest) },
+                    contentAlignment = Alignment.Center
                 ) {
-                    val icon = @Composable { m: Modifier -> Icon(if (selected) icons.second else icons.first, null, tint = color, modifier = m.size(26.dp)) }
+                    val icon = @Composable { m: Modifier ->
+                        androidx.compose.animation.Crossfade(selected, animationSpec = Motion.change(), label = "tab") { on -> Icon(if (on) icons.second else icons.first, null, tint = Yt.Light, modifier = m.size(24.dp)) }
+                    }
                     if (dest == Dest.DOWNLOADED) DownloadsTabIcon(active, icon) else icon(Modifier)
-                    Spacer(Modifier.height(2.dp))
-                    Text(label, fontSize = 11.sp, lineHeight = 13.sp, color = color, maxLines = 1, overflow = TextOverflow.Clip,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
-    }
+        HorizontalDivider(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }, thickness = 0.5.dp, color = Yt.Divider)
+        }
+        Spacer(Modifier.fillMaxWidth().background(ground).navigationBarsPadding())
     }
 }
 

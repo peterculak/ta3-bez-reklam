@@ -232,8 +232,8 @@ fun TileWithText(picture: String?, logo: Any?, title: String, subtitle: String?,
 /** A video's length, in the corner of its picture. */
 @Composable
 internal fun LengthBadge(length: String, modifier: Modifier = Modifier) = Text(
-    length, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,
-    modifier = modifier.padding(5.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.75f)).padding(horizontal = 5.dp, vertical = 1.dp)
+    length, fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1,
+    modifier = modifier.padding(8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp)
 )
 
 /** A list row: small picture (or logo), name, grey line, arrow. */

@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -68,7 +67,7 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(Playback.mediaSourceFactory(this))
             .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
+                Playback.SPEECH,
                 /* handleAudioFocus = */ true
             )
             .setHandleAudioBecomingNoisy(true) // pause when headphones are unplugged
@@ -94,7 +93,7 @@ class PlaybackService : MediaSessionService() {
         override fun onEvents(player: Player, events: Player.Events) = notePlaying()
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // The previous episode played to its end: next time it starts from the beginning
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) currentId?.let { PlaybackPositions.markFinished(this@PlaybackService, it) }
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !Playback.unasked) currentId?.let { PlaybackPositions.markFinished(this@PlaybackService, it) }
             currentId = mediaItem?.mediaId
             resolveAround(player)
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && mediaItem != null) {
@@ -105,7 +104,7 @@ class PlaybackService : MediaSessionService() {
         // A placeholder that got prepared before its stream was found fails; the lookup prepares it again
         override fun onPlayerError(error: PlaybackException) { resolveAround(player) }
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_ENDED) player.currentMediaItem?.let { PlaybackPositions.markFinished(this@PlaybackService, it.mediaId) }
+            if (state == Player.STATE_ENDED && !Playback.unasked) player.currentMediaItem?.let { PlaybackPositions.markFinished(this@PlaybackService, it.mediaId) }
         }
     }
 
@@ -117,6 +116,7 @@ class PlaybackService : MediaSessionService() {
             val to = TvPlayer(this@PlaybackService, cast)
             to.addListener(listenerFor(to))
             tv = to
+            Playback.setSound(from, true) // on the TV it is heard
             hand(from, to, play = from.mediaItemCount > 0) // picking a TV means play, paused here or not
             from.stop()
             from.clearMediaItems()
@@ -202,7 +202,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun save(player: Player) {
         val item = player.currentMediaItem ?: return
-        if (Playback.isLive(item)) return
+        if (Playback.isLive(item) || Playback.unasked) return
         if (Playback.isPending(item)) return // nothing played yet: keep its watched/continue mark
         if (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE) return
         PlaybackPositions.save(this, item.mediaId, player.currentPosition, player.duration)

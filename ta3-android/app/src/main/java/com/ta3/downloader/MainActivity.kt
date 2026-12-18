@@ -116,6 +116,13 @@ class MainActivity : PipActivity() {
         })
     }
 
+    /** YouTube's: the window grows into the video's page, also when it was in the corner before. */
+    override fun onEnlarged() {
+        if (com.ta3.downloader.player.PlayerStage.pageShown) return
+        com.ta3.downloader.player.PlayerStage.atOnce = true
+        viewModel.openPlayer()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)

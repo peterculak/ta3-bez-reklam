@@ -90,9 +90,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // Colours and timings measured from a screen recording of Prime Video's player (2026-12-11)
-private val PLAYER_BG = Color(0xFF00030B)
-private val SHEET_BG = Color(0xFF141719)
-private val HANDLE = Color(0xFF656565)
+private val PLAYER_BG = Color(0xFF000000)
+private val SHEET_BG = com.ta3.downloader.ui.Yt.Page
 private val TRACK = Color(0xFF30363B)
 private val PILL_GREY = Color(0xFF33373D)
 // The picture carries on at the finger's speed when let go and eases to a stop, never pausing first: a
@@ -100,13 +99,13 @@ private val PILL_GREY = Color(0xFF33373D)
 private const val SETTLE_DOWN_STIFFNESS = 260f
 private const val SETTLE_UP_STIFFNESS = 200f
 private const val FADE_MS = 200          // the sheet and the bottom strip fading in or out
-// The sheet, measured on Prime: while a swipe down is under way its top edge sits 24 px plus 0.523 x the picture's
-// travel below the picture (the handle turns into a ^ and the contents drop 7 px, within one frame of the swipe
-// starting); otherwise it hangs right on the picture. It stays fully visible while the finger moves, fades out over
-// 160 ms after letting go into cinema mode, and fades back in over 210 ms, 30 ms after letting go on the way up.
-private const val SHEET_SPEED = 0.523f
-private const val SHEET_DRAG_DROP = 24f       // px on Prime's screen (see PRIME_VIDEO_H)
-private const val SHEET_CONTENT_DROP = 7f
+// Cinema mode, measured on YouTube (docs/spec-youtube-ui.md): the picture moves 0.46 px for each px of the finger, the
+// sheet under it 2.1 times as far as the picture, fading evenly with the way; a glow of the video's colours comes after.
+private const val FINGER_TO_PICTURE = 0.46f
+private const val SHEET_AHEAD = 1.1f
+private const val GLOW_MS = 900
+/** Let go this far on the way, it goes on to cinema mode; nearer, back to the page. */
+private const val CINEMA_FROM = 0.2f
 // the picture may be pulled up to 60 px under the dark band behind the status bar (Prime)
 private const val OVERSHOOT_UP = 60f
 private const val TAP_GLIDE_MS = 600
@@ -191,7 +190,6 @@ private fun SkipPill(dir: Int, modifier: Modifier) {
     }
 }
 private const val PRIME_PX_PER_DP = 2.875f
-private const val TAP_FADE_MS = 200
 /** Let go this far past cinema mode's place, the picture carries on into the corner; before it, back to cinema mode. */
 private const val SMALL_FROM = 0.3f
 
@@ -230,7 +228,7 @@ private fun curve(x: Float, at: FloatArray, value: FloatArray): Float {
  * - swipe up (or back) undoes it. Let go early and it goes back to where it was.
  */
 /** What the sheet's contents get from the player: whether it is in cinema mode, the room to leave under the last row. */
-internal class PortraitSheetScope(val focused: Boolean, val bottomPadding: androidx.compose.ui.unit.Dp, val glideToCinema: () -> Unit, val kino: Boolean = true)
+internal class PortraitSheetScope(val focused: Boolean, val bottomPadding: androidx.compose.ui.unit.Dp, val glideToCinema: () -> Unit)
 
 /**
  * The player's state, refreshed on every player event (tick) and four times a second (position); shared by every
@@ -264,7 +262,7 @@ internal fun rememberPlayerSnapshot(c: MediaController): PlayerSnapshot {
 }
 
 /**
- * The player screen's episodes sheet: the Epizódy pill (straight into cinema mode, Prime's X-Ray) and the queue. A
+ * The player screen's episodes sheet: the queue. A
  * video found in Hľadať plays alone; the results it was picked from are listed instead.
  */
 @Composable
@@ -273,41 +271,34 @@ internal fun EpisodesSheet(scope: PortraitSheetScope, c: MediaController, s: Pla
     val found = Playback.found
     val address = s.queue.singleOrNull()?.let(Playback::addressOf)
     val at = remember(found, address) { found.indexOfFirst { it.episode.url == address } }
+    val head: @Composable () -> Unit = { WatchHeader(c, s) }
     if (at >= 0) {
         val rows = remember(found) { found.map(Playback::foundItemFor) }
         val failure by Playback.failure.collectAsState()
         EpisodesSheet(
-            scope, rows, at, s.tick, showPictures = true, pill = "Výsledky",
+            scope, rows, at, s.tick, showPictures = true, head = head,
             note = failure?.takeIf { it.id == address }?.let { f ->
                 { com.ta3.downloader.ui.Empty("Video sa nedá prehrať", f.reason ?: "Skúste to o chvíľu znova.", if (f.final) null else ({ Playback.playFound(context, found[at], found) })) }
             }
         ) { Playback.playFound(context, found[it], found) }
-    } else EpisodesSheet(scope, s.queue, s.current, s.tick, showPictures, pill = "Epizódy") { Playback.jumpTo(context, c, it) }
+    } else EpisodesSheet(scope, s.queue, s.current, s.tick, showPictures, head) { Playback.jumpTo(context, c, it) }
 }
 
-/** [note]: said above the list. */
+/** [head]: the video itself; [note]: said above the list, which has what comes after the current one first, then the rest. */
 @Composable
 private fun EpisodesSheet(
-    scope: PortraitSheetScope, items: List<MediaItem>, current: Int, tick: Int, showPictures: Boolean, pill: String,
-    note: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit
+    scope: PortraitSheetScope, items: List<MediaItem>, current: Int, tick: Int, showPictures: Boolean,
+    head: @Composable () -> Unit, note: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit
 ) {
     val listState = rememberLazyListState()
-    LaunchedEffect(current) { if (current >= 3) listState.animateScrollToItem(current + 1) }
-    LaunchedEffect(note != null) { if (note != null) listState.scrollToItem(0) }
+    val playingId = items.getOrNull(current)?.mediaId
+    LaunchedEffect(playingId) { listState.scrollToItem(0) }
+    val next = remember(items, current) { (items.indices.filter { it > current } + items.indices.filter { it < current }) }
     LazyColumn(Modifier.pullsPlayer(listState), state = listState, userScrollEnabled = !scope.focused, contentPadding = PaddingValues(bottom = scope.bottomPadding)) {
-        // (the pill goes into cinema mode: without Kino režim it is not there)
-        if (items.size > 1 && scope.kino) item {
-            Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(Color.White)
-                    .clickable(enabled = !scope.focused) { scope.glideToCinema() }.padding(horizontal = 15.5.dp), contentAlignment = Alignment.Center) {
-                    Text(pill, color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                }
-            }
-        }
-        note?.let { item { it() } }
-        // like Prime's sheet: straight into the list, no title block (a lone item is the list's one row)
-        itemsIndexed(items, key = { i, it -> "$i|${it.mediaId}" }) { i, item ->
-            EpisodeRow(item, playing = i == current && note == null, tick = tick, showPicture = showPictures) { onPick(i) }
+        item(key = "head") { head() }
+        note?.let { item(key = "note") { it() } }
+        items(next.size, key = { "${next[it]}|${items[next[it]].mediaId}" }) { n ->
+            EpisodeRow(items[next[n]], playing = false, tick = tick, showPicture = showPictures) { onPick(next[n]) }
         }
     }
 }
@@ -316,7 +307,7 @@ private fun EpisodesSheet(
  * [embedded]: the player is part of a page of the app (Stiahnuté), not a screen of its own: Back and the close
  * button leave cinema mode instead of closing anything; [bound] false lets go of the picture while the page is
  * hidden; [bottomInset] is the app's bottom bar under the sheet, which fades with it ([onSheetAlpha]).
- * [coming]: see [PagePlayer]. [mini]: the picture can leave the page for the corner of the app: a swipe past cinema mode pulls it there.
+ * [coming], [acts]: see [PagePlayer]. [mini]: the picture can leave the page for the corner of the app: a swipe past cinema mode pulls it there.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -325,7 +316,7 @@ internal fun PortraitPlayer(
     c: MediaController, s: PlayerSnapshot, onClose: (() -> Unit)?, onFullscreen: (Boolean) -> Unit,
     embedded: Boolean = false, bound: Boolean = true, bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     onFocusedChange: (Boolean) -> Unit = {}, onSheetAlpha: (Float) -> Unit = {}, emptyPicture: String? = null, coming: String? = null,
-    mini: MiniPicture? = null,
+    mini: MiniPicture? = null, acts: Boolean = false,
     sheet: @Composable PortraitSheetScope.() -> Unit
 ) {
     val tick = s.tick; val position = s.position; val queue = s.queue; val current = s.current; val picture = s.picture
@@ -356,11 +347,6 @@ internal fun PortraitPlayer(
     var focused by remember { mutableStateOf(false) }
     var travel by remember { mutableStateOf(1f) }
     var overshootUp by remember { mutableStateOf(0.075f) }
-    // a swipe or its glide is under way; the picture away from home
-    var sheetDragging by remember { mutableStateOf(false) }
-    // Prime: the sheet keeps the ^ and the gap while the picture is below its home, including the glide back
-    // home after a flick up from cinema mode; it turns back into the bar the moment the picture arrives
-    val dragLook by remember { derivedStateOf { sheetDragging && p.value > 0f } }
     // velocity: the finger's speed on letting go, in px/s (down positive)
     val settle: (Boolean, Float) -> Unit = { on, velocity ->
         focused = on
@@ -370,29 +356,22 @@ internal fun PortraitPlayer(
                 androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = if (on) SETTLE_DOWN_STIFFNESS else SETTLE_UP_STIFFNESS, visibilityThreshold = 0.0005f),
                 initialVelocity = velocity / travel
             )
-            sheetDragging = false
         }
     }
     // A tap (Prime's X-Ray pill, or the ^ strip in cinema mode) glides the picture on a fixed curve, measured on
-    // Prime: cubic-bezier(0.4, 0, 0, 1) over 600 ms both ways; the sheet fades over 200 ms from the tap and keeps
-    // the ^ and the gap until the picture is home.
-    var byTap by remember { mutableStateOf(false) }
+    // Prime: cubic-bezier(0.4, 0, 0, 1) over 600 ms both ways.
     val glide: (Boolean) -> Unit = { on ->
         focused = on
-        byTap = true
-        sheetDragging = true
         scope.launch {
             p.animateTo(if (on) 1f else 0f, tween(TAP_GLIDE_MS, easing = CubicBezierEasing(0.4f, 0f, 0f, 1f)))
-            sheetDragging = false
         }
     }
     // the way from cinema mode's place to the corner, px (the picture's top); 1:1 with the finger
     var miniTravel by remember { mutableStateOf(1f) }
-    // Kino režim off: the corner pull runs the whole way from the page, 1:1 with the finger, and cinema mode is never
-    // entered; with no small picture to pull (mini null, or nothing playing) a swipe down does nothing
-    val kino = PlayerStage.kinoMode
+    // YouTube's two swipes: one on the picture takes it to the corner, the whole way 1:1 with the finger; one on the text
+    // under it goes to cinema mode, and from there on to the corner
     var offTravel by remember { mutableStateOf(1f) }
-    val drag = if (!kino) FocusDrag(
+    val cornerDrag = FocusDrag(
         move = { dy ->
             lastTouch = System.currentTimeMillis()
             if (mini != null && mini.allowed) scope.launch { mini.m.snapTo((mini.m.value + dy / offTravel).coerceIn(0f, 1f)) }
@@ -407,19 +386,18 @@ internal fun PortraitPlayer(
                 } else scope.launch { mini.back(m * offTravel) }
             }
         }
-    ) else FocusDrag(
+    )
+    val drag = FocusDrag(
         // a finger on the screen keeps the controls up (or hidden) as they are: restart their hide timer
         move = { dy ->
             lastTouch = System.currentTimeMillis()
-            sheetDragging = true
-            byTap = false
             scope.launch {
-                if (mini?.allowed == true && (p.value * travel + dy > travel || mini.m.value > 0f)) {
+                if (focused && mini?.allowed == true && (p.value * travel + dy > travel || mini.m.value > 0f)) {
                     // past cinema mode's place: the picture shrinks towards the corner
                     val at = (if (mini.m.value > 0f) travel + mini.m.value * miniTravel else p.value * travel) + dy
                     p.snapTo((at / travel).coerceAtMost(1f))
                     mini.m.snapTo(((at - travel) / miniTravel).coerceIn(0f, 1f))
-                } else p.snapTo((p.value + dy / travel).coerceIn(-overshootUp, 1.05f))
+                } else p.snapTo((p.value + dy * FINGER_TO_PICTURE / travel).coerceIn(-overshootUp, 1.05f))
             }
         },
         end = { v ->
@@ -430,8 +408,8 @@ internal fun PortraitPlayer(
                 mini.onSmall()
             } else if (mini != null && m > 0f) {
                 focused = true
-                scope.launch { mini.back(m * miniTravel); sheetDragging = false }
-            } else settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 0.65f; else -> p.value > 0.35f }, v)
+                scope.launch { mini.back(m * miniTravel) }
+            } else settle(when { v > 800f -> true; v < -800f -> false; focused -> p.value > 1f - CINEMA_FROM; else -> p.value > CINEMA_FROM }, v * FINGER_TO_PICTURE)
         }
     )
     // Back in cinema mode closes the player, as on Prime (measured: no glide back first); the activity handles it.
@@ -444,9 +422,9 @@ internal fun PortraitPlayer(
             if (mini.allowed) controlsVisible = false
             androidx.compose.runtime.snapshotFlow { mini.m.value == 1f }.first { it }
             controlsVisible = false
-            p.snapTo(0f); focused = false; sheetDragging = false
+            p.snapTo(0f); focused = false
         } else {
-            if (p.value != 0f) { focused = false; sheetDragging = false; p.animateTo(0f, tween(300)) }
+            if (p.value != 0f) { focused = false; p.animateTo(0f, tween(300)) }
             // grown into the page: next time it is small, at the bottom right
             androidx.compose.runtime.snapshotFlow { mini.m.value == 0f }.first { it }
             mini.reset()
@@ -454,19 +432,15 @@ internal fun PortraitPlayer(
     }
     LaunchedEffect(focused) { onFocusedChange(focused) }
 
-    val controls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(if (controlsVisible) 90 else 150), label = "controls")
-    val sheetAlpha by animateFloatAsState(
-        if (focused) 0f else 1f,
-        when {
-            byTap -> tween(TAP_FADE_MS, easing = LinearEasing)
-            focused -> tween(160, easing = LinearEasing)
-            else -> tween(210, delayMillis = 30, easing = LinearEasing)
-        },
-        label = "sheet"
-    )
-    val sheetAlphaNow by rememberUpdatedState(sheetAlpha)
+    val controls by animateFloatAsState(if (controlsVisible) 1f else 0f, tween(if (controlsVisible) 190 else 160), label = "controls")
+    val sheetAlpha = { (1f - p.value).coerceIn(0f, 1f) }
     val onSheetAlphaNow by rememberUpdatedState(onSheetAlpha)
-    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { sheetAlphaNow }.collect { onSheetAlphaNow(it) } }
+    LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { sheetAlpha() }.collect { onSheetAlphaNow(it) } }
+    val glow = animateFloatAsState(if (focused) 1f else 0f, tween(if (focused) GLOW_MS else FADE_MS, easing = LinearEasing), label = "glow")
+    // the colour of what plays, over the sheet's top and around the picture in cinema mode
+    val tint by androidx.compose.animation.animateColorAsState(
+        com.ta3.downloader.ui.rememberTint((coming ?: c.currentMediaItem?.mediaMetadata?.artworkUri ?: emptyPicture)?.toString()) ?: SHEET_BG, tween(GLOW_MS), label = "tint"
+    )
     val stripAlpha by animateFloatAsState(if (focused) 1f else 0f, tween(FADE_MS), label = "strip")
 
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
@@ -474,13 +448,15 @@ internal fun PortraitPlayer(
     val dp = { px: Float -> with(density) { px.toDp() } }
 
     val dragNow by rememberUpdatedState(drag)
+    // (nothing to make small, on a TV say: cinema mode from everywhere)
+    val pictureDragNow by rememberUpdatedState(if (mini?.allowed == true) cornerDrag else drag)
     val onPage = mini?.open != false   // else nothing but the small picture takes touches
     // the page was left with nothing to float: it fades out whole, its controls with it
     val fadingOut by remember(mini) { derivedStateOf { mini != null && !mini.open && mini.m.value == 0f } }
     val controlsOnPage = onPage || fadingOut
     // the swipe for the rows of controls lying over the picture (top row, play row): a swipe starting on them, even
     // between their buttons, moves the picture as one starting on the picture does (buttons only take taps)
-    val pictureDrag = if (!focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { dragNow } } else Modifier
+    val pictureDrag = if (!focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { pictureDragNow } } else Modifier
     // the sheet: a swipe down on it pulls the player too (its list only from the top, see [pullsPlayer])
     val sheetPull: () -> FocusDrag = remember { { dragNow } }
     // cinema mode: a swipe anywhere moves the picture, even one starting on a button (buttons only take taps)
@@ -531,37 +507,39 @@ internal fun PortraitPlayer(
         // again on the very next frame when it comes back (building a page's sheet then cost a 55 ms frame)
         // (growing out of a card, the picture has the sheet hanging on it all the way up)
         val card = if (mini != null) CardPreview.takeover else null
+        if (mini != null && card?.lifts == true) LaunchedEffect(card) { mini.lift(card.from, density, screen, statusTop) { card.placed = true } }
         run {
-            val dragGap = { if (dragLook) SHEET_DRAG_DROP * scale + (videoTop() - statusTop) * SHEET_SPEED else 0f }
+            val dragGap = { (videoTop() - statusTop).coerceAtLeast(0f) * SHEET_AHEAD }
             Column(
                 Modifier
-                    .layout { m, k -> val pl = m.measure(k); layout(pl.width, pl.height) { if (sheetAlpha > 0f && pageAlpha() > 0f) pl.place(0, 0) } }
+                    .layout { m, k -> val pl = m.measure(k); layout(pl.width, pl.height) { if (sheetAlpha() > 0f && pageAlpha() > 0f) pl.place(0, 0) } }
                     .fillMaxWidth().height(dp(screenH - statusTop - videoH))
                     .offset { IntOffset(0, (pictureTop() + videoH + dragGap() + (card?.below(pagePlace(statusTop, videoW)) ?: 0f)).toInt()) }
-                    .graphicsLayer { alpha = sheetAlpha * pageAlpha() }
-                    .background(SHEET_BG)
+                    .graphicsLayer { alpha = sheetAlpha() * pageAlpha() }
+                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                    .drawBehind {
+                        drawRect(Color.Black)
+                        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint, Color.Transparent), endY = 130.dp.toPx()))
+                    }
                     .then(if (!focused) Modifier.pointerInput(Unit) {
                         trackPullDown(androidx.compose.ui.input.pointer.PointerEventPass.Main, { true }, sheetPull)
                     } else Modifier)
-                    // the contents drop only 7 px when the sheet's edge drops 24
-                    .graphicsLayer { translationY = if (dragLook) (SHEET_CONTENT_DROP - SHEET_DRAG_DROP) * scale else 0f }
             ) {
-                // Prime: handle 41-50 px under the sheet's edge, pill top at 74 px, pill 109 px tall (2.875 px per dp)
-                Box(Modifier.fillMaxWidth().padding(top = 14.6.dp, bottom = 7.95.dp).height(3.5.dp), contentAlignment = Alignment.Center) {
-                    if (dragLook) androidx.compose.foundation.Canvas(Modifier.requiredSize(30.dp, 8.dp).offset(y = (-2).dp)) {
-                        val w = 3.dp.toPx()
-                        val path = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(w / 2, size.height - w / 2); lineTo(size.width / 2, w / 2); lineTo(size.width - w / 2, size.height - w / 2)
-                        }
-                        drawPath(path, HANDLE, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-                    } else Box(Modifier.width(35.dp).height(3.5.dp).clip(RoundedCornerShape(2.dp)).background(HANDLE))
-                }
+                Spacer(Modifier.height(14.dp))
                 // the contents: the host's (the player screen's episodes, Stiahnuté's channels and downloads)
                 androidx.compose.runtime.CompositionLocalProvider(LocalSheetPull provides sheetPull) {
-                    PortraitSheetScope(focused, dp(navBottom.toFloat()) + bottomInset + 8.dp, { glide(true) }, kino).sheet()
+                    PortraitSheetScope(focused, dp(navBottom.toFloat()) + bottomInset + 8.dp, { glide(true) }).sheet()
                 }
             }
         }
+
+        // Cinema mode: the video's colours glow over and under it
+        if (glow.value > 0f && controlsOnPage) Box(Modifier.fillMaxSize().graphicsLayer { alpha = glow.value * (1f - small()) }.drawBehind {
+            val top = videoTop(); val reach = videoH * 0.9f
+            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, tint), top - reach, top), size = androidx.compose.ui.geometry.Size(size.width, top))
+            val under = top + videoH
+            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint, Color.Transparent), under, under + reach), androidx.compose.ui.geometry.Offset(0f, under), androidx.compose.ui.geometry.Size(size.width, size.height - under))
+        })
 
         // Cinema mode: a tap on the dark screen around the picture shows or hides the controls
         if (focused && onPage) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { controlsVisible = !controlsVisible; touch() } })
@@ -573,7 +551,7 @@ internal fun PortraitPlayer(
             Modifier.width(dp(videoW.toFloat())).height(dp(videoH))
                 .offset { IntOffset(0, if (small() > 0f) 0 else videoTop().toInt()) }
                 // a swipe on the picture, wherever it starts (on a button too); the root takes it in cinema mode
-                .then(if (!focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { dragNow } } else Modifier)
+                .then(if (!focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { pictureDragNow } } else Modifier)
                 .then(if (mini == null) Modifier else Modifier.graphicsLayer {
                     val m = small()
                     alpha = mini.alpha() * (1f - mini.ending())
@@ -643,7 +621,7 @@ internal fun PortraitPlayer(
             val saying by animateFloatAsState(if (still != null) 1f else 0f, com.ta3.downloader.ui.Motion.change(), label = "still")
             if (saying > 0f) PictureLabel(
                 if (said == "Iba zvuk") Icons.Filled.Headphones else null, said,
-                Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = if (small() > 0f) 0f else saying }
+                Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = if (small() > 0f) 0f else saying * (1f - controls) }
             )
             if (onPage) BoxWithConstraints(Modifier.fillMaxSize()) {
                 val half = constraints.maxWidth / 2f
@@ -664,6 +642,11 @@ internal fun PortraitPlayer(
             }
             // dimmed while the controls show
             if (loaded && !floating) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else controls }.background(Color.Black.copy(alpha = 0.45f)))
+            // how far it is, while the controls are hidden (YouTube's thin white line)
+            if (loaded && duration > 0 && !floating) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).graphicsLayer { alpha = if (small() > 0f) 0f else 1f - controls }.drawBehind {
+                drawRect(Color.White, alpha = 0.3f)
+                drawRect(Color.White, size = androidx.compose.ui.geometry.Size(size.width * (position.toFloat() / duration).coerceIn(0f, 1f), size.height), alpha = 0.9f)
+            })
             // centred on the picture's middle line, at 22.3% / 76.7% of its width (Prime, upright)
             SkipPillAt(skip, left = 0.223f, right = 0.767f)
         }
@@ -683,7 +666,7 @@ internal fun PortraitPlayer(
                 // none where there is nothing to close: Stiahnuté is a tab, not a screen over the app
                 if (onClose != null) IconButton(onClick = { onClose(); if (embedded && focused) glide(false) }) { Icon(if (mini != null && !focused) Icons.Filled.KeyboardArrowDown else Icons.Filled.Close, if (mini != null && !focused) "Zmenšiť" else "Zavrieť", tint = Color.White) }
                 Spacer(Modifier.weight(1f))
-                VideoAudioButton(picture, touch)
+                if (!acts) VideoAudioButton(picture, touch)
                 val speed = c.playbackParameters.speed
                 TextButton(onClick = {
                     touch()
@@ -717,7 +700,6 @@ internal fun PortraitPlayer(
             Column(
                 Modifier.fillMaxWidth()
                     .offset { IntOffset(0, barY().toInt()) }
-                    .padding(horizontal = 12.dp)
                     .graphicsLayer { alpha = if (small() > 0f) 0f else maxOf(overlay(), skip.bar.value) * curve(p.value, SEEK_AT, SEEK_ALPHA) }
             ) {
                 SeekBar(
@@ -737,16 +719,21 @@ internal fun PortraitPlayer(
             // mode between the picture and the bar)
             val buttonsUp = with(density) { (48.dp + 6.dp).toPx() }
             Row(
-                Modifier.align(Alignment.TopEnd)
+                Modifier.align(Alignment.TopEnd).fillMaxWidth()
                     .offset { IntOffset(0, (videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - buttonsUp).toInt()) }
-                    .padding(end = 6.dp)
+                    .padding(start = 10.dp, end = 6.dp)
                     .graphicsLayer { alpha = overlay() * curve(p.value, SEEK_AT, SEEK_ALPHA) }
                     .then(pictureDrag),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TvButton(c.currentMediaItem, touch)
-                PlayerSubscribeButton(c.currentMediaItem, touch)
-                PlayerDownloadButton(c, c.currentMediaItem, touch)
+                if (duration > 0) Text("${formatTime(position)} / ${formatTime(duration)}", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 8.dp, vertical = 2.dp))
+                Spacer(Modifier.weight(1f))
+                if (!acts) {
+                    TvButton(c.currentMediaItem, touch)
+                    PlayerSubscribeButton(c.currentMediaItem, touch)
+                    PlayerDownloadButton(c, c.currentMediaItem, touch)
+                }
                 IconButton(onClick = { touch(); onFullscreen(true) }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
@@ -846,7 +833,7 @@ private fun PlayRow(c: MediaController, playing: Boolean, touch: () -> Unit, mod
             Icon(Icons.Filled.Replay10, "Späť 10 s", tint = Color.White, modifier = Modifier.size(30.dp))
         }
         Box(
-            Modifier.size(60.dp).clip(CircleShape).background(Color(0xFF3A3D42).copy(alpha = 0.85f))
+            Modifier.size(60.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
                 .clickable { touch(); if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_ENDED) c.seekTo(0); c.play() } },
             contentAlignment = Alignment.Center
         ) {
