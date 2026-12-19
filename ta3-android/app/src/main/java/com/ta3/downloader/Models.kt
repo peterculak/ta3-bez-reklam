@@ -6,6 +6,12 @@ import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import java.io.File
 
+/** Where downloads go: the phone's Download folder, or in a copy of the app made for trying ([BuildConfig.DOWNLOAD_SUBDIR]) a folder of its own in it. */
+internal fun downloadsDir(): File {
+    val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    return if (BuildConfig.DOWNLOAD_SUBDIR.isEmpty()) base else File(base, BuildConfig.DOWNLOAD_SUBDIR).also { it.mkdirs() }
+}
+
 // ─── Data Models ──────────────────────────────────────────────────────────────
 
 data class Show(
@@ -636,7 +642,7 @@ object CustomChannelManager {
     private val gson = Gson()
     private val customChannelsFile: File
         get() {
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TA3")
+            val dir = File(downloadsDir(), "TA3")
             if (!dir.exists()) dir.mkdirs()
             return File(dir, "custom_channels.json")
         }

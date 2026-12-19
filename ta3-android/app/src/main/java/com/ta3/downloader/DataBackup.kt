@@ -21,7 +21,7 @@ object DataBackup {
     )
 
     fun backupDir(): File = File(
-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TA3"), "backup"
+        File(downloadsDir(), "TA3"), "backup"
     )
 
     fun run(context: Context) {
@@ -32,7 +32,7 @@ object DataBackup {
                 val src = File(context.filesDir, name)
                 if (src.exists()) backupOne(src, dir, name, stamp)
             }
-            val channels = File(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TA3"), "custom_channels.json")
+            val channels = File(File(downloadsDir(), "TA3"), "custom_channels.json")
             if (channels.exists()) backupOne(channels, dir, "custom_channels.json", stamp)
         } catch (e: Exception) {
             AppLogger.w(TAG, "Backup failed: ${e.message}")

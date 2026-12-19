@@ -485,7 +485,7 @@ fun RenderStaticSection(
                         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Stiahnuť, čo pozerám", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                Text("Epizóda, ktorú pozeráte aspoň 30 sekúnd, sa stiahne s videom (iba cez Wi-Fi, najviac $SCROLL_PER_DAY denne) a zostane ako ostatné automatické.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                Text("Epizóda, ktorú pozeráte 30 sekúnd, sa stiahne s videom. Iba cez Wi-Fi, najviac $SCROLL_PER_DAY za deň.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             }
                             Switch(checked = scrollOn, onCheckedChange = { scrollOn = it; settings.scrollDownload = it })
                         }

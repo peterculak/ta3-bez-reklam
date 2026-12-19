@@ -21,7 +21,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.ta3.downloader"
+        // A copy for trying downloads without touching the real episodes: -PappId=com.ta3.downloader.copy (its files go to Download/<last part>;
+        // add -PupdateUrl=http://127.0.0.1:1/none so that it doesn't update itself over the release)
+        val copyId = project.findProperty("appId") as String?
+        applicationId = copyId ?: "com.ta3.downloader"
+        buildConfigField("String", "DOWNLOAD_SUBDIR", "\"${copyId?.substringAfterLast('.') ?: ""}\"")
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode

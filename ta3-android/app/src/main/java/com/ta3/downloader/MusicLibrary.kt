@@ -53,7 +53,7 @@ object MusicLibrary {
         val album = file?.let { tag(it, MediaMetadataRetriever.METADATA_KEY_ALBUM) } ?: showName
         configuredShowNames().firstNotNullOfOrNull { (name, display) -> if (display == album) configured(context, name) else null }
             ?.let { return it }
-        val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+        val downloads = downloadsDir()
         val top = file?.let { generateSequence(it.parentFile) { d -> d.parentFile }.firstOrNull { d -> d.parentFile == downloads }?.name }
         return Placement(top ?: showName, album, null, null)
     }

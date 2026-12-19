@@ -126,27 +126,27 @@ class DownloadManager(private val context: Context) {
         get() = File(context.filesDir, "deleted_episode_urls.json")
 
     private fun showDownloadDir(channel: ShowChannel, showName: String): File {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val base = downloadsDir()
         return File(base, channel.show(showName)?.let(channel::folderOf) ?: "${channel.folder}/$showName").also { it.mkdirs() }
     }
 
     private fun jojDownloadDir(showName: String): File {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val base = downloadsDir()
         return File(base, "$ROOT_JOJ/$showName").also { it.mkdirs() }
     }
 
     private fun prehrajDownloadDir(): File {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val base = downloadsDir()
         return File(base, "Prehraj").also { it.mkdirs() }
     }
 
     private fun joj24DownloadDir(): File {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val base = downloadsDir()
         return File(base, ROOT_JOJ24).also { it.mkdirs() }
     }
 
     private fun youtubeDownloadDir(showName: String): File {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val base = downloadsDir()
         return File(base, "$ROOT_YOUTUBE/${folderName(showName)}").also { it.mkdirs() }
     }
 
@@ -200,7 +200,7 @@ class DownloadManager(private val context: Context) {
 
     /** Where downloads of a show from the config are saved (not created); null for a show the config doesn't list. */
     private fun configuredFolder(showName: String): File? {
-        val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val base = downloadsDir()
         return when {
             channelOf(showName) != null -> channelOf(showName)!!.let { File(base, it.folderOf(it.show(showName)!!)) }
             else -> CustomChannelManager.known().find { it.name == showName }?.let {
@@ -554,14 +554,14 @@ class DownloadManager(private val context: Context) {
 
             // Also aggressively clean up the physical directories in case of orphaned files
             for (channel in SHOW_CHANNELS) {
-                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), channel.folder)
+                File(downloadsDir(), channel.folder)
                     .takeIf { it.exists() }?.walkBottomUp()?.forEach { if (it.isFile) deletePhysicalFile(it.absolutePath) }
             }
-            val prehrajBase = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Prehraj")
+            val prehrajBase = File(downloadsDir(), "Prehraj")
             if (prehrajBase.exists()) {
                 prehrajBase.walkBottomUp().forEach { if (it.isFile) deletePhysicalFile(it.absolutePath) }
             }
-            val ytBase = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "YouTube")
+            val ytBase = File(downloadsDir(), "YouTube")
             if (ytBase.exists()) {
                 ytBase.walkBottomUp().forEach { if (it.isFile) deletePhysicalFile(it.absolutePath) }
             }
@@ -669,7 +669,7 @@ class DownloadManager(private val context: Context) {
 
     /** Enough is free to save videos by itself. */
     fun hasRoomForVideo(): Boolean = try {
-        android.os.StatFs(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path).availableBytes >= Take.LOW_SPACE_BYTES
+        android.os.StatFs(downloadsDir().path).availableBytes >= Take.LOW_SPACE_BYTES
     } catch (_: Exception) { true }
     
     suspend fun markFailed(episodeUrl: String) {
