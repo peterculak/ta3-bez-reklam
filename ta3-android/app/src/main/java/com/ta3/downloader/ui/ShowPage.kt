@@ -616,7 +616,7 @@ internal fun DownloadState(
         when {
             active != null && active.status != DownloadStatus.DONE && active.status != DownloadStatus.FAILED ->
                 TapTarget(onCancel, size = 44.dp) {
-                    if (active.status == DownloadStatus.DOWNLOADING) {
+                    if (active.status == DownloadStatus.DOWNLOADING || active.status == DownloadStatus.WAITING) {
                         CircularProgressIndicator(progress = { active.progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp,
                             trackColor = if (onPicture) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceVariant)
                     } else {

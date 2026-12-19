@@ -7,6 +7,10 @@ object PlayResolver {
         episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || episode.url.contains("googlevideo.com") ||
             CustomChannelManager.known().any { it.name == episode.showName })
 
+    /** Whether a download of it can have a picture; Prehraj.to's films are whole files anyway, on any network. */
+    fun hasPicture(episode: Episode): Boolean = channelOf(episode.showName)?.soundOnly != true &&
+        !com.ta3.downloader.player.Playback.isFilmKey(episode.url) && !com.ta3.downloader.player.Playback.isSeriesKey(episode.url)
+
     private class Found(val address: String, val at: Long)
     private val found = java.util.concurrent.ConcurrentHashMap<String, Found>()
     private val asking = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()

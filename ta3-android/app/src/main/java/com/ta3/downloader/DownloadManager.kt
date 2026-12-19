@@ -36,10 +36,27 @@ class DownloadManager(private val context: Context) {
         /**
          * Whether an interrupted download should be retried. Downloads the user asked for are retried (a few times)
          * whatever the date, because the user wants that exact episode. Background downloads only fetch episodes from
-         * the catch-up window (see AutoDownloadWorker.catchUpDates), so a leftover older than that is dropped.
+         * the catch-up window (see AutoDownloadWorker.catchUpDates), so a leftover older than that is dropped. A video
+         * may have waited for Wi-Fi longer, while the checks went on over mobile data: those since [videosSince] stay.
          */
-        fun shouldRetryPending(p: PendingDownload, acceptedDates: Set<String>): Boolean =
-            if (p.source == "manual") p.attemptCount < MAX_MANUAL_ATTEMPTS else p.date in acceptedDates
+        fun shouldRetryPending(p: PendingDownload, acceptedDates: Set<String>, videosSince: String? = null): Boolean =
+            if (p.source == "manual") p.attemptCount < MAX_MANUAL_ATTEMPTS
+            else p.date in acceptedDates || p.video && videosSince != null && p.date >= videosSince
+
+        /** The same for every address of one episode: Markíza lists some under two, with the same number in both. */
+        internal fun recordingKey(url: String): String =
+            if (MarkizaScraper.isEpisodeUrl(url)) episodeIdOf(url).takeIf { it > 0 }?.let { "markiza:$it" } ?: url else url
+
+        /** After how many days an automatic download goes. */
+        internal fun daysToKeep(entry: DownloadedFile, days: Int, videoDays: Int): Int =
+            if (entry.localPath.endsWith(".mp4", ignoreCase = true)) videoDays else days
+
+        /** Pictures are no larger than this: plenty on a phone, a fraction of the size. YouTube's are small at 720p. */
+        private const val VIDEO_HEIGHT = 480
+        private const val YOUTUBE_VIDEO_HEIGHT = 720
+
+        /** One download of an episode at a time, whoever starts it. */
+        private val underWay = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
 
         /** A channel's name as a folder: without what a file system refuses. The app's own shows keep theirs unchanged. */
         internal fun folderName(show: String): String =
@@ -86,6 +103,10 @@ class DownloadManager(private val context: Context) {
         private const val YOUTUBE_INIT_SEGMENT_BYTES = 65536L
         private const val YOUTUBE_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        private val YOUTUBE_HEADERS = mapOf("User-Agent" to YOUTUBE_USER_AGENT, "Referer" to "https://www.youtube.com/")
+
+        /** The length of a YouTube stream, which its address names. */
+        private fun youtubeSize(url: String): Long? = Regex("[?&]clen=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
     }
 
     // Registry lives in internal storage (always accessible to this app)
@@ -318,8 +339,9 @@ class DownloadManager(private val context: Context) {
      */
     suspend fun isDownloaded(episode: Episode): Boolean {
         val want = safeFileTitle(episode.title)
+        val key = recordingKey(episode.url)
         if (loadRegistry().any {
-                it.episodeUrl == episode.url ||
+                recordingKey(it.episodeUrl) == key ||
                     (it.showName == episode.showName && File(it.localPath).nameWithoutExtension == want)
             }) return true
         // Registry lost (reinstall) and the files themselves unreadable to this uid, so recovery couldn't adopt
@@ -465,8 +487,8 @@ class DownloadManager(private val context: Context) {
         return done
     }
 
-    suspend fun cleanupOldDownloads(days: Int): Int = withContext(Dispatchers.IO) {
-        val cutoffMs = System.currentTimeMillis() - (days * 24L * 60L * 60L * 1000L)
+    suspend fun cleanupOldDownloads(days: Int, videoDays: Int): Int = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
         val keepYoutube = AppSettings(context).keepYoutubeDownloads
         registryMutex.withLock {
             val registry = loadRegistryInternal().toMutableList()
@@ -477,11 +499,11 @@ class DownloadManager(private val context: Context) {
                 val file = File(entry.localPath)
                 if (!file.exists()) return@filter true // Cleanup orphaned registry entries
                 val timeToCompare = if (entry.downloadedAt > 0) entry.downloadedAt else file.lastModified()
-                timeToCompare in 1..<cutoffMs
+                timeToCompare in 1..<(now - daysToKeep(entry, days, videoDays) * 24L * 60L * 60L * 1000L)
             }
             if (toRemove.isEmpty()) return@withLock 0
 
-            Log.d(TAG, "Cleaning up ${toRemove.size} old downloads older than $days days")
+            Log.d(TAG, "Cleaning up ${toRemove.size} old downloads older than $days days (videos $videoDays)")
             val tombstone = loadDeletedUrlsInternal().toMutableSet()
             toRemove.forEach { entry ->
                 deletePhysicalFile(entry.localPath)
@@ -598,7 +620,7 @@ class DownloadManager(private val context: Context) {
                     attemptCount = existing.attemptCount + 1,
                     directUrl = directUrl ?: existing.directUrl,
                     source = source ?: existing.source,
-                    video = video || existing.video,
+                    video = video,
                     thumbnailUrl = episode.thumbnailUrl ?: existing.thumbnailUrl
                 ))
             } else {
@@ -628,9 +650,27 @@ class DownloadManager(private val context: Context) {
                 savePendingDownloadsInternal(list)
             }
         }
+        PieceStore(context).forget(episodeUrl)
     }
 
     suspend fun markComplete(episodeUrl: String) = clearPending(episodeUrl)
+
+    /** The attempt ended for want of Wi-Fi only: it doesn't count. */
+    suspend fun attemptDoesNotCount(episodeUrl: String) = withContext(Dispatchers.IO) {
+        registryMutex.withLock {
+            savePendingDownloadsInternal(loadPendingDownloadsInternal().map {
+                if (it.episodeUrl == episodeUrl) it.copy(attemptCount = (it.attemptCount - 1).coerceAtLeast(0)) else it
+            })
+        }
+    }
+
+    /** What is still to be downloaded; [StaleTempCleaner] leaves their pieces alone. */
+    internal fun pendingUrls(): List<String> = loadPendingDownloadsInternal().map { it.episodeUrl }
+
+    /** Enough is free to save videos by itself. */
+    fun hasRoomForVideo(): Boolean = try {
+        android.os.StatFs(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path).availableBytes >= Take.LOW_SPACE_BYTES
+    } catch (_: Exception) { true }
     
     suspend fun markFailed(episodeUrl: String) {
         // No-op. attemptCount is incremented in markPending when the attempt begins,
@@ -640,14 +680,52 @@ class DownloadManager(private val context: Context) {
     // ─── Downloading ───────────────────────────────────────────────────────────
 
     /**
-     * Download an episode to the public Downloads/TA3/<show>/ folder.
-     * Files are saved as .ts (MPEG Transport Stream containing AAC audio).
-     * VLC, MX Player, and most media apps open .ts files directly.
+     * Downloads an episode of any source, as a [video] (only on Wi-Fi: throws [NoWifiException] without, and carries on
+     * from there next time) or as sound. A source without pictures, or whose video can't be read, gives sound.
      */
-    suspend fun download(
+    suspend fun fetch(
+        episode: Episode, directUrl: String?, source: String?, video: Boolean, onProgress: (Float) -> Unit
+    ): DownloadedFile = underWay.getOrPut(episode.url) { kotlinx.coroutines.sync.Mutex() }.withLock {
+        // another download of it has just finished
+        loadRegistry().find { it.episodeUrl == episode.url }?.let { return@withLock it }
+        when {
+            directUrl != null && !Joj24Scraper.isJoj24Url(episode.url) -> downloadDirectMp4(episode, directUrl, source, onProgress)
+            PlayResolver.isYoutube(episode) && video -> downloadYouTubeVideo(episode, source, onProgress)
+            PlayResolver.isYoutube(episode) -> downloadYouTubeAudio(episode, source, onProgress)
+            else -> download(episode, source, directUrl, video, onProgress)
+        }
+    }
+
+    /** Fetches a video on Wi-Fi and joins it into [outFile]; what it has got stays for the next try if it is stopped. */
+    private suspend fun fetchVideo(
+        episodeUrl: String, parts: VideoParts, net: OnWifi, outFile: File, options: String,
+        headers: Map<String, String> = emptyMap(), parallel: Int = 4, onProgress: (Float) -> Unit
+    ) {
+        val store = PieceStore(context)
+        val picture = store.picture(episodeUrl)
+        val sound = parts.sound?.let { store.sound(episodeUrl) }
+        val share = if (sound == null) 0.92f else 0.82f
+        Pieces.fetch(parts.picture, picture, parts.key, net.http, headers, parallel, net::check) { onProgress(0.03f + it * share) }
+        if (sound != null) Pieces.fetch(parts.sound, sound, parts.key, net.http, headers, parallel, net::check) { onProgress(0.03f + share + it * 0.1f) }
+        onProgress(0.96f)
+        // joined or not, the pieces have done their part: if they don't fit together, the next try needs new ones
+        try { join(picture, sound, outFile, options + "-movflags +faststart ") } finally { store.forget(episodeUrl) }
+    }
+
+    /** [block] on Wi-Fi; a connection that broke because Wi-Fi is gone waits for it instead of failing. */
+    private suspend fun <T> onWifi(block: suspend (OnWifi) -> T): T = OnWifi.open(context, client).use { net ->
+        try { block(net) } catch (e: java.io.IOException) { net.check(); throw e }
+    }
+
+    /**
+     * Download an episode to the public Downloads/TA3/<show>/ folder.
+     * Sound is saved as m4a (or the source's mp3), a [video] as mp4.
+     */
+    private suspend fun download(
         episode: Episode,
-        source: String? = null,
-        directUrl: String? = null,
+        source: String?,
+        directUrl: String?,
+        video: Boolean,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
@@ -660,7 +738,7 @@ class DownloadManager(private val context: Context) {
 
         // 1. Resolve the m3u8 URL
         val m3u8Url = if (isJoj24) {
-            // plain MP4 file; the smallest rendition is enough because only the audio track is kept (-vn below)
+            // plain MP4 file; the smallest rendition (360p): the next one is twice the size
             Joj24Scraper.resolveDownloadUrl(directUrl!!)
         } else PlayResolver.resolveShow(episode)
         onProgress(0.05f)
@@ -677,9 +755,15 @@ class DownloadManager(private val context: Context) {
             .replace(" ", "_")
             .take(80)
         val isMp3 = m3u8Url.contains(".mp3", ignoreCase = true)
-        val ext = if (isMp3) "mp3" else "m4a"
+        // before anything is fetched: without Wi-Fi this stops here
+        val parts = if (video && !isMp3) onWifi { net ->
+            if (isJoj24) Pieces.sizeOf(m3u8Url, net.http).let { VideoParts(Pieces.ofBytes(m3u8Url, it), null, "mp4-$it", 0.0) }
+            else Hls.video(m3u8Url, VIDEO_HEIGHT, net.http)
+        } else null
+        if (video && parts == null) AppLogger.i(TAG, "No video to save, only sound: ${episode.title}")
+        val ext = if (parts != null) "mp4" else if (isMp3) "mp3" else "m4a"
         val fileName = "${safeTitle}.$ext"
-        
+
         val outFile = if (isJoj24) File(joj24DownloadDir(), fileName)
             else if (channel != null) File(showDownloadDir(channel, episode.showName), fileName)
             else File(jojDownloadDir(episode.showName), fileName)
@@ -699,20 +783,24 @@ class DownloadManager(private val context: Context) {
 
         // 5. Download and re-encode to m4a using FFmpegKit, embedding metadata so
         //    music apps show correct artist, title, and can sort by date/time.
-        val mediaInfo = com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(m3u8Url)
-        val durationStr = mediaInfo.mediaInformation?.duration
-        val durationMs = (durationStr?.toDoubleOrNull() ?: 0.0) * 1000.0
+        val tags = "-metadata artist=\"$safeMetaArtist\" " +
+            "-metadata album=\"$safeMetaArtist\" " +
+            "-metadata title=\"$safeMetaTitle\" " +
+            "-metadata date=\"$isoDateTime\" "
+        val durationMs = if (parts != null) parts.seconds * 1000.0 else {
+            val mediaInfo = com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(m3u8Url)
+            (mediaInfo.mediaInformation?.duration?.toDoubleOrNull() ?: 0.0) * 1000.0
+        }
 
+        if (parts != null) onWifi { net -> fetchVideo(episode.url, parts, net, outFile, tags, onProgress = onProgress) }
+        else {
         val part = partFile(outFile)
         if (part.exists()) part.delete()
         try { kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
             // Use -map_metadata -1 to discard the 1970 creation_time from the stream
             val session = com.arthenica.ffmpegkit.FFmpegKit.executeAsync(
                 "-y -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -i \"$m3u8Url\" -vn -c:a copy -map_metadata -1 " +
-                    "-metadata artist=\"$safeMetaArtist\" " +
-                    "-metadata album=\"$safeMetaArtist\" " +
-                    "-metadata title=\"$safeMetaTitle\" " +
-                    "-metadata date=\"$isoDateTime\" " +
+                    tags +
                     "${muxerFor(outFile)} \"${part.absolutePath}\"",
                 { session ->
                     if (com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
@@ -741,6 +829,7 @@ class DownloadManager(private val context: Context) {
             throw e
         }
         finish(part, outFile)
+        }
 
         // Verify that the output duration matches the expected duration
         if (durationMs > 0 && outFile.exists() && outFile.length() > 0) {
@@ -758,7 +847,7 @@ class DownloadManager(private val context: Context) {
         }
 
         // Artist (channel), album (show) and the show's cover for music apps; the backfill retries if this fails
-        val coverKey = tagForMusicApps(outFile, episode.showName)
+        val coverKey = if (parts != null) null else tagForMusicApps(outFile, episode.showName)
 
         // Parse date for setting file modification time
         try {
@@ -774,7 +863,7 @@ class DownloadManager(private val context: Context) {
         } catch (_: Exception) {}
 
         // 5. Notify MediaStore so music apps index the new file immediately
-        notifyMediaStore(outFile)
+        if (parts != null) notifyMediaStoreVideo(outFile) else notifyMediaStore(outFile)
 
         // 6. Register in registry safely using the mutex
         val record = DownloadedFile(
@@ -803,20 +892,7 @@ class DownloadManager(private val context: Context) {
      * Saves to public Downloads/Prehraj/<title>.mp4
      * No FFmpeg — the file is already a valid MP4, just stream it down directly.
      */
-    suspend fun downloadDirectMp4(
-        episode: Episode,
-        directUrl: String,
-        source: String? = null,
-        onProgress: (Float) -> Unit
-    ): DownloadedFile {
-        // joj24.noviny.sk episodes are audio-only downloads, like every other auto-downloaded show
-        if (directUrl.contains("joj.sk") && Joj24Scraper.isJoj24Url(episode.url)) {
-            return download(episode, source, directUrl, onProgress)
-        }
-        return downloadDirectMp4Impl(episode, directUrl, source, onProgress)
-    }
-
-    private suspend fun downloadDirectMp4Impl(
+    private suspend fun downloadDirectMp4(
         episode: Episode,
         directUrl: String,
         source: String?,
@@ -902,7 +978,7 @@ class DownloadManager(private val context: Context) {
      * Download a YouTube video's audio track to Downloads/YouTube/<showName>/<title>.m4a
      * Uses NewPipeExtractor to resolve the direct audio stream URL, then FFmpeg to download.
      */
-    suspend fun downloadYouTubeAudio(
+    private suspend fun downloadYouTubeAudio(
         wanted: Episode,
         source: String? = null,
         onProgress: (Float) -> Unit
@@ -1012,7 +1088,7 @@ class DownloadManager(private val context: Context) {
 
     /** A YouTube video as one file the TV can play from anywhere in it; not one of the listener's downloads. */
     suspend fun fetchYouTubeForTv(url: String, outFile: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
-        val (videoUrl, audioUrl, durationMs) = YouTubeScraper.resolveHighestQualityVideoAndAudio(url, forTv = true)
+        val (videoUrl, audioUrl, durationMs) = YouTubeScraper.resolveVideoAndAudio(url, maxHeight = 1080)
         // faststart: the index at the front, so the TV starts without reading the end first
         muxYouTube(videoUrl, audioUrl, durationMs, outFile, outFile.nameWithoutExtension, "-movflags +faststart ", onProgress)
     }
@@ -1051,13 +1127,16 @@ class DownloadManager(private val context: Context) {
 
         onProgress(0.92f)
 
-        // Mux and add metadata
+        try { join(tempVideo, tempAudio, outFile, options) } finally { tempVideo.delete(); tempAudio.delete() }
+    }
+
+    /** Joins a picture and its sound (in [picture] itself when [sound] is null) into [outFile]; [options] go to ffmpeg. */
+    private suspend fun join(picture: File, sound: File?, outFile: File, options: String) {
+        val inputs = listOfNotNull(picture, sound).joinToString(" ") { "-i \"${it.absolutePath}\"" }
         val session = com.arthenica.ffmpegkit.FFmpegKit.execute(
-            "-y -i \"${tempVideo.absolutePath}\" -i \"${tempAudio.absolutePath}\" -c copy -map_metadata -1 " +
+            "-y $inputs -map 0:v:0 -map ${if (sound == null) 0 else 1}:a:0 -c copy -map_metadata -1 " +
                 options + "${muxerFor(outFile)} \"${partFile(outFile).absolutePath}\""
         )
-        tempVideo.delete()
-        tempAudio.delete()
 
         if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
             partFile(outFile).delete()
@@ -1067,16 +1146,17 @@ class DownloadManager(private val context: Context) {
     }
 
     /**
-     * Download a YouTube video with high-quality video and audio muxed.
+     * Download a YouTube video with its picture.
      */
-    suspend fun downloadYouTubeVideo(
+    private suspend fun downloadYouTubeVideo(
         wanted: Episode,
         source: String? = null,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
 
-        val (videoUrl, audioUrl, durationMs) = YouTubeScraper.resolveHighestQualityVideoAndAudio(wanted.url)
+        if (!OnWifi.isThere(context)) throw NoWifiException()
+        var (videoUrl, audioUrl, _) = YouTubeScraper.resolveVideoAndAudio(wanted.url, YOUTUBE_VIDEO_HEIGHT)
         val episode = dated(wanted)
         onProgress(0.05f)
 
@@ -1091,14 +1171,29 @@ class DownloadManager(private val context: Context) {
         val safeMetaTitle = displayTitle.replace("\"", "'")
         val safeMetaArtist = showDisplayName.replace("\"", "'")
 
-        muxYouTube(
-            videoUrl, audioUrl, durationMs, outFile, outFile.nameWithoutExtension,
-            "-metadata artist=\"$safeMetaArtist\" " +
-                "-metadata album=\"$safeMetaArtist\" " +
-                "-metadata title=\"$safeMetaTitle\" " +
-                "-metadata date=\"$isoDateTime\" ",
-            onProgress
-        )
+        suspend fun fetch() = onWifi { net ->
+            val picture = youtubeSize(videoUrl) ?: Pieces.sizeOf(videoUrl, net.http, YOUTUBE_HEADERS)
+            val sound = youtubeSize(audioUrl) ?: Pieces.sizeOf(audioUrl, net.http, YOUTUBE_HEADERS)
+            fetchVideo(
+                wanted.url, VideoParts(Pieces.ofBytes(videoUrl, picture), Pieces.ofBytes(audioUrl, sound), "yt-$picture-$sound", 0.0),
+                net, outFile,
+                "-metadata artist=\"$safeMetaArtist\" " +
+                    "-metadata album=\"$safeMetaArtist\" " +
+                    "-metadata title=\"$safeMetaTitle\" " +
+                    "-metadata date=\"$isoDateTime\" ",
+                YOUTUBE_HEADERS, parallel = 6, onProgress = onProgress
+            )
+        }
+        // YouTube refuses some of the addresses it gives; looked up again, the video mostly comes
+        var refused = 0
+        while (true) {
+            try { fetch(); break } catch (e: Pieces.Refused) {
+                if (++refused >= 4) throw e
+                AppLogger.i(TAG, "YouTube refused (${e.message}), looking the video up again: ${episode.title}")
+                kotlinx.coroutines.delay(2000L * refused)
+                YouTubeScraper.resolveVideoAndAudio(wanted.url, YOUTUBE_VIDEO_HEIGHT).let { (v, a, _) -> videoUrl = v; audioUrl = a }
+            }
+        }
 
         onProgress(1.0f)
 
@@ -1135,8 +1230,7 @@ class DownloadManager(private val context: Context) {
     }
 
     private suspend fun downloadChunked(url: String, tempFile: File, expectedMinBytes: Long, onProgress: (Float) -> Unit): Boolean = withContext(Dispatchers.IO) {
-        val clenMatch = Regex("[?&]clen=(\\d+)").find(url)
-        val contentLength = clenMatch?.groupValues?.get(1)?.toLongOrNull() ?: -1L
+        val contentLength = youtubeSize(url) ?: -1L
         Log.d(TAG, "Chunked download clen=$contentLength url=${url.take(120)}...")
 
         val useOkHttp = contentLength > YOUTUBE_INIT_SEGMENT_BYTES &&
@@ -1144,50 +1238,13 @@ class DownloadManager(private val context: Context) {
 
         if (!useOkHttp) return@withContext false
 
-        val chunkSize = 2L * 1024 * 1024 // 2MB chunks
-        val numChunks = kotlin.math.ceil(contentLength.toDouble() / chunkSize).toInt()
-        val downloadedBytes = java.util.concurrent.atomic.AtomicLong(0)
-
-        val raf = java.io.RandomAccessFile(tempFile, "rw")
-        raf.setLength(contentLength)
-
-        val dispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(6)
-
         try {
-            kotlinx.coroutines.coroutineScope {
-                val jobs = (0 until numChunks).map { i: Int ->
-                    async(dispatcher) {
-                        val start = i * chunkSize
-                        val end = if (i == numChunks - 1) contentLength - 1 else start + chunkSize - 1
-
-                        val request = okhttp3.Request.Builder()
-                            .url(url)
-                            .header("User-Agent", YOUTUBE_USER_AGENT)
-                            .header("Referer", "https://www.youtube.com/")
-                            .header("Range", "bytes=$start-$end")
-                            .build()
-
-                        client.newCall(request).execute().use { response ->
-                            if (!response.isSuccessful) throw Exception("HTTP ${response.code}")
-                            val bytes = response.body?.bytes() ?: throw Exception("Null body")
-                            synchronized(raf) {
-                                raf.seek(start)
-                                raf.write(bytes)
-                            }
-                            val currentProg = downloadedBytes.addAndGet(bytes.size.toLong()).toFloat() / contentLength
-                            onProgress(currentProg)
-                        }
-                    }
-                }
-                jobs.awaitAll()
-            }
+            Pieces.fetch(Pieces.ofBytes(url, contentLength), tempFile, "yt-$contentLength", client, YOUTUBE_HEADERS, parallel = 6, onProgress = onProgress)
         } catch (e: Exception) {
-            raf.close()
             if (!isActive) tempFile.delete()
             ensureActive()   // cancelled: stop here, don't let the caller try again with FFmpeg
             return@withContext false
-        }
-        raf.close()
+        } finally { Pieces.noteOf(tempFile).delete() }
 
         val downloadedSize = tempFile.length()
         if (downloadedSize <= YOUTUBE_INIT_SEGMENT_BYTES || (contentLength > 0 && downloadedSize < contentLength * 9 / 10)) {

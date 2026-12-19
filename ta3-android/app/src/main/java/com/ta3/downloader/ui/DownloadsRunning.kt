@@ -96,6 +96,7 @@ internal class DownloadRows {
 internal fun progressText(d: ActiveDownload): String = when (d.status) {
     DownloadStatus.FAILED -> d.errorMessage ?: "Nepodarilo sa stiahnuť"
     DownloadStatus.DOWNLOADING, DownloadStatus.DONE -> "Sťahuje sa ${(d.progress * 100).toInt()} %"
+    DownloadStatus.WAITING -> if (d.progress > 0f) "Čaká na Wi-Fi · ${(d.progress * 100).toInt()} %" else "Čaká na Wi-Fi"
     else -> "Pripravuje sa…"
 }
 
@@ -124,7 +125,7 @@ internal class OverallProgress {
         val now = active.filter { it.listed }.associateBy { it.episode.url }
         if (now.values.none { it.running }) { known.clear(); return null }
         known.entries.removeAll { it.key !in now && it.value < 1f }   // cancelled
-        now.forEach { (url, d) -> if (d.status == DownloadStatus.FAILED) known.remove(url) else known[url] = d.progress }
+        now.forEach { (url, d) -> if (d.status == DownloadStatus.FAILED || d.status == DownloadStatus.WAITING) known.remove(url) else known[url] = d.progress }
         return known.values.average().toFloat()
     }
 }

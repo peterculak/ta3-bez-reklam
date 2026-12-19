@@ -123,6 +123,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_WIFI_ONLY, true)
         set(v) = prefs.edit { putBoolean(KEY_WIFI_ONLY, v) }
 
+    /** Automatic downloads are saved with the picture, which is fetched on Wi-Fi only. */
+    var autoDownloadVideo: Boolean
+        get() = prefs.getBoolean("auto_download_video", true)
+        set(v) = prefs.edit { putBoolean("auto_download_video", v) }
+
     /** An episode downloaded as sound is opened with its video from the internet. */
     var onlineVideoOnWifi: Boolean
         get() = prefs.getBoolean("online_video_wifi", true)
@@ -151,6 +156,11 @@ class AppSettings(context: Context) {
     var autoDeleteDays: Int
         get() = prefs.getInt(KEY_AUTO_DELETE_DAYS, 7)
         set(v) = prefs.edit { putInt(KEY_AUTO_DELETE_DAYS, v) }
+
+    /** The same for videos, which take ten times the space. */
+    var autoDeleteVideoDays: Int
+        get() = prefs.getInt("auto_delete_video_days", 3)
+        set(v) = prefs.edit { putInt("auto_delete_video_days", v) }
 
     /** If true, auto-delete never touches YouTube downloads. Default: false (old auto-downloaded ones are purged). */
     var keepYoutubeDownloads: Boolean

@@ -41,6 +41,8 @@ fun SettingsTab(
     onAutoDownloadToggle: (Boolean) -> Unit,
     onAutoDeleteToggle: (Boolean) -> Unit,
     onAutoDeleteDaysChange: (Int) -> Unit,
+    onAutoDeleteVideoDaysChange: (Int) -> Unit,
+    onAutoVideoToggle: (Boolean) -> Unit,
     onKeepYouTubeToggle: (Boolean) -> Unit,
     onMinVideoDurationChange: (String, Int) -> Unit,
     onManualCleanup: () -> Unit,
@@ -194,6 +196,8 @@ fun SettingsTab(
                                 onIntervalChange = onIntervalChange,
                                 onAutoDeleteToggle = onAutoDeleteToggle,
                                 onAutoDeleteDaysChange = onAutoDeleteDaysChange,
+                                onAutoDeleteVideoDaysChange = onAutoDeleteVideoDaysChange,
+                                onAutoVideoToggle = onAutoVideoToggle,
                                 onKeepYouTubeToggle = onKeepYouTubeToggle,
                                 onManualCleanup = onManualCleanup,
                                 onCustomChannelUrlChange = onCustomChannelUrlChange,
@@ -251,6 +255,8 @@ fun SettingsTab(
                                 onIntervalChange = onIntervalChange,
                                 onAutoDeleteToggle = onAutoDeleteToggle,
                                 onAutoDeleteDaysChange = onAutoDeleteDaysChange,
+                                onAutoDeleteVideoDaysChange = onAutoDeleteVideoDaysChange,
+                                onAutoVideoToggle = onAutoVideoToggle,
                                 onKeepYouTubeToggle = onKeepYouTubeToggle,
                                 onManualCleanup = onManualCleanup,
                                 onCustomChannelUrlChange = onCustomChannelUrlChange,
@@ -432,6 +438,8 @@ fun RenderStaticSection(
     onIntervalChange: (Int) -> Unit,
     onAutoDeleteToggle: (Boolean) -> Unit,
     onAutoDeleteDaysChange: (Int) -> Unit,
+    onAutoDeleteVideoDaysChange: (Int) -> Unit,
+    onAutoVideoToggle: (Boolean) -> Unit,
     onKeepYouTubeToggle: (Boolean) -> Unit,
     onManualCleanup: () -> Unit,
     onCustomChannelUrlChange: (String) -> Unit,
@@ -461,6 +469,14 @@ fun RenderStaticSection(
                             Text(if (state.wifiOnlyDownload) "Sťahovať iba pri pripojení na Wi-Fi" else "Sťahovať cez Wi-Fi aj mobilné dáta", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         }
                         Switch(checked = state.wifiOnlyDownload, onCheckedChange = onWifiOnlyToggle, enabled = state.autoDownloadEnabled)
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Sťahovať s videom", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(if (state.autoDownloadVideo) "Iba cez Wi-Fi. Keď je voľných menej ako 10 GB, uloží sa len zvuk." else "Ukladá sa len zvuk", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                        Switch(checked = state.autoDownloadVideo, onCheckedChange = onAutoVideoToggle, enabled = state.autoDownloadEnabled)
                     }
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -510,15 +526,9 @@ fun RenderStaticSection(
                     }
                     if (state.autoDeleteEnabled) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AppSettings.AUTO_DELETE_DAYS_OPTIONS.forEach { days ->
-                                    FilterChip(
-                                        selected = days == state.autoDeleteDays,
-                                        onClick = { onAutoDeleteDaysChange(days) },
-                                        label = { Text("$days dní", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                                    )
-                                }
-                            }
+                            KeepDays("Zvuk", state.autoDeleteDays, onAutoDeleteDaysChange)
+                            Spacer(Modifier.height(8.dp))
+                            KeepDays("Video", state.autoDeleteVideoDays, onAutoDeleteVideoDaysChange)
                             Spacer(Modifier.height(8.dp))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -632,6 +642,21 @@ fun RenderStaticSection(
                     Text("Synchronizácia na pozadí kontroluje dnešné a včerajšie epizódy.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
                 }
             }
+        }
+    }
+}
+
+/** After how many days automatic downloads of one [kind] are deleted. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeepDays(kind: String, days: Int, onChange: (Int) -> Unit) {
+    Text(kind, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+    FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppSettings.AUTO_DELETE_DAYS_OPTIONS.forEach { option ->
+            FilterChip(
+                selected = option == days, onClick = { onChange(option) },
+                label = { Text("$option dní", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            )
         }
     }
 }

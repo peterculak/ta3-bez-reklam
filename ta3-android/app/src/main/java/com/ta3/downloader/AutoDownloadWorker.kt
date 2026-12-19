@@ -44,7 +44,7 @@ class AutoDownloadWorker(
             AppLogger.w(TAG, "Worker STOPPED/cancelled (id=$id)$reason, ${inFlight.size} pending: $inFlight")
             // Killed mid-run: make sure the leftovers get retried without waiting for an app open.
             val cancelledByApp = android.os.Build.VERSION.SDK_INT >= 31 && stopReason == 1 // STOP_REASON_CANCELLED_BY_APP
-            if (!cancelledByApp && inFlight.isNotEmpty()) scheduleWifiRetry(applicationContext)
+            if (!cancelledByApp && inFlight.isNotEmpty()) { scheduleWifiRetry(applicationContext); scheduleVideosOnWifi(applicationContext) }
             throw e
         } finally {
             tray.cancel()
@@ -62,7 +62,7 @@ class AutoDownloadWorker(
 
         if (settings.autoDeleteEnabled) {
             try {
-                downloadManager.cleanupOldDownloads(settings.autoDeleteDays)
+                downloadManager.cleanupOldDownloads(settings.autoDeleteDays, settings.autoDeleteVideoDays)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Failed to cleanup old downloads", e)
             }
@@ -70,7 +70,7 @@ class AutoDownloadWorker(
 
         // Load tombstone of previously auto-deleted episode URLs.
         // No episode in this set will ever be automatically re-downloaded.
-        val deletedUrls = try { downloadManager.loadDeletedUrls() } catch (e: Exception) { emptySet() }
+        val deletedUrls = try { downloadManager.loadDeletedUrls().map(DownloadManager::recordingKey).toSet() } catch (e: Exception) { emptySet() }
         AppLogger.d(TAG, "Tombstone: ${deletedUrls.size} previously auto-deleted URL(s) will be skipped")
 
         val enabledShows = SHOW_CHANNELS.flatMap { ch -> settings.enabledShows(ch).map { ch to it } }
@@ -92,8 +92,9 @@ class AutoDownloadWorker(
             // A run can queue dozens of downloads (every pending retry plus every show's new episodes): cap how
             // many actually run at once, or a single run spawns dozens of simultaneous FFmpeg downloads.
             val downloadGate = Semaphore(3)
+            val taken = mutableSetOf<String>()
             fun fetch(episode: Episode, name: String, directUrl: String? = null, source: String? = "auto", video: Boolean = false) {
-                if (DownloadStateTracker.isRunning(episode.url)) return
+                if (DownloadStateTracker.isRunning(episode.url) || !taken.add(DownloadManager.recordingKey(episode.url))) return
                 // known before it starts, so that it can be cancelled from its first moment
                 val job = launch(start = CoroutineStart.LAZY) {
                     downloadGate.withPermit {
@@ -114,9 +115,10 @@ class AutoDownloadWorker(
             runDates = dates
             AppLogger.d(TAG, "Looking for episodes dated ${dates.minOrNull()}..$today (last complete run: ${settings.lastAutoDownloadDay.ifEmpty { "never" }})")
             val pending = downloadManager.loadPendingDownloads()
-            val pendingUrls = pending.map { it.episodeUrl }.toSet()
+            val pendingUrls = pending.map { DownloadManager.recordingKey(it.episodeUrl) }.toSet()
+            val videosSince = videosSince(today)
             for (p in pending) {
-                if (!DownloadManager.shouldRetryPending(p, dates)) {
+                if (!DownloadManager.shouldRetryPending(p, dates, videosSince)) {
                     // asked for by the user and out of attempts: its row stays, to be tried again or removed by hand
                     if (p.source == "manual") continue
                     AppLogger.w(TAG, "Dropping pending download (${p.source ?: "unknown origin"}, ${p.date}, attempt ${p.attemptCount}): ${p.title}")
@@ -155,10 +157,10 @@ class AutoDownloadWorker(
                             it.durationSeconds in 1 until minDurationSeconds -> {
                                 AppLogger.i(TAG, "Skipping short video (duration ${it.durationSeconds}s < ${minDurationSeconds}s): ${it.title}"); false
                             }
-                            downloadManager.isDownloaded(it) || it.url in pendingUrls -> {
+                            downloadManager.isDownloaded(it) || DownloadManager.recordingKey(it.url) in pendingUrls -> {
                                 AppLogger.d(TAG, "Already downloaded or pending retry: ${it.title}"); false
                             }
-                            it.url in deletedUrls -> {
+                            DownloadManager.recordingKey(it.url) in deletedUrls -> {
                                 AppLogger.w(TAG, "Skipping tombstoned episode (was auto-deleted): ${it.title}"); false
                             }
                             else -> true
@@ -193,11 +195,11 @@ class AutoDownloadWorker(
                         }
 
                     for (episode in recent) {
-                        if (downloadManager.isDownloaded(episode) || pendingUrls.contains(episode.url)) {
+                        if (downloadManager.isDownloaded(episode) || pendingUrls.contains(DownloadManager.recordingKey(episode.url))) {
                             AppLogger.d(TAG, "Already downloaded or pending retry: ${episode.title}")
                             continue
                         }
-                        if (deletedUrls.contains(episode.url)) {
+                        if (deletedUrls.contains(DownloadManager.recordingKey(episode.url))) {
                             AppLogger.w(TAG, "Skipping tombstoned YouTube episode (was auto-deleted): ${episode.title}")
                             continue
                         }
@@ -218,7 +220,9 @@ class AutoDownloadWorker(
         // If any of today's episodes are still pending (failed this run), schedule a
         // WiFi-triggered retry. WorkManager will fire it automatically when WiFi reconnects,
         // even if the app is not running.
-        val stillPending = downloadManager.loadPendingDownloads().any { it.date in runDates && DownloadManager.shouldRetryPending(it, runDates) }
+        val left = downloadManager.loadPendingDownloads()
+        val stillPending = left.any { it.date in runDates && DownloadManager.shouldRetryPending(it, runDates) }
+        if (left.any { it.video }) scheduleVideosOnWifi(applicationContext)
 
         // Remember the day only when every source could be read: otherwise the next run looks back again.
         if (!inputData.getBoolean("is_retry_only", false) && !fetchFailed.get()) {
@@ -251,16 +255,24 @@ class AutoDownloadWorker(
     /** Downloads one episode, of any source, showing how it goes; true when it is there. */
     private suspend fun download(episode: Episode, directUrl: String?, source: String?, video: Boolean): Boolean {
         val onProgress = { p: Float -> DownloadStateTracker.updateProgress(episode.url, p) }
+        // decided now, not when the run began: the network may have changed since
+        val take = Take.of(
+            byHand = source == "manual", video = video, wanted = settings.autoDownloadVideo,
+            wifi = OnWifi.isThere(applicationContext), roomy = downloadManager.hasRoomForVideo()
+        )
+        if (take == Take.WAIT) {
+            AppLogger.i(TAG, "Waits for Wi-Fi: ${episode.title}")
+            DownloadStateTracker.addDownload(episode, source, directUrl, true)
+            DownloadStateTracker.waitForWifi(episode.url)
+            return false
+        }
+        @Suppress("NAME_SHADOWING")
+        val video = take == Take.VIDEO && PlayResolver.hasPicture(episode)
         try {
-            AppLogger.d(TAG, "Downloading: ${episode.title} (${episode.showName}, ${source ?: "unknown origin"})")
+            AppLogger.d(TAG, "Downloading: ${episode.title} (${episode.showName}, ${source ?: "unknown origin"}, ${if (video) "video" else "sound"})")
             DownloadStateTracker.addDownload(episode, source, directUrl, video)
             downloadManager.markPending(episode, directUrl, source = source, video = video)
-            when {
-                directUrl != null -> downloadManager.downloadDirectMp4(episode, directUrl, source = source, onProgress = onProgress)
-                PlayResolver.isYoutube(episode) && video -> downloadManager.downloadYouTubeVideo(episode, source = source, onProgress = onProgress)
-                PlayResolver.isYoutube(episode) -> downloadManager.downloadYouTubeAudio(episode, source = source, onProgress = onProgress)
-                else -> downloadManager.download(episode, source = source, onProgress = onProgress)
-            }
+            downloadManager.fetch(episode, directUrl, source, video, onProgress)
             downloadManager.markComplete(episode.url)
             DownloadStateTracker.updateProgress(episode.url, 1f, DownloadStatus.DONE)
             AppLogger.d(TAG, "Done: ${episode.title}")
@@ -269,8 +281,11 @@ class AutoDownloadWorker(
             return true
         } catch (e: kotlinx.coroutines.CancellationException) {
             // cancelled in the app: its row is gone already; stopped by the system: it waits for the next run
-            DownloadStateTracker.updateErrorIfRunning(episode.url)
+            if (video && !OnWifi.isThere(applicationContext)) waitForWifi(episode.url) else DownloadStateTracker.updateErrorIfRunning(episode.url)
             throw e
+        } catch (e: NoWifiException) {
+            AppLogger.i(TAG, "Wi-Fi is gone, waits for it: ${episode.title}")
+            waitForWifi(episode.url)
         } catch (e: NoVideoException) {
             AppLogger.i(TAG, "No video on page yet, skipping (will recheck next run): ${episode.title} (${e.pageUrl})")
             downloadManager.clearPending(episode.url)
@@ -289,6 +304,11 @@ class AutoDownloadWorker(
         return false
     }
 
+    private suspend fun waitForWifi(episodeUrl: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+        DownloadStateTracker.waitForWifi(episodeUrl)
+        downloadManager.attemptDoesNotCount(episodeUrl)
+    }
+
     /** Gives older downloads the picture of their episode when a fresh list shows it. Never fails the run. */
     private suspend fun backfillThumbnails(episodes: List<Episode>) {
         try { downloadManager.backfillThumbnails(episodes) } catch (e: Exception) { AppLogger.w(TAG, "Picture backfill failed: ${e.message}") }
@@ -303,6 +323,18 @@ class AutoDownloadWorker(
         const val WORK_NAME = "ta3_auto_download"
         const val WORK_NAME_IMMEDIATE = "ta3_auto_download_immediate"
         const val WORK_NAME_RETRY = "ta3_retry_pending"
+        const val WORK_NAME_VIDEOS = "ta3_videos_on_wifi"
+
+        /** Carries on with the videos that wait, as soon as there is Wi-Fi; also when the checks themselves may use mobile data. */
+        fun scheduleVideosOnWifi(context: Context) {
+            val request = OneTimeWorkRequestBuilder<AutoDownloadWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+                .setInputData(workDataOf("is_retry_only" to true))
+                // a failure with Wi-Fi on isn't tried again at once
+                .setInitialDelay(if (OnWifi.isThere(context)) 5 * 60L else 5L, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME_VIDEOS, ExistingWorkPolicy.KEEP, request)
+        }
 
         /**
          * Schedule a one-time retry that fires automatically when WiFi reconnects.
@@ -388,6 +420,7 @@ class AutoDownloadWorker(
             wm.cancelUniqueWork(WORK_NAME)
             wm.cancelUniqueWork(WORK_NAME_IMMEDIATE)
             wm.cancelUniqueWork(WORK_NAME_RETRY)
+            wm.cancelUniqueWork(WORK_NAME_VIDEOS)
             AppLogger.d(TAG, "Cancelled all auto-download work")
         }
 
@@ -417,6 +450,9 @@ class AutoDownloadWorker(
         internal fun firstOf(episodes: List<Episode>, dates: Set<String>): Episode? =
             if (episodes.any { it.date in dates }) null
             else episodes.firstOrNull { it.durationSeconds > 0 && it.date != "1970-01-01" }
+
+        /** Automatic videos from this day on still wait for Wi-Fi. */
+        internal fun videosSince(today: String): String = java.time.LocalDate.parse(today).minusDays(MAX_CATCH_UP_DAYS.toLong()).toString()
 
         /** The days a check run now would look at. */
         internal fun datesNow(settings: AppSettings): Set<String> = catchUpDates(todayString(), settings.lastAutoDownloadDay)

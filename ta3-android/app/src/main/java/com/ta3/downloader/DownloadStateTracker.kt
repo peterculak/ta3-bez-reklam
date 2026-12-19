@@ -38,7 +38,7 @@ object DownloadStateTracker {
             val before = current[episode.url]
             if (before?.running == true) return@update current
             current + (episode.url to ActiveDownload(
-                episode, source, directUrl, video, 0f, DownloadStatus.RESOLVING,
+                episode, source, directUrl, video, before?.takeIf { it.status == DownloadStatus.WAITING }?.progress ?: 0f, DownloadStatus.RESOLVING,
                 // an automatic one shows once something downloads: many only find that there is no video yet
                 listed = source != "auto" || before?.listed == true
             ))
@@ -81,6 +81,14 @@ object DownloadStateTracker {
         }
     }
 
+    /** A video without Wi-Fi; it keeps how far it got. */
+    fun waitForWifi(episodeUrl: String) {
+        _activeDownloads.update { current ->
+            val was = current[episodeUrl] ?: return@update current
+            current + (episodeUrl to was.copy(status = DownloadStatus.WAITING, listed = true))
+        }
+    }
+
     fun removeDownload(episodeUrl: String) {
         _activeDownloads.update { it - episodeUrl }
     }
@@ -91,10 +99,10 @@ object DownloadStateTracker {
     }
 
     /** Downloads left unfinished when the app was last closed. */
-    fun restoreFailed(pending: List<PendingDownload>) {
+    fun restoreFailed(pending: List<PendingDownload>, wifi: Boolean) {
         _activeDownloads.update { current ->
             current + pending.filter { it.episodeUrl !in current }.associate {
-                it.episodeUrl to ActiveDownload(it.episode(), it.source, it.directUrl, it.video, 0f, DownloadStatus.FAILED, listed = true, failureSeen = true)
+                it.episodeUrl to ActiveDownload(it.episode(), it.source, it.directUrl, it.video, 0f, if (it.video && !wifi) DownloadStatus.WAITING else DownloadStatus.FAILED, listed = true, failureSeen = true)
             }
         }
     }

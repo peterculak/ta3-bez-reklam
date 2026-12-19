@@ -587,12 +587,12 @@ object YouTubeScraper {
     }
 
     /**
-     * Resolve the highest quality video-only stream and audio stream for a YouTube video. [forTv]: the best one any
-     * TV plays (H.264, up to 1080p).
+     * Resolve the best video-only stream up to [maxHeight] and the audio stream of a YouTube video. H.264: any TV plays
+     * it, and at 720p it is half the size of the others.
      */
-    suspend fun resolveHighestQualityVideoAndAudio(videoUrl: String, forTv: Boolean = false): Triple<String, String, Long> = withContext(Dispatchers.IO) {
+    suspend fun resolveVideoAndAudio(videoUrl: String, maxHeight: Int): Triple<String, String, Long> = withContext(Dispatchers.IO) {
         ensureInitialized()
-        AppLogger.d(TAG, "Resolving highest quality video and audio URLs for: $videoUrl")
+        AppLogger.d(TAG, "Resolving video and audio URLs for: $videoUrl")
 
         val streamInfo = lookUp(videoUrl)
         val durationMs = streamInfo.duration * 1000L
@@ -621,10 +621,10 @@ object YouTubeScraper {
 
         // Find best video stream
         val videos = streamInfo.videoOnlyStreams?.filter {
-            !forTv || (it.codec?.startsWith("avc1") == true && (it.resolution?.substringBefore('p')?.toIntOrNull() ?: 0) in 1..1080)
+            it.codec?.startsWith("avc1") == true && (it.resolution?.substringBefore('p')?.toIntOrNull() ?: 0) in 1..maxHeight
         }
         var bestVideo = videos?.maxByOrNull { 
-            it.resolution?.replace(Regex("[^0-9]"), "")?.toIntOrNull() ?: 0 
+            it.resolution?.substringBefore('p')?.toIntOrNull() ?: 0
         }
         if (bestVideo == null) {
             // Fallback to muxed streams if no video-only streams exist

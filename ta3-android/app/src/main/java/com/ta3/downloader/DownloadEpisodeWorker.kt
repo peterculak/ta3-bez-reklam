@@ -42,31 +42,9 @@ class DownloadEpisodeWorker(
         return try {
             downloadManager.markPending(episode, directUrl, source = source, video = isVideo)
 
-            if (directUrl != null) {
-                // Prehraj.to direct MP4 download — skip m3u8 resolution
-                downloadManager.downloadDirectMp4(episode, directUrl, source = source) { progress ->
-                    DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
-                    setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
-                }
-            } else if (episode.url.contains("youtube.com") || episode.url.contains("youtu.be") || CustomChannelManager.known().any { it.name == episode.showName }) {
-                if (isVideo) {
-                    downloadManager.downloadYouTubeVideo(episode, source = source) { progress ->
-                        DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
-                        setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
-                    }
-                } else {
-                    // YouTube audio download via NewPipeExtractor + FFmpeg
-                    downloadManager.downloadYouTubeAudio(episode, source = source) { progress ->
-                        DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
-                        setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
-                    }
-                }
-            } else {
-                // TA3/STVR HLS download
-                downloadManager.download(episode, source = source) { progress ->
-                    DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
-                    setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
-                }
+            downloadManager.fetch(episode, directUrl, source, isVideo) { progress ->
+                DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
+                setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
             }
 
             downloadManager.markComplete(episodeUrl)
@@ -84,10 +62,15 @@ class DownloadEpisodeWorker(
             // Killed (not cancelled by the user): it stays pending, so retry soon instead of waiting for the next hourly run.
             val cancelledByApp = android.os.Build.VERSION.SDK_INT >= 31 && stopReason == 1 // STOP_REASON_CANCELLED_BY_APP
             if (!cancelledByApp) {
-                DownloadStateTracker.waitAgain(episodeUrl)
-                AutoDownloadWorker.scheduleWifiRetry(applicationContext)
+                // a video without Wi-Fi: Android starts this again as soon as there is one
+                if (isVideo && !OnWifi.isThere(applicationContext)) waitForWifi(episodeUrl)
+                else { DownloadStateTracker.waitAgain(episodeUrl); AutoDownloadWorker.scheduleWifiRetry(applicationContext) }
             }
             throw e
+        } catch (e: NoWifiException) {
+            AppLogger.i(TAG, "Wi-Fi is gone, waits for it: $title")
+            waitForWifi(episodeUrl)
+            Result.retry()
         } catch (e: NoVideoException) {
             AppLogger.i(TAG, "No video on page yet: $title (${e.pageUrl})")
             downloadManager.clearPending(episodeUrl)
@@ -106,6 +89,11 @@ class DownloadEpisodeWorker(
         } finally {
             tray.cancel()
         }
+    }
+
+    private suspend fun waitForWifi(episodeUrl: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+        DownloadStateTracker.waitForWifi(episodeUrl)
+        downloadManager.attemptDoesNotCount(episodeUrl)
     }
 
     companion object {
@@ -130,6 +118,7 @@ class DownloadEpisodeWorker(
         fun enqueue(context: Context, episode: Episode, directUrl: String? = null, isVideo: Boolean = false, source: String = "manual"): UUID {
             // its row and progress ring show at once, also while it waits for a connection
             DownloadStateTracker.addDownload(episode, source, directUrl, isVideo)
+            if (isVideo && !OnWifi.isThere(context)) DownloadStateTracker.waitForWifi(episode.url)
             val dataBuilder = Data.Builder()
                 .putString(KEY_URL, episode.url)
                 .putString(KEY_TITLE, episode.title)
@@ -145,7 +134,7 @@ class DownloadEpisodeWorker(
                 .setInputData(dataBuilder.build())
                 .setConstraints(
                     Constraints.Builder()
-                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiredNetworkType(if (isVideo) NetworkType.UNMETERED else NetworkType.CONNECTED)
                         .build()
                 )
                 .addTag(episode.url)
@@ -157,11 +146,11 @@ class DownloadEpisodeWorker(
 
         /**
          * Downloads an episode of any source unless it is downloading already: the show pages' and the player's
-         * download buttons. Only JOJ24 episodes carry a direct link; a Prehraj.to file passes its stream as [directUrl].
+         * download buttons. With its picture on Wi-Fi ([video]), only the sound on mobile data. Only JOJ24 episodes carry a direct link; a Prehraj.to file passes its stream as [directUrl].
          */
-        fun start(context: Context, episode: Episode, directUrl: String? = episode.directUrl) {
+        fun start(context: Context, episode: Episode, directUrl: String? = episode.directUrl, video: Boolean = true) {
             if (DownloadStateTracker.isRunning(episode.url)) return
-            enqueue(context, episode, directUrl)
+            enqueue(context, episode, directUrl, isVideo = video && PlayResolver.hasPicture(episode) && OnWifi.isThere(context))
         }
 
         /** Tries a failed download again, as it was asked for the first time. */

@@ -78,6 +78,8 @@ data class UiState(
     val wifiOnlyDownload: Boolean = true,
     val autoDeleteEnabled: Boolean = true,
     val autoDeleteDays: Int = 7,
+    val autoDeleteVideoDays: Int = 3,
+    val autoDownloadVideo: Boolean = true,
     val keepYoutubeDownloads: Boolean = false,
     /** Which shows are downloaded by themselves, by show name. */
     val showEnabledMap: Map<String, Boolean> = emptyMap(),
@@ -269,6 +271,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             wifiOnlyDownload = settings.wifiOnlyDownload,
             autoDeleteEnabled = settings.autoDeleteEnabled,
             autoDeleteDays = settings.autoDeleteDays,
+            autoDeleteVideoDays = settings.autoDeleteVideoDays,
+            autoDownloadVideo = settings.autoDownloadVideo,
             keepYoutubeDownloads = settings.keepYoutubeDownloads,
             showEnabledMap = SHOW_CHANNELS.flatMap { it.autoShows }.associate { it.name to settings.isShowEnabled(it.name) },
             stvrSubscribed = StvrShows.subscribedShows().map { it.name }.toSet(),
@@ -924,7 +928,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             val have = downloadManager.loadRegistry().map { it.episodeUrl }.toSet()
-            DownloadStateTracker.restoreFailed(downloadManager.loadPendingDownloads().filter { it.episodeUrl !in have })
+            DownloadStateTracker.restoreFailed(downloadManager.loadPendingDownloads().filter { it.episodeUrl !in have }, OnWifi.isThere(getApplication()))
         }
     }
 
@@ -1338,6 +1342,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(autoDeleteDays = days) }
     }
 
+    fun setAutoDeleteVideoDays(days: Int) {
+        settings.autoDeleteVideoDays = days
+        _state.update { it.copy(autoDeleteVideoDays = days) }
+    }
+
+    fun setAutoDownloadVideo(on: Boolean) {
+        settings.autoDownloadVideo = on
+        _state.update { it.copy(autoDownloadVideo = on) }
+    }
+
     fun setShowMinDuration(showName: String, minutes: Int) {
         settings.setMinDurationMinutes(showName, minutes)
         _state.update {
@@ -1346,7 +1360,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun runManualCleanup(): Int {
-        val count = downloadManager.cleanupOldDownloads(_state.value.autoDeleteDays)
+        val count = downloadManager.cleanupOldDownloads(_state.value.autoDeleteDays, _state.value.autoDeleteVideoDays)
         if (count > 0) {
             loadRegistry() // Refresh UI after cleanup
         }
@@ -2197,7 +2211,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (downloadManager.isDownloaded(latest)) return
         AppLogger.i("MainViewModel", "Nothing new from ${rule.displayName}, downloading its latest: ${latest.title}")
-        startDownload(latest)
+        DownloadEpisodeWorker.start(getApplication(), latest, video = settings.autoDownloadVideo)
     }
 
     /** Stops downloading by [rule]; what it has downloaded stays. One of JOJ24's shows is only switched off. */

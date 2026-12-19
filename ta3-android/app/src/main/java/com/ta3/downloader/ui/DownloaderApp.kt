@@ -530,6 +530,8 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             onAutoDownloadToggle = { viewModel.setAutoDownloadEnabled(it) },
             onAutoDeleteToggle = { viewModel.setAutoDeleteEnabled(it) },
             onAutoDeleteDaysChange = { viewModel.setAutoDeleteDays(it) },
+            onAutoDeleteVideoDaysChange = { viewModel.setAutoDeleteVideoDays(it) },
+            onAutoVideoToggle = { viewModel.setAutoDownloadVideo(it) },
             onKeepYouTubeToggle = { viewModel.setKeepYoutubeDownloads(it) },
             onMinVideoDurationChange = { show, minutes -> viewModel.setShowMinDuration(show, minutes) },
             onManualCleanup = {
@@ -538,7 +540,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                     if (count > 0) {
                         Toast.makeText(context, "Vymazaných epizód: $count", Toast.LENGTH_SHORT).show()
                     } else {
-                        Toast.makeText(context, "Nenašli sa žiadne epizódy staršie ako ${state.autoDeleteDays} dní", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Nie je čo vymazať", Toast.LENGTH_LONG).show()
                     }
                 }
             },
@@ -734,6 +736,7 @@ fun EpisodeCard(
                                     DownloadStatus.RESOLVING -> "Spracúvam stream..."
                                     DownloadStatus.DONE -> "Hotovo!"
                                     DownloadStatus.FAILED -> "Zlyhalo"
+                                    DownloadStatus.WAITING -> "Čaká na Wi-Fi"
                                     else -> "Sťahujem ${(activeDownload.progress * 100).toInt()}%"
                                 },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium
