@@ -128,6 +128,21 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("auto_download_video", true)
         set(v) = prefs.edit { putBoolean("auto_download_video", v) }
 
+    /** An episode watched for a while (in a card, the large card or the player) is downloaded with its video, on Wi-Fi. */
+    var scrollDownload: Boolean
+        get() = prefs.getBoolean("scroll_download", true)
+        set(v) = prefs.edit { putBoolean("scroll_download", v) }
+
+    /** How many were downloaded by watching today ([SCROLL_PER_DAY] at most a day). */
+    fun scrollToday(): Int {
+        val today = java.time.LocalDate.now().toString()
+        return if (prefs.getString("scroll_day", "") == today) prefs.getInt("scroll_count", 0) else 0
+    }
+    fun scrollCounted() {
+        val n = scrollToday() + 1
+        prefs.edit { putString("scroll_day", java.time.LocalDate.now().toString()); putInt("scroll_count", n) }
+    }
+
     /** An episode downloaded as sound is opened with its video from the internet. */
     var onlineVideoOnWifi: Boolean
         get() = prefs.getBoolean("online_video_wifi", true)

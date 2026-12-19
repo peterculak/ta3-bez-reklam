@@ -95,7 +95,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val listState = rememberLazyListState()
-    val cards = com.ta3.downloader.player.rememberPageCards(listState)
+    val cards = com.ta3.downloader.player.rememberPageCards(listState).also { it.counts = false }
     val actions = remember(vm, context) { feedActions(vm, context) }
     // as on Stiahnuté: the field and pills lie over the list and go up with it (the page's own flick sends the bottom tabs away)
     var headerPx by remember { mutableIntStateOf(0) }

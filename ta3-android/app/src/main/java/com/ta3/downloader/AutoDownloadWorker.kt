@@ -120,7 +120,7 @@ class AutoDownloadWorker(
             for (p in pending) {
                 if (!DownloadManager.shouldRetryPending(p, dates, videosSince)) {
                     // asked for by the user and out of attempts: its row stays, to be tried again or removed by hand
-                    if (p.source == "manual") continue
+                    if (p.source == "manual" || p.source == SCROLL_SOURCE) continue
                     AppLogger.w(TAG, "Dropping pending download (${p.source ?: "unknown origin"}, ${p.date}, attempt ${p.attemptCount}): ${p.title}")
                     downloadManager.clearPending(p.episodeUrl)
                     DownloadStateTracker.removeDownload(p.episodeUrl)

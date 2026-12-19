@@ -40,7 +40,7 @@ class DownloadManager(private val context: Context) {
          * may have waited for Wi-Fi longer, while the checks went on over mobile data: those since [videosSince] stay.
          */
         fun shouldRetryPending(p: PendingDownload, acceptedDates: Set<String>, videosSince: String? = null): Boolean =
-            if (p.source == "manual") p.attemptCount < MAX_MANUAL_ATTEMPTS
+            if (p.source == "manual" || p.source == SCROLL_SOURCE) p.attemptCount < MAX_MANUAL_ATTEMPTS
             else p.date in acceptedDates || p.video && videosSince != null && p.date >= videosSince
 
         /** The same for every address of one episode: Markíza lists some under two, with the same number in both. */
@@ -76,7 +76,7 @@ class DownloadManager(private val context: Context) {
          * auto-downloaded YouTube videos are kept.
          */
         internal fun isProtectedFromAutoDelete(entry: DownloadedFile, keepYoutube: Boolean): Boolean {
-            if (entry.source != "auto") return true
+            if (!isAutomatic(entry.source)) return true
             val isYouTube = entry.episodeUrl.contains("youtube.com") || entry.episodeUrl.contains("youtu.be") ||
                 entry.localPath.contains("/YouTube/")
             return keepYoutube && isYouTube

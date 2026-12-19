@@ -479,6 +479,18 @@ fun RenderStaticSection(
                         Switch(checked = state.autoDownloadVideo, onCheckedChange = onAutoVideoToggle, enabled = state.autoDownloadEnabled)
                     }
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    run {
+                        val settings = AppSettings(androidx.compose.ui.platform.LocalContext.current)
+                        var scrollOn by remember { mutableStateOf(settings.scrollDownload) }
+                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Stiahnuť, čo pozerám", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                Text("Epizóda, ktorú pozeráte aspoň 30 sekúnd, sa stiahne s videom (iba cez Wi-Fi, najviac $SCROLL_PER_DAY denne) a zostane ako ostatné automatické.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                            Switch(checked = scrollOn, onCheckedChange = { scrollOn = it; settings.scrollDownload = it })
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text("Kontrolovať každých N hodín", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))

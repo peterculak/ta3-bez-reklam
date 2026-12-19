@@ -70,6 +70,7 @@ import com.ta3.downloader.AppLogger
 import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.PlayResolver
+import com.ta3.downloader.ScrollDownload
 import com.ta3.downloader.channelOf
 import com.ta3.downloader.ui.LocalScreenShown
 import com.ta3.downloader.ui.Motion
@@ -220,6 +221,8 @@ internal class PageCards(private val list: LazyListState) {
     /** The ones above and below it, which come next. */
     var beside by mutableStateOf<Set<String>>(emptySet())
         private set
+    /** What plays here counts towards a download by watching; not Odporúčané and search results, whose videos nobody follows. */
+    var counts = true
     /** The picture on top of the page. */
     var topPicture by mutableStateOf<String?>(null)
     /** It is in view and has a video to play ([HeroVideo]): the cards stay still. */
@@ -369,6 +372,17 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         } else if (p.volume > 0f) {
             p.fadeVolume(0f)
             p.silence()
+        }
+    }
+    // watched for a while, it is downloaded: counted here while the card's own player plays, then by [ScrollWatcher]
+    LaunchedEffect(episode.url, cards.counts) { if (cards.counts) ScrollDownload.name(episode) }
+    val watching = cards.counts && file == null && on && video.showing
+    LaunchedEffect(video, watching, player) {
+        val p = player ?: return@LaunchedEffect
+        if (!watching) return@LaunchedEffect
+        while (true) {
+            delay(WATCH_TICK_MS)
+            if (p.isPlaying && !p.isCurrentMediaItemLive) ScrollDownload.watched(context, episode, WATCH_TICK_MS)
         }
     }
     // the cards beside the one that plays have theirs loaded, standing at its first picture, so that it goes at once
@@ -564,6 +578,30 @@ internal fun LiftsAfterAWhile(cards: PageCards, video: CardVideo, episode: Episo
         CardPreview.begin(context, Takeover(ids, frame, null, Rect(at.positionInRoot(), at.size.toSize()), spare = null, lifts = true))
         CardPreview.lifted = Lifted(episode.url, ids)
         act(p.currentPosition, address, sound)
+    }
+}
+
+private const val WATCH_TICK_MS = 1000L
+
+/**
+ * Counts what the app's own player plays on the screen (the large card a preview rises into, and the player) towards a download by
+ * watching. Paused, or with the app out of sight, it doesn't count.
+ */
+@Composable
+internal fun ScrollWatcher() {
+    val context = LocalContext.current
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val started = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    LaunchedEffect(started) {
+        if (!started) return@LaunchedEffect
+        while (true) {
+            delay(WATCH_TICK_MS)
+            val c = Playback.controllerOrNull()?.takeIf { it.isPlaying } ?: continue
+            val item = c.currentMediaItem ?: continue
+            if (Playback.isLive(item) || c.isCurrentMediaItemLive) continue
+            val episode = ScrollDownload.episodeAt(Playback.addressOf(item)) ?: continue
+            ScrollDownload.watched(context, episode, WATCH_TICK_MS)
+        }
     }
 }
 

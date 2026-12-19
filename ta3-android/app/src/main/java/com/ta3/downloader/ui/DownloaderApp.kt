@@ -141,6 +141,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             MovieDetailScreen(state, viewModel)
             com.ta3.downloader.player.PlayerStageHost(LocalBottomBar.current, viewModel::openPlayer)
             com.ta3.downloader.player.TakeoverHost()
+            com.ta3.downloader.player.ScrollWatcher()
             com.ta3.downloader.player.ShortsHost(state, viewModel, LocalBottomBar.current)
         }
 

@@ -148,9 +148,9 @@ class DownloadEpisodeWorker(
          * Downloads an episode of any source unless it is downloading already: the show pages' and the player's
          * download buttons. With its picture on Wi-Fi ([video]), only the sound on mobile data. Only JOJ24 episodes carry a direct link; a Prehraj.to file passes its stream as [directUrl].
          */
-        fun start(context: Context, episode: Episode, directUrl: String? = episode.directUrl, video: Boolean = true) {
+        fun start(context: Context, episode: Episode, directUrl: String? = episode.directUrl, video: Boolean = true, source: String = "manual") {
             if (DownloadStateTracker.isRunning(episode.url)) return
-            enqueue(context, episode, directUrl, isVideo = video && PlayResolver.hasPicture(episode) && OnWifi.isThere(context))
+            enqueue(context, episode, directUrl, isVideo = video && PlayResolver.hasPicture(episode) && OnWifi.isThere(context), source = source)
         }
 
         /** Tries a failed download again, as it was asked for the first time. */
@@ -181,7 +181,7 @@ class DownloadEpisodeWorker(
          * An automatic one isn't fetched again by itself, as when it is deleted.
          */
         fun stop(context: Context, episodeUrl: String) {
-            val automatic = DownloadStateTracker.activeDownloads.value[episodeUrl]?.source == "auto"
+            val automatic = DownloadStateTracker.activeDownloads.value[episodeUrl]?.source.let(::isAutomatic)
             cancel(context, episodeUrl)
             DownloadStateTracker.cancelJob(episodeUrl)
             DownloadStateTracker.removeDownload(episodeUrl)

@@ -93,7 +93,7 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
     val statusTop = WindowInsets.statusBars.getTop(density)
     val top = with(density) { statusTop.toDp() } + HEADER
     val backdrop = rememberBackdrop()
-    val cards = com.ta3.downloader.player.rememberPageCards(list)
+    val cards = com.ta3.downloader.player.rememberPageCards(list).also { it.counts = view != YtView.HOME }
     val found = view.feed?.let { state.ytFeeds[it] } ?: FoundResults(loading = true)
     val actions = youTubeActions(vm, found.videos)
     var filter by rememberSaveable { mutableStateOf("") }
