@@ -702,9 +702,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         // the whole list, as the page itself queues it, so the page finds its own queue and leaves it playing
-        val all = com.ta3.downloader.ui.sortByBroadcast(_state.value.downloadedFiles)
+        val all = com.ta3.downloader.ui.sortByBroadcast(_state.value.downloadedFiles.filter { it.isCached() == file.isCached() })
         com.ta3.downloader.player.Playback.playFiles(context, all, from = file)
-        _state.update { it.copy(dest = Dest.DOWNLOADED, downloadsChannel = null, revealDownload = file.localPath) }
+        _state.update { it.copy(dest = Dest.DOWNLOADED, downloadsChannel = if (file.isCached()) CACHED_LABEL else null, revealDownload = file.localPath) }
     }
 
     fun setDownloadsChannel(channel: String?) = _state.update { it.copy(downloadsChannel = channel) }
@@ -920,10 +920,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var recoveryDone = false
 
     private fun observeActiveDownloads() {
+        viewModelScope.launch { ScrollDownload.changed.collect { loadRegistry() } }
         viewModelScope.launch {
             var done = emptySet<String>()
             DownloadStateTracker.activeDownloads.collect { activeMap ->
-                _state.update { it.copy(activeDownloads = activeMap) }
+                // what watching is saving is not shown: it is kept ready, not downloaded
+                _state.update { it.copy(activeDownloads = activeMap.filterValues { a -> a.source != SCROLL_SOURCE }) }
                 val nowDone = activeMap.values.filter { it.status == DownloadStatus.DONE }.map { it.episode.url }.toSet()
                 if ((nowDone - done).isNotEmpty()) loadRegistry()
                 done = nowDone
@@ -936,7 +938,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Downloads an episode of any show page (TA3, STVR, .týždeň, JOJ, YouTube), the same way the player does. */
-    fun startDownload(episode: Episode) = DownloadEpisodeWorker.start(getApplication(), episode)
+    fun startDownload(episode: Episode) {
+        viewModelScope.launch {
+            // an episode watching has saved is only kept: nothing to fetch
+            if (ScrollDownload.keep(getApplication(), episode)) loadRegistry()
+            else DownloadEpisodeWorker.start(getApplication(), episode)
+        }
+    }
 
     fun deleteDownload(episodeUrl: String) {
         viewModelScope.launch {

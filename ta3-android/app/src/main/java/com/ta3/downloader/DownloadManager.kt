@@ -94,6 +94,9 @@ class DownloadManager(private val context: Context) {
         private val musicTagMutex = kotlinx.coroutines.sync.Mutex()
         private val timesMutex = kotlinx.coroutines.sync.Mutex()
 
+        /** Episodes being saved by watching that the user has since kept (by [recordingKey]). */
+        private val keepWhenSaved = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
         const val ROOT_JOJ = "JOJ"
         const val ROOT_JOJ24 = "JOJ24"
         const val ROOT_YOUTUBE = "YouTube"
@@ -325,8 +328,26 @@ class DownloadManager(private val context: Context) {
     }
 
     private fun saveRegistryInternal(list: List<DownloadedFile>) {
-        registryFile.writeText(gson.toJson(list))
+        // an episode kept while watching was still saving it: it is saved as one made by hand
+        val kept = if (keepWhenSaved.isEmpty()) list else list.map {
+            if (it.source == SCROLL_SOURCE && keepWhenSaved.remove(recordingKey(it.episodeUrl))) it.copy(source = "manual") else it
+        }
+        registryFile.writeText(gson.toJson(kept))
     }
+
+    /** Turns an episode saved by watching into a download by hand, with no fetching. False when there is none saved. */
+    suspend fun keepCached(episodeUrl: String): Boolean = withContext(Dispatchers.IO) {
+        registryMutex.withLock {
+            val key = recordingKey(episodeUrl)
+            val registry = loadRegistryInternal()
+            if (registry.none { it.source == SCROLL_SOURCE && recordingKey(it.episodeUrl) == key }) return@withLock false
+            saveRegistryInternal(registry.map { if (it.source == SCROLL_SOURCE && recordingKey(it.episodeUrl) == key) it.copy(source = "manual") else it })
+            true
+        }
+    }
+
+    /** The episode is still being saved by watching: keep it as one made by hand once it is in the registry. */
+    fun keepWhenSaved(episodeUrl: String) { keepWhenSaved.add(recordingKey(episodeUrl)) }
 
     /** File-name form of a title, shared by every downloader so a file can be matched back to its episode. */
     private fun safeFileTitle(title: String) = title

@@ -1,5 +1,7 @@
 package com.ta3.downloader.ui
 
+import com.ta3.downloader.CACHED_LABEL
+import com.ta3.downloader.isCached
 import android.widget.Toast
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collect
@@ -864,7 +866,9 @@ fun DownloadsTab(
         )
     }
 
-    val allSorted = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles) }
+    val allSorted = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles.filter { !it.isCached() }) }
+    // what watching saved is not a download: it has its own pill
+    val cachedSorted = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles.filter { it.isCached() }) }
     // channel filter: one pill per channel that has downloads, most downloads first
     val channelOf = { f: DownloadedFile -> channelLabel(f).substringBefore(" • ") }
     // each look at the page starts with everything in its place by date
@@ -874,13 +878,13 @@ fun DownloadsTab(
     look.shown = shown
     val order = remember(look.count) { DownloadRows() }
     val allRows = remember(allSorted, state.activeDownloads, order) { order.of(allSorted, state.activeDownloads) }
-    val channels = remember(allSorted, allRows.size) { allRows.map { it.file }.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } }
+    val channels = remember(allSorted, allRows.size, cachedSorted.isNotEmpty()) { allRows.map { it.file }.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } + listOfNotNull(CACHED_LABEL.takeIf { cachedSorted.isNotEmpty() }) }
     val channel = state.downloadsChannel?.takeIf { it in channels }
-    val sortedDownloads = remember(allSorted, channel) { if (channel == null) allSorted else allSorted.filter { channelOf(it) == channel } }
-    val rows = remember(allRows, channel) { if (channel == null) allRows else allRows.filter { channelOf(it.file) == channel } }
+    val sortedDownloads = remember(allSorted, cachedSorted, channel) { when (channel) { null -> allSorted; CACHED_LABEL -> cachedSorted; else -> allSorted.filter { channelOf(it) == channel } } }
+    val rows = remember(allRows, cachedSorted, channel) { when (channel) { null -> allRows; CACHED_LABEL -> cachedSorted.map { DownloadRow(it, null) }; else -> allRows.filter { channelOf(it.file) == channel } } }
     val context = androidx.compose.ui.platform.LocalContext.current
     val bottomBar = LocalBottomBar.current
-    if (allRows.isEmpty()) {
+    if (allRows.isEmpty() && cachedSorted.isEmpty()) {
         LibraryTitle("Stiahnuté")
         if (!storageGranted) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { StorageAccessCard() }
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -908,7 +912,7 @@ fun DownloadsTab(
     val chips: @Composable () -> Unit = {
         val pills = rememberPills()
         // Home's pills: the same row, the same glass
-        if (channels.size > 1) LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (channels.size > 1 || cachedSorted.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             item { Pill("Všetko", channel == null, { onChannel(null) }, pills, glass = true) }
             items(channels) { c -> Pill(c, channel == c, { onChannel(c) }, pills, glass = true) }
         }
@@ -999,7 +1003,7 @@ private fun DownloadsList(
                     // clears every channel's downloads, so only offered when the list shows them all
                     val openFreeSpace = LocalOpenFreeSpace.current
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (finished > 0) TextButton(onClick = { openFreeSpace(channel) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                        if (finished > 0) TextButton(onClick = { openFreeSpace(channel?.takeIf { it != CACHED_LABEL }) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                             Text("Uvoľniť miesto", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
                     if (channel == null && finished > 0) IconButton(onClick = onClearAll) {

@@ -1,5 +1,6 @@
 package com.ta3.downloader.ui
 
+import com.ta3.downloader.isCached
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -173,7 +174,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     // null until they are known
     // what was downloaded is in the list as the rest: a video that is both a download and in a channel's newest is there once
     val videos = remember(chosen, state.newest, channels, state.downloadedFiles) {
-        val own = state.downloadedFiles.filter { tab == null || downloadTab(it) == tab }.map(::downloadedEpisode)
+        val own = state.downloadedFiles.filter { !it.isCached() && (tab == null || downloadTab(it) == tab) }.map(::downloadedEpisode)
         val online = if (tab != null) state.newest[tab] else channels.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.flatten()
         if (online == null && own.isEmpty()) null
         else inOrder(withoutRepeats(online.orEmpty() + own), if (tab != null) channelAt(tab)?.feed?.newestByBroadcastTime ?: true else true)

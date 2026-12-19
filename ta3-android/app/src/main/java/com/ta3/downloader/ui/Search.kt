@@ -1,5 +1,6 @@
 package com.ta3.downloader.ui
 
+import com.ta3.downloader.isCached
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
@@ -80,7 +81,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
     }
     val jojShows = remember(q, state.jojShows) { if (q.length < 2) emptyList() else state.jojShows.filter { fold(it.title).contains(q) }.take(20) }
     val ta3Shows = remember(q, state.ta3Shows) { if (q.length < 2) emptyList() else state.ta3Shows.filter { fold(it.title).contains(q) }.take(20) }
-    val files = remember(q, state.downloadedFiles) { if (q.length < 2) emptyList() else sortByBroadcast(state.downloadedFiles).filter { fold(it.title).contains(q) }.take(30) }
+    val files = remember(q, state.downloadedFiles) { if (q.length < 2) emptyList() else sortByBroadcast(state.downloadedFiles.filter { !it.isCached() }).filter { fold(it.title).contains(q) }.take(30) }
     val episodes = remember(q, state.open, state.newest, state.ytEpisodes) {
         if (q.length < 2) emptyList()
         else {

@@ -1,5 +1,6 @@
 package com.ta3.downloader.ui
 
+import com.ta3.downloader.isCached
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -519,14 +520,17 @@ fun RenderStaticSection(
         "storage_settings" -> {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column {
-                    val totalVideos = state.downloadedFiles.size
-                    val totalSize = formatFileSize(state.downloadedFiles.sumOf { it.fileSizeBytes })
+                    val kept = state.downloadedFiles.filter { !it.isCached() }
+                    val cachedFiles = state.downloadedFiles.filter { it.isCached() }
+                    val totalVideos = kept.size
+                    val totalSize = formatFileSize(kept.sumOf { it.fileSizeBytes })
                     
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Úložisko", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             Spacer(Modifier.height(4.dp))
                             Text("$totalVideos stiahnutých epizód ($totalSize)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            if (cachedFiles.isNotEmpty()) Text("Predstiahnuté: ${cachedFiles.size} (${formatFileSize(cachedFiles.sumOf { it.fileSizeBytes })})", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             val free = remember(state.downloadedFiles) { com.ta3.downloader.FreeSpace.freeBytes() }
                             if (free != null) Text("Voľné na telefóne: ${formatFileSize(free)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         }

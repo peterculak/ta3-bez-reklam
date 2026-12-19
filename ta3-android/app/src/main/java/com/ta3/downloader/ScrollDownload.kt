@@ -16,6 +16,12 @@ internal const val WATCH_LIMIT_MS = 30_000L
 /** So many are downloaded by watching in one day, so that scrolling doesn't fill the phone. */
 internal const val SCROLL_PER_DAY = 10
 
+/** Stiahnuté's pill for what watching saved: not downloads, only kept ready so that playing and downloading are instant. */
+internal const val CACHED_LABEL = "Predstiahnuté"
+
+/** An episode saved by watching (see [SCROLL_SOURCE]): it is not shown as downloaded until it is kept. */
+internal fun DownloadedFile?.isCached() = this?.source == SCROLL_SOURCE
+
 /** The background downloader's and the watching's: deleted after the days set in Nastavenia, never fetched again once gone. */
 internal fun isAutomatic(source: String?) = source == "auto" || source == SCROLL_SOURCE
 
@@ -92,6 +98,27 @@ internal object ScrollDownload {
             if (again) tally.forget(key)
         }
     }
+
+    /**
+     * A download by hand of an episode watching has saved, or is saving: it is kept as one made by hand. True when that
+     * was all there was to do, so nothing is fetched.
+     */
+    suspend fun keep(context: Context, episode: Episode): Boolean {
+        val manager = DownloadManager(context)
+        if (DownloadStateTracker.activeDownloads.value[episode.url]?.source == SCROLL_SOURCE) {
+            manager.keepWhenSaved(episode.url)
+            DownloadStateTracker.promote(episode.url)
+            return true
+        }
+        return keepSaved(manager, episode.url)
+    }
+
+    /** [keep] of an episode that is in the registry: the screens that list downloads read it again. */
+    suspend fun keepSaved(manager: DownloadManager, episodeUrl: String): Boolean =
+        manager.keepCached(episodeUrl).also { if (it) changed.tryEmit(Unit) }
+
+    /** An episode went from saved by watching to kept: the lists of downloads are read again. */
+    val changed = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** True when it was left because of something that may change (no Wi-Fi, the switch off): watching counts again. */
     private suspend fun consider(context: Context, episode: Episode): Boolean {

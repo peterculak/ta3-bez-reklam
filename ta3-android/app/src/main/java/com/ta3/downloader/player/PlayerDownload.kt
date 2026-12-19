@@ -1,12 +1,16 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.isCached
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import com.ta3.downloader.ScrollDownload
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -38,16 +42,25 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun PlayerDownloadButton(c: MediaController, item: MediaItem?, touch: () -> Unit) {
     val context = LocalContext.current
+    // the file saved by watching is playing: the button keeps it
+    item?.localConfiguration?.uri?.takeIf { it.scheme == "file" }?.path?.let { CachedKeep(it, touch); return }
     val target = remember(item?.mediaId, item?.localConfiguration?.uri?.scheme) { Playback.downloadOf(item) } ?: return
     if (Playback.failure.collectAsState().value?.let { it.final && it.id == item?.mediaId } == true) return // can't be had
-    val active = DownloadStateTracker.activeDownloads.collectAsState().value[target.url]
+    // what watching is saving is not shown: it is kept ready, not downloaded
+    val active = DownloadStateTracker.activeDownloads.collectAsState().value[target.url]?.takeIf { it.source != com.ta3.downloader.SCROLL_SOURCE }
     val finished = active?.status == DownloadStatus.DONE
     var downloaded by remember(target.url) { mutableStateOf(false) }
-    LaunchedEffect(target.url, finished) {
-        downloaded = DownloadManager(context).loadRegistry().any { it.episodeUrl == target.url }
+    var cached by remember(target.url) { mutableStateOf(false) }
+    var kept by remember(target.url) { mutableIntStateOf(0) }
+    LaunchedEffect(target.url, finished, kept) {
+        val entry = DownloadManager(context).loadRegistry().firstOrNull { it.episodeUrl == target.url }
+        cached = entry.isCached()
+        downloaded = entry != null && !cached
     }
+    val scope = rememberCoroutineScope()
     DownloadState(
         downloaded = downloaded,
+        cached = cached,
         active = active,
         onDownload = {
             touch()
@@ -55,7 +68,10 @@ internal fun PlayerDownloadButton(c: MediaController, item: MediaItem?, touch: (
             val episode = Playback.downloadOf(now)
             if (now != null && episode != null) {
                 if (Playback.needsLookup(episode)) PrehrajLookup.start(context.applicationContext, now, episode)
-                else DownloadEpisodeWorker.start(context, episode)
+                else scope.launch {
+                    // an episode watching has saved is only kept
+                    if (ScrollDownload.keep(context.applicationContext, episode)) kept++ else DownloadEpisodeWorker.start(context, episode)
+                }
             }
         },
         onCancel = { touch(); PrehrajLookup.cancel(target.url); DownloadEpisodeWorker.stop(context, target.url) },
@@ -91,4 +107,22 @@ private object PrehrajLookup {
     }
 
     fun cancel(url: String) { jobs.remove(url)?.cancel() }
+}
+
+/** The download button for a file that watching saved: tapping it keeps it, at once. Nothing for any other file. */
+@Composable
+private fun CachedKeep(path: String, touch: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var entry by remember(path) { mutableStateOf<com.ta3.downloader.DownloadedFile?>(null) }
+    var changed by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { ScrollDownload.changed.collect { changed++ } }
+    LaunchedEffect(path, changed) {
+        entry = DownloadManager(context).loadRegistry().firstOrNull { it.localPath == path }?.takeIf { it.isCached() }
+    }
+    val e = entry ?: return
+    DownloadState(
+        downloaded = false, active = null, cached = true, onPicture = true, onCancel = {},
+        onDownload = { touch(); scope.launch { ScrollDownload.keepSaved(DownloadManager(context.applicationContext), e.episodeUrl) } }
+    )
 }

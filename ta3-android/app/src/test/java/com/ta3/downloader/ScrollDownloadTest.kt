@@ -72,4 +72,13 @@ class ScrollDownloadTest {
         assertTrue(DownloadManager.shouldRetryPending(pending(SCROLL_SOURCE, "2019-01-01"), today))
         assertFalse(DownloadManager.shouldRetryPending(pending(SCROLL_SOURCE, "2019-01-01", attempts = DownloadManager.MAX_MANUAL_ATTEMPTS), today))
     }
+
+    @Test fun onlyWhatWatchingSavedIsCached() {
+        fun file(source: String?) = DownloadedFile("u", "t", "2026-12-01", "s", "/d/x.mp4", 1, source = source)
+        assertTrue(file(SCROLL_SOURCE).isCached())
+        assertFalse(file("manual").isCached())
+        assertFalse(file("auto").isCached())
+        assertFalse(file(null).isCached())
+        assertFalse((null as DownloadedFile?).isCached())
+    }
 }

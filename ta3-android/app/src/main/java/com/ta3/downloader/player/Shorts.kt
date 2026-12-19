@@ -1,5 +1,6 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.isCached
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -378,7 +379,7 @@ private fun ShortPage(v: FoundVideo, from: Int, still: () -> Boolean, state: UiS
         ) { Icon(Icons.Filled.Pause, "Pozastavené", tint = Color.White, modifier = Modifier.size(32.dp)) }
 
         val shown by animateFloatAsState(if (scrubs) 0f else 1f, tween(Motion.SHORT2), label = "words")
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) { Words(v, channel, file != null, state, vm, scope) }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) { Words(v, channel, file != null && !file.isCached(), file.isCached(), state, vm, scope) }
         player?.let { ShortLine(it, front, paused, still) { on -> scrubs = on } }
     }
 }
@@ -395,7 +396,7 @@ private fun BoxScope.Waits(waits: Boolean) {
 
 /** The channel, the title and the buttons, at YouTube's places. */
 @Composable
-private fun BoxScope.Words(v: FoundVideo, channel: YtChannelRef?, downloaded: Boolean, state: UiState, vm: MainViewModel, scope: kotlinx.coroutines.CoroutineScope) {
+private fun BoxScope.Words(v: FoundVideo, channel: YtChannelRef?, downloaded: Boolean, cached: Boolean, state: UiState, vm: MainViewModel, scope: kotlinx.coroutines.CoroutineScope) {
     val context = LocalContext.current
     // the channel isn't known from the list: a download is to be filed under it as from any card
     val episode = if (channel != null && channel.name.isNotBlank()) v.episode.copy(showName = channel.name) else v.episode
@@ -413,7 +414,7 @@ private fun BoxScope.Words(v: FoundVideo, channel: YtChannelRef?, downloaded: Bo
     }
     Column(Modifier.align(Alignment.BottomEnd).padding(bottom = 16.dp).width(64.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
         Action("Stiahnuť".takeUnless { downloaded } ?: "Stiahnuté") {
-            DownloadState(downloaded, state.activeDownloads[v.episode.url], { vm.startDownload(episode) }, { vm.cancelDownload(v.episode.url) }, onPicture = true)
+            DownloadState(downloaded, state.activeDownloads[v.episode.url], { vm.startDownload(episode) }, { vm.cancelDownload(v.episode.url) }, onPicture = true, cached = cached)
         }
         Action("Zdieľať") { GlassIcon(Icons.Outlined.Share, "Zdieľať", size = 44.dp, tint = Color.White) { vm.shareEpisode(context, v.episode) } }
         Action("Kanál") { GlassIcon(Icons.Outlined.VideoLibrary, "Otvoriť kanál", size = 44.dp, tint = Color.White.copy(alpha = if (channel != null) 1f else 0.5f), onClick = toChannel) }

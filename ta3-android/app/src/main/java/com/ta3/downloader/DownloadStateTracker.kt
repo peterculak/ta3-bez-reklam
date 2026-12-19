@@ -45,6 +45,14 @@ object DownloadStateTracker {
         }
     }
 
+    /** The watching's download, kept by the user: from here on it shows as any download by hand, going on from where it is. */
+    fun promote(episodeUrl: String) {
+        _activeDownloads.update { current ->
+            val was = current[episodeUrl] ?: return@update current
+            current + (episodeUrl to was.copy(source = "manual", listed = true))
+        }
+    }
+
     fun updateProgress(episodeUrl: String, progress: Float, status: DownloadStatus = DownloadStatus.DOWNLOADING) {
         _activeDownloads.update { current ->
             val was = current[episodeUrl] ?: return@update current
