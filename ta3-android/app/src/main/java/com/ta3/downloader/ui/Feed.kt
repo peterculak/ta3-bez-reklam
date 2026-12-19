@@ -158,7 +158,9 @@ internal fun FeedCard(
                 ChannelCircle(logo, channel, actions.onChannel?.let { { it(episode) } })
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     MetaLine(channel)
-                    MetaLine(if (playing) "Prehráva sa" else meta ?: formatWhen(episode.date, episode.time), if (playing) Yt.Light else Yt.Grey)
+                    // its ring stands still meanwhile: say why
+                    val waits = active?.takeIf { it.status == com.ta3.downloader.DownloadStatus.WAITING }?.let(::progressText)
+                    MetaLine(if (playing) "Prehráva sa" else waits ?: meta ?: formatWhen(episode.date, episode.time), if (playing) Yt.Light else Yt.Grey)
                 }
                 DownloadState(file != null, active, { actions.onDownload(episode) }, { actions.onCancel(episode) })
                 Box {

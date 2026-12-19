@@ -55,6 +55,7 @@ class DownloadRowsTest {
     @Test fun texts() {
         assertEquals("Sťahuje sa 50 %", progressText(active("a")))
         assertEquals("Nepodarilo sa stiahnuť", progressText(active("a", status = DownloadStatus.FAILED)))
+        assertEquals("Čaká na Wi-Fi · 50 %", progressText(active("a", status = DownloadStatus.WAITING)))
         assertEquals("Sťahuje sa: a", noticeText(listOf(active("a")), running = true))
         assertEquals("Stiahnuté: 2 epizódy", noticeText(listOf(active("a"), active("b")), running = false))
         assertEquals("Sťahuje sa 3 epizódy", noticeText(listOf(active("a"), active("b"), active("c")), running = true))
