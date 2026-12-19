@@ -527,8 +527,16 @@ fun RenderStaticSection(
                             Text("Úložisko", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             Spacer(Modifier.height(4.dp))
                             Text("$totalVideos stiahnutých epizód ($totalSize)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            val free = remember(state.downloadedFiles) { com.ta3.downloader.FreeSpace.freeBytes() }
+                            if (free != null) Text("Voľné na telefóne: ${formatFileSize(free)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         }
                     }
+                    StorageByChannel(state.downloadedFiles)
+                    val openFreeSpace = LocalOpenFreeSpace.current
+                    OutlinedButton(onClick = { openFreeSpace(null) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(10.dp)) {
+                        Text("Uvoľniť miesto", fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(12.dp))
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -670,5 +678,35 @@ private fun KeepDays(kind: String, days: Int, onChange: (Int) -> Unit) {
                 label = { Text("$option dní", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
             )
         }
+    }
+}
+
+
+/** Per channel, what its videos and its sound take, then the totals. */
+@Composable
+private fun StorageByChannel(files: List<com.ta3.downloader.DownloadedFile>) {
+    val use = remember(files) { com.ta3.downloader.FreeSpace.storage(files) { channelLabel(it).substringBefore(" • ") } }
+    if (use.isEmpty()) return
+    val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            Spacer(Modifier.weight(1f))
+            Text("Video", color = grey, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(76.dp))
+            Text("Zvuk", color = grey, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(76.dp))
+        }
+        use.forEach { u -> StorageRow(u.channel, u.videoBytes, u.soundBytes, false) }
+        HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        StorageRow("Spolu", use.sumOf { it.videoBytes }, use.sumOf { it.soundBytes }, true)
+    }
+}
+
+@Composable
+private fun StorageRow(name: String, video: Long, sound: Long, bold: Boolean) {
+    val w = if (bold) FontWeight.Bold else FontWeight.Normal
+    val size = { b: Long -> if (b > 0) formatFileSize(b) else "–" }
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, fontSize = 14.sp, fontWeight = w, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+        Text(size(video), fontSize = 14.sp, fontWeight = w, textAlign = androidx.compose.ui.text.style.TextAlign.End, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.width(76.dp))
+        Text(size(sound), fontSize = 14.sp, fontWeight = w, textAlign = androidx.compose.ui.text.style.TextAlign.End, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.width(76.dp))
     }
 }

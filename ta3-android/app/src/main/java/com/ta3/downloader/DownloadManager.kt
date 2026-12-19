@@ -504,16 +504,33 @@ class DownloadManager(private val context: Context) {
             if (toRemove.isEmpty()) return@withLock 0
 
             Log.d(TAG, "Cleaning up ${toRemove.size} old downloads older than $days days (videos $videoDays)")
-            val tombstone = loadDeletedUrlsInternal().toMutableSet()
-            toRemove.forEach { entry ->
-                deletePhysicalFile(entry.localPath)
-                registry.remove(entry)
-                tombstone.add(entry.episodeUrl)   // remember forever — never auto-re-download
-                Log.d(TAG, "  deleted + tombstoned: ${entry.title} (${entry.episodeUrl.takeLast(60)})")
-            }
-            saveRegistryInternal(registry)
-            saveDeletedUrlsInternal(tombstone)
-            toRemove.size
+            purgeLocked(registry, toRemove)
+        }
+    }
+
+    /** Deletes [entries] with their files, takes them off [registry] and tombstones them. Call with the registry lock held. */
+    private fun purgeLocked(registry: MutableList<DownloadedFile>, entries: List<DownloadedFile>): Int {
+        val tombstone = loadDeletedUrlsInternal().toMutableSet()
+        entries.forEach { entry ->
+            deletePhysicalFile(entry.localPath)
+            registry.remove(entry)
+            tombstone.add(entry.episodeUrl)   // remember forever — never auto-re-download
+            Log.d(TAG, "  deleted + tombstoned: ${entry.title} (${entry.episodeUrl.takeLast(60)})")
+        }
+        saveRegistryInternal(registry)
+        saveDeletedUrlsInternal(tombstone)
+        return entries.size
+    }
+
+    /**
+     * "Uvoľniť miesto": removes the videos [urls] name, with the same deleter and tombstone as the automatic clean-up.
+     * Looks again at each: only an automatic video still in the registry goes, never sound or a download by hand.
+     */
+    suspend fun removeVideos(urls: Set<String>): Int = withContext(Dispatchers.IO) {
+        registryMutex.withLock {
+            val registry = loadRegistryInternal().toMutableList()
+            val picked = registry.filter { it.episodeUrl in urls && FreeSpace.isVideo(it) && isAutomatic(it.source) }
+            if (picked.isEmpty()) 0 else purgeLocked(registry, picked)
         }
     }
 

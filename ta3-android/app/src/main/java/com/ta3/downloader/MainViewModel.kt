@@ -141,6 +141,9 @@ data class UiState(
     val ytPage: YtPage? = null,
     /** What is being set up to download by itself (without a name yet: a new one). */
     val ytRule: YouTubeChannel? = null,
+    /** "Uvoľniť miesto" is open; [freeSpaceChannel] is the channel it starts on (null: none picked). */
+    val freeSpaceOpen: Boolean = false,
+    val freeSpaceChannel: String? = null,
     /** Hľadať was opened from YouTube: it looks only there, and back leads there. */
     val searchOnYouTube: Boolean = false,
     val ytChannelEnabledMap: Map<String, Boolean> = emptyMap(),
@@ -2180,6 +2183,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun editYtRule(ref: YtChannelRef) = editYtRule(YouTubeChannel(name = "", displayName = ref.name, channelId = ref.id, channelUrl = ref.address, tab = YtPart.VIDEOS.tab))
     fun editYtRule(rule: YouTubeChannel) = _state.update { it.copy(ytRule = rule) }
     fun closeYtRule() = _state.update { it.copy(ytRule = null) }
+
+    fun openFreeSpace(channel: String? = null) = _state.update { it.copy(freeSpaceOpen = true, freeSpaceChannel = channel) }
+    fun closeFreeSpace() = _state.update { it.copy(freeSpaceOpen = false) }
+    fun freeBytes(): Long? = FreeSpace.freeBytes()
+
+    /** Removes the videos the "Uvoľniť miesto" sheet picked; returns how many went. */
+    suspend fun freeSpace(urls: Set<String>): Int {
+        val n = downloadManager.removeVideos(urls)
+        if (n > 0) loadRegistry()
+        return n
+    }
 
     /** Keeps [rule] (a new one gets its name here). One just set up, or switched on again, starts downloading at once ([startRule]). */
     fun saveYtRule(rule: YouTubeChannel, minMinutes: Int) {

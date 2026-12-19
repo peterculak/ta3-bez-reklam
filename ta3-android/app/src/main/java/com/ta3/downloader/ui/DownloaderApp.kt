@@ -80,7 +80,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
     LaunchedEffect(Unit) { withFrameNanos { }; com.ta3.downloader.player.Playback.withController(context) { } }
 
     // rows and buttons that don't choose their own show no tap effect at all (no ripple, no grey ground)
-    CompositionLocalProvider(LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse, androidx.compose.foundation.LocalIndication provides NoTapEffect) {
+    CompositionLocalProvider(LocalOpenFreeSpace provides viewModel::openFreeSpace, LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse, androidx.compose.foundation.LocalIndication provides NoTapEffect) {
     val stage = com.ta3.downloader.player.PlayerStage
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -146,6 +146,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
         }
 
         state.ytRule?.let { YouTubeRuleSheet(it, state, viewModel) }
+        if (state.freeSpaceOpen) FreeSpaceSheet(state, viewModel)
 
         // Shared YouTube Video Prompt
         state.pendingShareUrl?.let { url ->
@@ -996,23 +997,14 @@ private fun DownloadsList(
                     Text(com.ta3.downloader.ui.episodeCount(finished), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp)
                     // clears every channel's downloads, so only offered when the list shows them all
-                    if (channel == null && finished > 0) TextButton(
-                        onClick = onClearAll,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.Delete,
-                            contentDescription = "Vymazať všetko",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "Vymazať všetko",
-                            color = MaterialTheme.colorScheme.error,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                    val openFreeSpace = LocalOpenFreeSpace.current
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (finished > 0) TextButton(onClick = { openFreeSpace(channel) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("Uvoľniť miesto", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        }
+                    if (channel == null && finished > 0) IconButton(onClick = onClearAll) {
+                            Icon(Icons.Outlined.Delete, contentDescription = "Vymazať všetko", modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
