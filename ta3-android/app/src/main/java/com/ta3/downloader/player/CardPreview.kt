@@ -201,8 +201,6 @@ internal class CardVideo {
     var marked by mutableStateOf(false)
     /** A tap gives only the sound: there is nothing else, or the video isn't wanted on this network ([OnlineVideo]). */
     var opensSound by mutableStateOf(false)
-    /** The download is the sound alone, so the picture comes from the internet. */
-    var online by mutableStateOf(false)
 
     fun letGo() {
         player?.let { heldAt = if (over) 0 else it.currentPosition; it.release() }
@@ -358,7 +356,6 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
     }
     androidx.compose.runtime.SideEffect {
         if (turn) video.goes = on   // as it was, while it fades
-        video.online = file != null && local == null && !video.soundOnly
         video.opensSound = video.soundOnly || file != null && local == null && !OnlineVideo.allowed
     }
     LaunchedEffect(video, on, player, cards.sound, video.showing) {
@@ -480,11 +477,6 @@ internal fun Modifier.cardGround(video: CardVideo, picture: String?, chosen: Boo
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.CardSigns(cards: PageCards, video: CardVideo) {
     if (video.opensSound) PictureLabel(Icons.Filled.Headphones, "Iba zvuk", Modifier.align(Alignment.BottomStart))
-    // only as it begins: news have their captions there
-    var fresh by remember(video) { mutableStateOf(true) }
-    LaunchedEffect(video.showing) { if (video.showing) { fresh = true; delay(3_000); fresh = false } }
-    val online by animateFloatAsState(if (fresh && video.online && video.showing && video.marked && video.goes) 1f else 0f, Motion.ground(), label = "online")
-    if (online > 0f) OnlineLabel(Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = online })
     val there by animateFloatAsState(if (video.marked && video.goes) 1f else 0f, Motion.ground(), label = "speaker")
     val waits by animateFloatAsState(if (video.marked && !video.goes) 1f else 0f, Motion.ground(), label = "waits")
     if (waits > 0f) androidx.compose.material3.Icon(

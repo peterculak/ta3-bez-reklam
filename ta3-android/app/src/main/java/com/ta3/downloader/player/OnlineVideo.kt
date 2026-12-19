@@ -158,9 +158,5 @@ private const val NOTICE_TIMES = 3
 /** How long the switches the notice led to stay lit. */
 private const val LIT_MS = 900L
 
-/** On a picture that comes from the internet although the episode is downloaded: only its sound is. */
-@Composable
-internal fun OnlineLabel(modifier: Modifier) = PictureLabel(androidx.compose.material.icons.Icons.Filled.Wifi, "Video online", modifier)
-
 /** The file holds the picture too, not only the sound. */
 internal fun DownloadedFile.isVideo() = localPath.endsWith(".mp4", ignoreCase = true) && File(localPath).exists()
