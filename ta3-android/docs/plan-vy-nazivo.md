@@ -16,9 +16,9 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 5 | What's on now | Sonnet | 4 | done | feat/nazivo 519bc5d |
 | 6 | Live in the player | Opus | 4 | done | feat/nazivo b5ba969 |
 | 7 | Naživo page and tab | Sonnet | 5, 6 | done | feat/nazivo fbe5616 |
-| 8 | Swipe between channels | Opus | 7 | done | feat/nazivo (commit below) |
+| 8 | Swipe between channels | Opus | 7 | done | feat/nazivo 5f6087a |
 | 9 | Final check on the phone | Sonnet | 3, 8 | todo | |
-| – | *Release 2: tasks 4–8* (released before task 9, at the user's request) | | 8 | done | main (commit below) |
+| – | *Release 2: tasks 4–8* (released before task 9, at the user's request) | | 8 | done | main 5f6087a |
 | 10 | Home's Naživo card as a Material 3 carousel, the next channel peeking at the edge | Opus | 8 | todo | |
 
 ## Design (proposed 2026-12-20; the user has raised no objection, but has not confirmed each point)
