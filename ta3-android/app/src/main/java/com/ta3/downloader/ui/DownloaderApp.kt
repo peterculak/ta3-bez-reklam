@@ -288,6 +288,7 @@ private fun screenOf(st: UiState): Screen {
         // which show is open, so opening another one is a new screen (not a switch back to the old page)
         page = when {
             st.dest == Dest.SEARCH -> if (st.searchOnYouTube) "youtube" else null
+            st.dest == Dest.VY -> st.vyPage
             channel == Tab.JOJ -> st.jojSelectedShow?.id?.toString()
             channel == Tab.TA3_ARCHIVE -> st.ta3SelectedShow?.slug
             !st.showOpen -> if (channel == Tab.YOUTUBE) st.ytPage?.key else null
@@ -526,6 +527,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 onSwipeTipSeen = viewModel::swipeTipSeen
             )
         }
+        Dest.VY -> VyScreen(state, viewModel, pad)
         Dest.SEARCH -> SearchScreen(state, viewModel, pad, onYouTube = state.searchOnYouTube)
         Dest.SETTINGS -> Column(pad) {
             LibraryTitle("Nastavenia")
@@ -579,7 +581,7 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
         Triple(Dest.HOME, "Domov", YtIcons.Home to YtIcons.HomeOn),
         Triple(Dest.CHANNELS, "Kanály", YtIcons.Tv to YtIcons.TvOn),
         Triple(Dest.DOWNLOADED, "Stiahnuté", YtIcons.Download to YtIcons.Download),
-        Triple(Dest.SETTINGS, "Nastavenia", YtIcons.Settings to YtIcons.SettingsOn)
+        Triple(Dest.VY, "Vy", YtIcons.Person to YtIcons.PersonOn)
     )
     val ground = MaterialTheme.colorScheme.background
     // one source per tab, shared by what is tapped (over the whole bar) and the pill behind the icon that shows it

@@ -19,7 +19,20 @@ object FoundHistory {
     fun record(context: Context, video: FoundVideo) {
         val rest = all(context).filter { it.episode.url != video.episode.url }
         val list = (listOf(video) + rest).take(MAX)
-        prefs(context).edit().putString(KEY, JSONArray(list.map(::toJson)).toString()).apply()
+        val times = times(context) + (video.episode.url to System.currentTimeMillis())
+        prefs(context).edit().putString(KEY, JSONArray(list.map { toJson(it).put("at", times[it.episode.url] ?: 0L) }).toString()).apply()
+    }
+
+    /** When each was played, ms; 0 for one kept before times were. */
+    private fun times(context: Context): Map<String, Long> = try {
+        val arr = JSONArray(prefs(context).getString(KEY, "[]"))
+        (0 until arr.length()).map { arr.getJSONObject(it) }.associate { it.getString("url") to it.optLong("at") }
+    } catch (e: Exception) { emptyMap() }
+
+    /** [all] with the time of playing, newest first. */
+    fun allWithTime(context: Context): List<Pair<FoundVideo, Long>> {
+        val at = times(context)
+        return all(context).map { it to (at[it.episode.url] ?: 0L) }
     }
 
     fun all(context: Context): List<FoundVideo> = try {

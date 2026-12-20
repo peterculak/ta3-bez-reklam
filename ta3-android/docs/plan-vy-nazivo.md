@@ -1,0 +1,97 @@
+# Plan: Vy + Naživo
+
+One task = one session. This file is the only place the status is kept.
+
+**Start of a session:** read this file, take the first `todo` task whose "Needs" are all `done`, check the model, set it to `doing`.
+**End of a session:** set the status, fill in branch/commit, write under "Results" what the next task has to know.
+Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `done`, `blocked` (say why in Results).
+
+| # | Task | Model | Needs | Status | Branch / commit |
+|---|---|---|---|---|---|
+| 1 | Read YouTube account data | Opus | – | done | feat/vy 6124222 |
+| 2 | Vy page | Sonnet | 1 | check | feat/vy (see git log) |
+| 3 | Bottom bar with the avatar | Sonnet | 2 | todo | |
+| – | *Release 1: tasks 1–3* | | 3 | todo | |
+| 4 | Live stream check | Opus | – | todo | |
+| 5 | What's on now | Sonnet | 4 | todo | |
+| 6 | Live in the player | Opus | 4 | todo | |
+| 7 | Naživo page and tab | Sonnet | 5, 6 | todo | |
+| 8 | Swipe between channels | Opus | 7 | todo | |
+| 9 | Final check on the phone | Sonnet | 3, 8 | todo | |
+| – | *Release 2: tasks 4–9* | | 9 | todo | |
+
+## Design (proposed 2026-12-20; the user has raised no objection, but has not confirmed each point)
+
+Bottom bar: Domov, Kanály, Naživo, Stiahnuté, Vy (round YouTube avatar). Nastavenia moves behind a gear on Vy.
+The Naživo tab appears only with task 7, never empty.
+
+## Tasks
+
+1. **Read YouTube account data.** Extend `YouTubeLists.kt`, with the existing sign-in: account name and avatar, watch history,
+   the user's playlists, a playlist's videos, Pozrieť neskôr, Páči sa mi to. Reading only; never log cookies, never use the
+   session for playback or downloads. Avatar kept on disk so the bar shows it at once. Unit tests from trimmed answers with
+   personal data removed. No UI.
+2. **Vy page.** Top: avatar, name, search, gear. História as a row with "Zobraziť všetko": YouTube's history merged with what was
+   played here (`FoundHistory`), because the app plays signed out and YouTube never hears of it. Playlisty: Pozrieť neskôr, Páči sa
+   mi to, own ones. Below: Odoberané kanály, Sťahované, sign out. Signed out: sign-in card; the gear still works.
+3. **Bottom bar.** The avatar tab replaces Nastavenia (a person icon when signed out). YouTube in Kanály keeps only the pills
+   Odporúčané and Odbery and loses its account icon.
+4. **Live stream check.** For TA3, Jednotka, Dvojka, :24, Šport, Markíza, Doma, Dajto, Krimi, Klasik, JOJ, JOJ24: does it play
+   in our player, where the address comes from and how long it lasts, copy protection, delay to the first picture, where the
+   programme can be read. Markíza is the riskiest (Cloudflare). A channel that can't play gets no card.
+5. **What's on now.** Current and next programme, with times, for each channel that passed task 4.
+6. **Live in the player.** No seeking, download or saved position; sound in the background; recovery when a stream drops or its
+   address expires. Normal videos must not change. `Playback.isLive` already exists for live YouTube videos.
+7. **Naživo page and tab.** A large card per channel: logo, what's on, progress line, what's next. Below: followed YouTube
+   channels that are live. A "Naživo" button on each channel's page in Kanály.
+8. **Swipe between channels.** Live TV only, in cinema view and landscape full screen. Left = next, right = previous, in the
+   Naživo page's order, round from last to first. The picture follows the finger, a short swipe springs back. Logo and programme
+   until the stream starts, never black; the old sound stops on letting go; the name shows briefly after the switch.
+   Previous / next beside play do the same. Neighbours' addresses are looked up ahead; their video only on Wi-Fi.
+   Cinema view uses only vertical swipes now (`PortraitPlayer.kt`).
+9. **Final check on the phone.** /flicker-check, signed out, no network, TV casting, Wi-Fi and mobile data.
+
+## Results
+
+(newest first: date, task, what was found or decided)
+
+**2026-12-20, task 2.** Built, installed on the phone (release APK) and looked at signed in; waiting for the user to try it.
+Not tried: signed out (sign-in card), a second account, an empty playlist, playing a video from the history row.
+
+What is there:
+- `Dest.VY` and `ui/VyScreen.kt`. Pages are `UiState.vyPage` (`VyPage`: history, playlists, `list:<id>`, followed, downloading), so
+  back, the tab pressed again and the page blend work as everywhere else. The gear calls `vm.openSettings()` (back returns to Vy).
+- Sub-pages reuse `foundList`, `FeedCard`, `ShortsBlock`, and `followed()` / `downloading()` / `FollowedRow` / `SignInCard` from
+  `YouTubeHome.kt` (made `internal`).
+- History = `VyHistory.merge` (new, tested in `VyHistoryTest`): what was played here goes first on its day, a video on both lists
+  once, plays without a time go last under "Skôr". `FoundHistory` now keeps the time of playing (`allWithTime`); entries from
+  before have none.
+- Done ahead of task 3: the bottom bar's last tab is now Vy with a plain person icon (`YtIcons.Person`), Nastavenia is only behind
+  the gear. Task 3 still has to put the avatar in it (`YouTubeAccount.profile.picture`) and take the account icon and the pills
+  Odoberané kanály / Sťahované out of YouTube in Kanály (their lists now live on Vy, both places show them until then).
+
+Watch for:
+- Signed out, Vy shows the sign-in card and only what was played here; the playlists, followed channels and sign-out are hidden.
+- History is read when Vy opens and is 15 minutes fresh; pull down reads it, the playlists and the followed channels again.
+- The history page has no Shorts viewer: Shorts of a day sit in a row that plays them one by one like other found videos.
+
+**2026-12-20, task 1.** Checked against the real account; tests use real shapes with everything personal replaced.
+
+What task 2 can call:
+- `YouTubeAccount.profile` (StateFlow): name, handle, `picture` = a file on the phone, there at once and offline. Read again at each
+  start and after sign-in; deleted on sign-out. Task 3's bar uses the same.
+- `YouTubeLists.history()`: pages of days (`YtDay`: date, videos, Shorts). A day can go on in the next page, so join by date.
+  Shorts are many (over 100 on some days) and come apart from the videos.
+- `YouTubeLists.playlists()`: id, title, count, picture, `owner` (null = the user's own, otherwise saved from somebody).
+  Pozrieť neskôr is `WL` and Páči sa mi to is `LL`, both in the list with Slovak names.
+- `YouTubeLists.playlist(id)`: a `FoundPage` like the other lists, 100 videos a page.
+- `FoundVideo.seen`: percent seen on YouTube. `FoundVideo.avatar`: the channel's picture when `from` is null.
+
+Watch for:
+- YouTube gives the same list in different shapes from one request to the next. History sometimes has no link to the channel
+  (`from` is null, the name and picture are there): "Otvoriť kanál" can't be offered then.
+- A playlist's count includes unavailable videos, which YouTube hides: 478 said, 468 given. Don't show a "missing" state for it.
+- Some playlist videos have no channel at all.
+- `FoundHistory` keeps no time of playing, only the order, and at most 60. Merging it by day with YouTube's history needs a time
+  added to each entry first.
+- Not checked on a real account: several channels under one sign-in, an empty playlist, signing out and in as somebody else.

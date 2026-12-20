@@ -36,6 +36,8 @@ object YtIcons {
     private const val HOUSE = "M4 10.2 L12 3.4 L20 10.2 V20.4 H14.6 V14.4 H9.4 V20.4 H4 Z"
     private const val SCREEN = "M4.6 7.2 H19.4 C20.3 7.2 21 7.9 21 8.8 V18.4 C21 19.3 20.3 20 19.4 20 H4.6 C3.7 20 3 19.3 3 18.4 V8.8 C3 7.9 3.7 7.2 4.6 7.2 Z"
     private const val AERIAL = "M8.4 3.4 L12 7 L15.6 3.4"
+    private const val HEAD = "M16.2 7.8 A4.2 4.2 0 1 1 7.8 7.8 A4.2 4.2 0 1 1 16.2 7.8 Z"
+    private const val SHOULDERS = "M4 20.4 C4 16.6 7.4 14.4 12 14.4 C16.6 14.4 20 16.6 20 20.4 Z"
     private const val HUB = "M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12 Z"
     private const val CUPS = "M3.6 14.4 H6 C6.7 14.4 7.2 14.9 7.2 15.6 V19 C7.2 19.7 6.7 20.2 6 20.2 H5 C4.2 20.2 3.6 19.6 3.6 18.8 Z M20.4 14.4 H18 C17.3 14.4 16.8 14.9 16.8 15.6 V19 C16.8 19.7 17.3 20.2 18 20.2 H19 C19.8 20.2 20.4 19.6 20.4 18.8 Z"
 
@@ -61,6 +63,10 @@ object YtIcons {
     val TvOn by icon("tv on", AERIAL, "$SCREEN M10.4 10.4 V16.8 L15.8 13.6 Z", evenOdd = true, line = 1.2f)
     val Settings by icon("settings", "$wheel $HUB")
     val SettingsOn by icon("settings on", solid = "$wheel M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12 Z", evenOdd = true)
+
+    /** The person of Vy while nobody is signed in: head over shoulders, as YouTube's "You". */
+    val Person by icon("person", "$HEAD $SHOULDERS")
+    val PersonOn by icon("person on", solid = "$HEAD $SHOULDERS")
 
     val Down by icon("down", "M5.9 8.9 L12 15 L18.1 8.9")
     val Up by icon("up", "M5.9 15 L12 8.9 L18.1 15")

@@ -141,7 +141,7 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun SignInCard(onSignIn: () -> Unit) = Column(
+internal fun SignInCard(onSignIn: () -> Unit) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally
 ) {
     Logo(R.drawable.logo_youtube, 48.dp)
@@ -161,7 +161,7 @@ private fun SignInCard(onSignIn: () -> Unit) = Column(
 
 /** The followed channels' round pictures over the newest videos, as on YouTube's Subscriptions. */
 @Composable
-private fun FollowedRow(channels: List<YtChannelRef>, onAll: () -> Unit, onOpen: (YtChannelRef) -> Unit) = Row(
+internal fun FollowedRow(channels: List<YtChannelRef>, onAll: () -> Unit, onOpen: (YtChannelRef) -> Unit) = Row(
     Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically
 ) {
     LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp)) {
@@ -176,7 +176,7 @@ private fun FollowedRow(channels: List<YtChannelRef>, onAll: () -> Unit, onOpen:
 }
 
 /** Every channel the user follows, to open one or set up its downloading. */
-private fun LazyListScope.followed(state: UiState, vm: MainViewModel, filter: String, onFilter: (String) -> Unit) {
+internal fun LazyListScope.followed(state: UiState, vm: MainViewModel, filter: String, onFilter: (String) -> Unit) {
     val all = state.ytFollowed
     if (all.isEmpty()) {
         val error = state.ytFollowedError
@@ -220,7 +220,7 @@ private fun LazyListScope.followed(state: UiState, vm: MainViewModel, filter: St
 }
 
 /** What the app downloads from YouTube by itself: each channel, or part of one, with its filters. */
-private fun LazyListScope.downloading(state: UiState, vm: MainViewModel, context: android.content.Context, onFind: () -> Unit) {
+internal fun LazyListScope.downloading(state: UiState, vm: MainViewModel, context: android.content.Context, onFind: () -> Unit) {
     val rules = state.allYtChannels.filter { !Joj24Scraper.handles(it) }
     if (!state.autoDownloadEnabled) item(key = "off") {
         Text("Automatické sťahovanie je vypnuté v Nastaveniach.", fontSize = 14.sp, color = Yt.Grey, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

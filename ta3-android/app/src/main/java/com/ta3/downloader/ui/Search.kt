@@ -342,6 +342,6 @@ private fun Nothing(text: String) = Text(
 )
 
 @Composable
-private fun Waiting() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+internal fun Waiting() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
     CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
 }
