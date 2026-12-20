@@ -13,7 +13,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 3 | Bottom bar with the avatar | Sonnet | 2 | done | feat/vy (commit below) |
 | – | *Release 1: tasks 1–3* | | 3 | todo | |
 | 4 | Live stream check | Opus | – | done | feat/nazivo c4b9343 |
-| 5 | What's on now | Sonnet | 4 | done | feat/nazivo CODE_HASH |
+| 5 | What's on now | Sonnet | 4 | done | feat/nazivo 519bc5d |
 | 6 | Live in the player | Opus | 4 | todo | |
 | 7 | Naživo page and tab | Sonnet | 5, 6 | todo | |
 | 8 | Swipe between channels | Opus | 7 | todo | |
