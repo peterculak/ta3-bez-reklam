@@ -463,7 +463,7 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                     saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }
                 }
                 // dark band behind the status bar so scrolled content never runs under the clock (channels' and shows' pages have a picture there)
-                if (layer.screen.channel == null && layer.screen.dest != Dest.HOME) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
+                if (layer.screen.channel == null && layer.screen.dest != Dest.HOME && !(layer.screen.dest == Dest.VY && layer.screen.page == null)) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
             }
             layer.flight?.let { f -> key(f) { FlightHost(f, Modifier.zIndex(layer.z + 0.5f), way = { layer.shown }, fade = { layer.alpha }) } }
         }

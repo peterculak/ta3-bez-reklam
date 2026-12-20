@@ -16,6 +16,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.PlaylistPlay
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.WatchLater
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -41,7 +52,6 @@ fun VyScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val page = state.vyPage
     when {
         page == VyPage.HISTORY -> VyHistoryPage(state, vm, modifier)
-        page == VyPage.PLAYLISTS -> VyPlaylistsPage(state, vm, modifier)
         page != null && page.startsWith(VyPage.LIST) -> VyPlaylistPage(page.removePrefix(VyPage.LIST), state, vm, modifier)
         page == VyPage.FOLLOWED -> VyFollowedPage(state, vm, modifier)
         page == VyPage.DOWNLOADING -> VyDownloadingPage(state, vm, modifier)
@@ -62,6 +72,10 @@ private fun playlistOrder(all: List<YtPlaylist>): List<YtPlaylist> =
 
 private fun videos(n: Int?) = if (n == null) "" else "$n " + when (n) { 1 -> "video"; in 2..4 -> "videá"; else -> "videí" }
 
+/**
+ * Vy as YouTube's "You" (measured on the phone 2026-12-20): a glow of the picture's colour from the top left corner that goes
+ * up with the page, a top row that stays, the big picture with the name, two pills, History as a row, Library as a list.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
@@ -76,111 +90,139 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
     TabRunsToTop(Dest.VY, list) {}
     val days = rememberHistory(state)
     val recent = remember(days) { VyHistory.newest(days, 12) }
-    val statusTop = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
+    val density = LocalDensity.current
+    val statusTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val refreshing = state.ytHistory.loading && state.ytHistory.days.isNotEmpty()
-    val actions = remember(vm, context) { feedActions(vm, context) }
-    RefreshBox(refreshing, { vm.loadYtHistory(true); vm.loadYtPlaylists(true); vm.loadYtSubscriptions(true) }, statusTop + 56.dp, modifier.fillMaxSize(), enabled = signedIn, list = {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "head") {
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val picture = profile?.picture?.let { Avatar(android.net.Uri.fromFile(it).toString()) }
-                    if (signedIn) ChannelCircle(picture, profile?.name ?: "", null, 40.dp)
-                    else Icon(YtIcons.Person, null, tint = Yt.Grey, modifier = Modifier.size(40.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(if (signedIn) profile?.name ?: "YouTube" else "Vy", fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        profile?.handle?.takeIf { signedIn && it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, lineHeight = 17.sp, color = Yt.Grey, maxLines = 1) }
-                    }
-                    GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
-                    GlassIcon(YtIcons.Settings, "Nastavenia", size = 48.dp) { vm.openSettings() }
-                }
+    val picture = profile?.picture?.let { android.net.Uri.fromFile(it).toString() }
+    val tint = rememberTint(picture.takeIf { signedIn })
+    // YouTube's corner is the picture's hue at about half way to the page's colour
+    val glow = if (signedIn && tint != null) androidx.compose.ui.graphics.lerp(Yt.Page, tint, 0.6f) else Yt.Page
+    // how far the list has gone up, px; the glow goes with it and the top row gets its ground
+    val up by remember(list) { derivedStateOf { if (list.firstVisibleItemIndex > 0) 100_000f else list.firstVisibleItemScrollOffset.toFloat() } }
+    val barPx = with(density) { 56.dp.toPx() }
+    Box(modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = -up }.drawBehind {
+            // an ellipse: across 400 dp, down 520 dp, fading evenly to the page's colour
+            val across = 400.dp.toPx(); val down = 520.dp.toPx()
+            withTransform({ scale(1f, down / across, pivot = Offset.Zero) }) {
+                drawRect(Brush.radialGradient(listOf(glow, Yt.Page), center = Offset.Zero, radius = across), size = androidx.compose.ui.geometry.Size(size.width, size.height * across / down))
             }
-            if (!signedIn) item(key = "signin") { SignInCard { context.startActivity(android.content.Intent(context, YouTubeLoginActivity::class.java)) } }
-
-            // História
-            item(key = "h:history") { VyHeading("História", "Zobraziť všetko".takeIf { recent.isNotEmpty() }) { vm.openVyPage(VyPage.HISTORY) } }
-            item(key = "r:history") {
-                when {
-                    recent.isNotEmpty() -> LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(recent, key = { VyHistory.keyOf(it) }) { v ->
-                            MediaCard(
-                                v.episode.thumbnailUrl, v.episode.title, v.channel, v.seen?.let { it / 100f }, 200.dp,
-                                length = v.episode.durationSeconds.takeIf { it > 0 }?.let { formatTime(it * 1000L) }
-                            ) { Playback.playFound(context, v, recent, state.downloadedFiles) }
+        })
+        RefreshBox(refreshing, { vm.loadYtHistory(true); vm.loadYtPlaylists(true); vm.loadYtSubscriptions(true) }, statusTop + 56.dp, Modifier.fillMaxSize(), enabled = signedIn, list = {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = statusTop + 56.dp, bottom = 24.dp)) {
+                if (!signedIn) item(key = "signin") { SignInCard { context.startActivity(android.content.Intent(context, YouTubeLoginActivity::class.java)) } }
+                else item(key = "me") {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ChannelCircle(picture?.let(::Avatar), profile?.name ?: "", null, 72.dp)
+                        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                            Text(profile?.name ?: "YouTube", fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            profile?.handle?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 15.sp, lineHeight = 20.sp, color = Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                     }
-                    state.ytHistory.loading -> LazyRow(userScrollEnabled = false, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(3) { MediaCard(null, "", "\u200B", null, 200.dp, pending = true) {} }
-                    }
-                    state.ytHistory.error != null -> Empty("História sa nenačítala", state.ytHistory.error, { vm.loadYtHistory(true) })
-                    else -> VyNothing("Zatiaľ ste nič nepozerali")
                 }
-            }
+                if (signedIn) item(key = "pills") {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // YouTube's own is white with a little of the picture's colour in it
+                        VyButton("Zobraziť kanál", androidx.compose.ui.graphics.lerp(Color.White, tint ?: Color.White, 0.12f), Color.Black) {
+                            profile?.let { vm.openYtPage(YtChannelRef("", it.name, it.handle)) }
+                        }
+                        VyButton("Sťahované", Color.White.copy(alpha = 0.1f), Yt.Light) { vm.openVyPage(VyPage.DOWNLOADING) }
+                    }
+                }
 
-            if (signedIn) {
-                // Playlisty
-                item(key = "h:playlists") { VyHeading("Playlisty", "Zobraziť všetko".takeIf { state.ytPlaylists.all.isNotEmpty() }) { vm.openVyPage(VyPage.PLAYLISTS) } }
-                item(key = "r:playlists") {
-                    val all = remember(state.ytPlaylists.all) { playlistOrder(state.ytPlaylists.all) }
+                // História
+                item(key = "h:history") { RowHeading("História", onMore = { vm.openVyPage(VyPage.HISTORY) }) }
+                item(key = "r:history") {
                     when {
-                        all.isNotEmpty() -> LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(all, key = { it.id }) { p ->
-                                MediaCard(p.picture, p.title, videos(p.count), null, 160.dp) { vm.openVyPage(VyPage.LIST + p.id) }
+                        recent.isNotEmpty() -> LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            items(recent, key = { VyHistory.keyOf(it) }) { v ->
+                                MediaCard(
+                                    v.episode.thumbnailUrl, v.episode.title, v.channel, v.seen?.let { it / 100f }, 144.dp,
+                                    length = v.episode.durationSeconds.takeIf { it > 0 }?.let { formatTime(it * 1000L) }
+                                ) { Playback.playFound(context, v, recent, state.downloadedFiles) }
                             }
                         }
-                        state.ytPlaylists.loading -> LazyRow(userScrollEnabled = false, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(3) { MediaCard(null, "", "\u200B", null, 160.dp, pending = true) {} }
+                        state.ytHistory.loading -> LazyRow(userScrollEnabled = false, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            items(3) { MediaCard(null, "", "\u200B", null, 144.dp, pending = true) {} }
                         }
-                        state.ytPlaylists.error != null -> Empty("Playlisty sa nenačítali", state.ytPlaylists.error, { vm.loadYtPlaylists(true) })
-                        else -> VyNothing("Žiadne playlisty")
+                        state.ytHistory.error != null -> Empty("História sa nenačítala", state.ytHistory.error, { vm.loadYtHistory(true) })
+                        else -> VyNothing("Zatiaľ ste nič nepozerali")
                     }
                 }
 
-                // Odoberané kanály
-                if (state.ytFollowed.isNotEmpty()) {
-                    item(key = "h:followed") { VyHeading("Odoberané kanály", null) {} }
-                    item(key = "r:followed") { FollowedRow(state.ytFollowed, onAll = { vm.openVyPage(VyPage.FOLLOWED) }, onOpen = vm::openYtPage) }
+                if (signedIn) {
+                    // Knižnica
+                    item(key = "h:library") { RowHeading("Knižnica") }
+                    val all = playlistOrder(state.ytPlaylists.all)
+                    items(all, key = { "p:${it.id}" }) { p -> PlaylistRow(p) { vm.openVyPage(VyPage.LIST + p.id) } }
+                    val s = state.ytPlaylists
+                    when {
+                        s.error != null -> item(key = "p:error") { Empty("Playlisty sa nenačítali", s.error, { vm.loadYtPlaylists(true) }) }
+                        s.loading && all.isEmpty() -> item(key = "p:wait") { Waiting() }
+                        s.loaded && all.isEmpty() -> item(key = "p:none") { VyNothing("Žiadne playlisty") }
+                    }
+
+                    // Odoberané kanály
+                    if (state.ytFollowed.isNotEmpty()) {
+                        item(key = "h:followed") { RowHeading("Odoberané kanály") }
+                        item(key = "r:followed") { FollowedRow(state.ytFollowed, onAll = { vm.openVyPage(VyPage.FOLLOWED) }, onOpen = vm::openYtPage) }
+                    }
                 }
             }
-
-            // Sťahované
-            item(key = "downloading") {
-                val rules = state.allYtChannels.count { !Joj24Scraper.handles(it) }
+        }) {}
+        // the top row stays; its ground comes in as the page goes up under it
+        Row(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().drawBehind { drawRect(Yt.Page.copy(alpha = (up / (barPx / 2)).coerceIn(0f, 1f))) }
+                .statusBarsPadding().height(56.dp).padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (signedIn) Box {
+                var menu by remember { mutableStateOf(false) }
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).clickable { vm.openVyPage(VyPage.DOWNLOADING) }.padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                    Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.1f)).clickable { menu = true }.padding(start = 16.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(YtIcons.Download, null, tint = Yt.Light, modifier = Modifier.size(24.dp))
-                    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                        Text("Sťahované", fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Yt.Light)
-                        Text(if (rules == 0) "Zatiaľ nič" else "Kanály, z ktorých sa sťahuje: $rules", fontSize = 13.sp, lineHeight = 17.sp, color = Yt.Grey)
-                    }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Yt.Grey)
+                    Text("Účet", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Yt.Light)
+                    Icon(YtIcons.Down, null, tint = Yt.Light, modifier = Modifier.padding(start = 6.dp).size(22.dp))
                 }
-            }
-
-            if (signedIn) item(key = "signout") {
-                Text(
-                    "Odhlásiť sa z YouTube", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(18.dp)).clickable { vm.signOutOfYouTube() }.padding(horizontal = 12.dp, vertical = 12.dp)
-                )
-            }
+                GlassMenu(menu, { menu = false }, listOf(MenuAction(Icons.AutoMirrored.Outlined.Logout, "Odhlásiť sa z YouTube") { vm.signOutOfYouTube() }))
+            } else Text("Vy", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(start = 4.dp))
+            Spacer(Modifier.weight(1f))
+            GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
+            GlassIcon(YtIcons.Settings, "Nastavenia", size = 48.dp) { vm.openSettings() }
         }
-    }) {}
+    }
 }
 
-/** A row's title with, where there is more, a word at its end that opens it all. */
+/** A pill under the name: the first is the bright one. */
 @Composable
-private fun VyHeading(title: String, more: String?, onMore: () -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically
-) {
-    Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.weight(1f))
-    if (more != null) Text(
-        more, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onMore).padding(horizontal = 14.dp, vertical = 10.dp)
-    )
+private fun VyButton(label: String, ground: Color, ink: Color, onClick: () -> Unit) = Box(
+    Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(ground).clickable(onClick = onClick).padding(horizontal = 18.dp), contentAlignment = Alignment.Center
+) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1) }
+
+/** A playlist as YouTube's Library has it: its picture with a second one peeking out above, the badge of what it is, and two lines. */
+@Composable
+private fun PlaylistRow(p: YtPlaylist, onClick: () -> Unit) {
+    val tint = rememberTint(p.picture)
+    val tab = androidx.compose.ui.graphics.lerp(tint ?: Yt.Glass, Color.White, 0.3f)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(140.dp).padding(top = 9.dp)) {
+            Box(Modifier.align(Alignment.TopCenter).offset(y = (-5).dp).width(120.dp).height(12.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(tab))
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Yt.Glass)) {
+                Picture(p.picture, Modifier.fillMaxSize())
+                Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                    Icon(
+                        when (p.id) { YtPlaylist.WATCH_LATER -> Icons.Outlined.WatchLater; YtPlaylist.LIKED -> Icons.Outlined.ThumbUp; else -> Icons.Outlined.PlaylistPlay },
+                        null, tint = Color.White, modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(p.title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(p.owner?.name, videos(p.count).ifBlank { null }).joinToString(" · "), fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 @Composable
@@ -247,32 +289,6 @@ private fun DayHeading(day: LocalDate?) {
         else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEEE d. MMMM" else "EEEE d. MMMM yyyy", Locale("sk")))
     }
     Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp))
-}
-
-@Composable
-private fun VyPlaylistsPage(state: UiState, vm: MainViewModel, modifier: Modifier) {
-    LaunchedEffect(Unit) { vm.loadYtPlaylists() }
-    val all = remember(state.ytPlaylists.all) { playlistOrder(state.ytPlaylists.all) }
-    VyPageOf("Playlisty", "playlists", vm, modifier) {
-        items(all, key = { it.id }) { p ->
-            Row(
-                Modifier.fillMaxWidth().clickable { vm.openVyPage(VyPage.LIST + p.id) }.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Yt.Glass)) { Picture(p.picture, Modifier.fillMaxSize()) }
-                Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                    Text(p.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(p.owner?.name, videos(p.count).ifBlank { null }).joinToString(" · "), fontSize = 13.sp, lineHeight = 17.sp, color = Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        val s = state.ytPlaylists
-        when {
-            s.error != null -> item(key = "error") { Empty("Playlisty sa nenačítali", s.error, { vm.loadYtPlaylists(true) }) }
-            s.loading -> item(key = "wait") { Waiting() }
-            all.isEmpty() -> item(key = "none") { VyNothing("Žiadne playlisty") }
-        }
-    }
 }
 
 @Composable

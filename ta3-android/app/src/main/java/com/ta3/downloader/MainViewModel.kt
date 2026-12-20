@@ -219,7 +219,6 @@ data class YtPlaylists(val all: List<YtPlaylist> = emptyList(), val loading: Boo
 /** The names of Vy's pages ([UiState.vyPage]); a playlist's is "list:" and its id. */
 object VyPage {
     const val HISTORY = "history"
-    const val PLAYLISTS = "playlists"
     const val FOLLOWED = "followed"
     const val DOWNLOADING = "downloading"
     const val LIST = "list:"
