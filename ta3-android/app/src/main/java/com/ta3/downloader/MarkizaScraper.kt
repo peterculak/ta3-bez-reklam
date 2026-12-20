@@ -427,7 +427,8 @@ object MarkizaScraper {
      * [defaultChannel] is the channel of the page the tile was found on, used when the tile names none and the
      * caller knows the tile is that channel's own (a channel page's headline); the programme mapping can still
      * correct it later. Tiles the site marks for Voyo — class `-voyo`, or in a Voyo section, linking off to
-     * voyo.markiza.sk — are subscription, never episodes of the free feed.
+     * voyo.markiza.sk — are subscription, never episodes of the free feed. Nor is one about to go away, whose
+     * date is the day it goes.
      */
     private fun parseTile(a: org.jsoup.nodes.Element, defaultChannel: String = "markiza"): Episode? {
         if (a.className().split(Regex("\\s+")).any { it.contains("voyo", ignoreCase = true) }) return null
@@ -435,7 +436,11 @@ object MarkizaScraper {
         val url = a.selectFirst("a.img[href]")?.attr("abs:href")?.takeIf(::isEpisodeUrl) ?: return null
         val show = a.attr("data-tracking-tile-show-name").trim().ifEmpty { return null }
         val name = a.attr("data-tracking-tile-name").trim()
-        val date = a.selectFirst("time.date")?.attr("datetime")?.take(10).orEmpty()
+        // "Posledná šanca vidieť": the tile says when an old episode goes away ("2026-12-20 19:00:00", "Ešte 4 hodiny"), not
+        // when it was on; every other tile names a day alone
+        val day = a.selectFirst("time.date")
+        if (day != null && (':' in day.attr("datetime") || day.text().trim().startsWith("Ešte"))) return null
+        val date = day?.attr("datetime")?.take(10).orEmpty()
 
         // The tile may name its channel ("Markíza", "doma"…); a section heading ("Vyberáme pre Vás") is not one,
         // and a showName channelOf() can't recognise makes the show invisible in its tab. Normalise to a known

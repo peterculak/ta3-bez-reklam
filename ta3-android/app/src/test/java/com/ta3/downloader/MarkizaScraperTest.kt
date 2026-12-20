@@ -172,6 +172,16 @@ class MarkizaScraperTest {
         assertEquals(Int.MAX_VALUE, all[1].channelRank)
     }
 
+    @Test fun anEpisodeAboutToGoAwayIsNotTodaysNews() {
+        // the news of 6 December on 20 December: the time is when the site takes it down
+        val goes = tile("Televízne noviny", "6. 12. 2026", "380382-6-12-2026", "televizne-noviny")
+            .replace("""datetime="2026-12-10">x<""", """datetime="2026-12-20 19:00:00">Ešte 4 hodiny<""")
+        val html = "<html><body>" +
+            """<section data-tracking-section-name="Nestihli ste v TV">""" + tile("Polícia Chicago", "22. epizóda", "382085-x", "policia-chicago") + "</section>" +
+            """<section data-tracking-section-name="Posledná šanca vidieť">""" + goes + "</section></body></html>"
+        assertEquals(listOf("22. epizóda"), MarkizaScraper.parseChannelPage(html, "krimi").map { it.title })
+    }
+
     @Test fun aShowPageCarriesOnlyItsOwnFreeEpisodes() {
         val html = "<html><body>" +
             """<section data-tracking-section-name="">""" + tile("Walker, texaský ranger", "5. epizóda", "328686-x", "walker-texasky-ranger") + "</section>" +
