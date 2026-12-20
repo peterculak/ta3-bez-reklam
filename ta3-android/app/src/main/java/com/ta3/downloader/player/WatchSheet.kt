@@ -92,7 +92,7 @@ internal val LocalWatchFeed = staticCompositionLocalOf<WatchFeed?> { null }
 
 /** One video in the list under the player. */
 private class WatchCard(
-    val episode: Episode, val title: String, val channel: String, val logo: Any?, val file: DownloadedFile?, val meta: String?, val play: () -> Unit
+    val episode: Episode, val title: String, val channel: String, val logo: Any?, val file: DownloadedFile?, val meta: String?, val play: () -> Unit, val fresh: Boolean = false
 )
 
 /** What a chip over the list shows. */
@@ -175,7 +175,7 @@ internal fun WatchSheet(scope: PortraitSheetScope, c: MediaController, s: Player
                     items(shown?.cards.orEmpty(), key = { "${shown?.name}|${it.episode.url}" }) { card ->
                         FeedCard(
                             card.episode, card.title, card.channel, card.logo, card.file, files[card.episode.url], cards, actions,
-                            Modifier.graphicsLayer { alpha = fresh.value }, meta = card.meta, plain = true, onLift = null
+                            Modifier.graphicsLayer { alpha = fresh.value }, meta = card.meta, plain = true, fresh = card.fresh, onLift = null
                         ) { _, _ -> card.play() }
                     }
                     // a short list can be scrolled up to the chips too
@@ -246,7 +246,7 @@ private fun rememberWatchLists(c: MediaController, s: PlayerSnapshot): List<Watc
         if (s.queue.size == 1 && found.any { it.episode.url == address }) {
             return@remember listOf(WatchList("Všetko", found.filter { it.episode.url != address && !it.short }.distinctBy { it.episode.url }.map { v ->
                 val said = if (v.live) "Naživo" else v.facts ?: com.ta3.downloader.ui.agoInSlovak(v.published)
-                WatchCard(v.episode, v.episode.title, v.channel, null, files[v.episode.url], said ?: "") { Playback.playFound(context, v, found) }
+                WatchCard(v.episode, v.episode.title, v.channel, null, files[v.episode.url], said ?: "", { Playback.playFound(context, v, found) }, fresh = v.fresh && !v.live)
             }))
         }
         // the ones that play next first, then those before

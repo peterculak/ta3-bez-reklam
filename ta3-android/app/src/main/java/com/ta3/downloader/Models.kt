@@ -54,7 +54,9 @@ data class FoundVideo(
     /** It is a Short, also one found by a search. */
     val short: Boolean = false,
     /** The Shorts that YouTube's list has right under it. */
-    val shorts: List<FoundVideo> = emptyList()
+    val shorts: List<FoundVideo> = emptyList(),
+    /** YouTube itself calls it "New" (its list says so; asked for in English). */
+    val fresh: Boolean = false
 )
 
 /** Where Hľadať looks for videos online. */

@@ -315,7 +315,7 @@ internal fun LazyListScope.foundList(
             // the same card as Home's
             FeedCard(
                 v.episode, v.episode.title, v.channel, v.from?.avatar?.let(::Avatar), com.ta3.downloader.SameRecording.find(v, state.downloadedFiles),
-                state.activeDownloads[v.episode.url], cards, actions, meta = if (v.live) "Naživo" else v.facts ?: agoInSlovak(v.published), onLift = null
+                state.activeDownloads[v.episode.url], cards, actions, meta = if (v.live) "Naživo" else v.facts ?: agoInSlovak(v.published), fresh = v.fresh && !v.live, onLift = null
             ) { _, _ -> onPlay(v) }
         } }
         if (v.shorts.isNotEmpty()) item(key = "s:${v.episode.url}", contentType = "shorts") { ShortsBlock(v.shorts, state, actions, onShort ?: onPlay) }

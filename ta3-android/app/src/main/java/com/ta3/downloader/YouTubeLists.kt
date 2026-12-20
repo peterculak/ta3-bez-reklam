@@ -216,7 +216,8 @@ object YouTubeLists {
         val image = all(about.at("image"), "avatarViewModel").firstOrNull()
         val from = channel ?: channelAt(about, name = lines.firstOrNull(), avatar = pictureIn(image?.at("image", "sources")))
         val live = badges.any { it.at("badgeStyle")?.text?.contains("LIVE") == true } || signs.any { it.equals("live", true) }
-        return video(v.at("contentId")?.text, about.at("title").words(), from, lines.lastOrNull { WHEN.containsMatchIn(it) }, seconds(signs.firstOrNull { LENGTH.matches(it) }), live)
+        val fresh = all(v, "badgeViewModel").any { it.at("badgeText")?.text == "New" }
+        return video(v.at("contentId")?.text, about.at("title").words(), from, lines.lastOrNull { WHEN.containsMatchIn(it) }, seconds(signs.firstOrNull { LENGTH.matches(it) }), live, fresh)
     }
 
     private fun ofRenderer(v: JsonObject, channel: YtChannelRef?): FoundVideo? {
@@ -225,15 +226,16 @@ object YouTubeLists {
         val by = v.get("longBylineText") ?: v.get("ownerText") ?: v.get("shortBylineText")
         val from = channel ?: channelAt(by, by.words(), pictureIn(v.at("channelThumbnailSupportedRenderers", "channelThumbnailWithLinkRenderer", "thumbnail", "thumbnails")))
         val length = v.get("lengthText").words()
-        return video(v.at("videoId")?.text, v.get("title").words(), from, v.get("publishedTimeText").words(), seconds(length), live = length == null && v.toString().contains("_LIVE_NOW"))
+        val fresh = (v.get("badges") as? JsonArray)?.any { it.at("metadataBadgeRenderer", "label")?.text == "New" } == true
+        return video(v.at("videoId")?.text, v.get("title").words(), from, v.get("publishedTimeText").words(), seconds(length), live = length == null && v.toString().contains("_LIVE_NOW"), fresh = fresh)
     }
 
-    private fun video(id: String?, title: String?, channel: YtChannelRef?, published: String?, seconds: Int, live: Boolean): FoundVideo? {
+    private fun video(id: String?, title: String?, channel: YtChannelRef?, published: String?, seconds: Int, live: Boolean, fresh: Boolean = false): FoundVideo? {
         if (id == null || title == null) return null
         val name = channel?.name.orEmpty()
         return FoundVideo(
             Episode(title, "", url = "https://www.youtube.com/watch?v=$id", showName = name.ifBlank { "YouTube" }, durationSeconds = seconds, thumbnailUrl = YouTubeScraper.thumbnailFor(id)),
-            channel = name, published = published, live = live, from = channel
+            channel = name, published = published, live = live, from = channel, fresh = fresh
         )
     }
 

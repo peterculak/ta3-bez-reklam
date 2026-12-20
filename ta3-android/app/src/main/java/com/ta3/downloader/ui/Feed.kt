@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -147,6 +148,8 @@ internal fun FeedCard(
     cards: PageCards, actions: FeedActions, modifier: Modifier = Modifier, meta: String? = null,
     /** As in the list under a playing video: no panel, the channel's circle beside the title; a tap only says so. */
     plain: Boolean = false,
+    /** YouTube's own label "New" came with this video (one found online, whose episode has no date). */
+    fresh: Boolean = false,
     onLift: ((at: Long, address: String, sound: Boolean) -> Unit)?, onPlay: (at: Long?, address: String?) -> Unit
 ) {
     val context = LocalContext.current
@@ -162,6 +165,10 @@ internal fun FeedCard(
             else -> 0f
         }
     }
+    // "Nové": a day or two old, or YouTube says so, and not yet started
+    val started = remember(changes, ids) { ids.any { PlaybackPositions.resumeAt(context, it) > 0 || PlaybackPositions.isFinished(context, it) } }
+    val running = active != null && active.status != DownloadStatus.DONE && active.status != DownloadStatus.FAILED
+    val isNew = !playing && !running && !started && (fresh || (isNewDay(episode.date) && (file == null || isNewDay(file.date))))
     val video = rememberCardVideo(cards, episode, file)
     val picture = rememberCardPicture(cards, episode, file, again = false)
     val haptics = LocalHapticFeedback.current
@@ -204,7 +211,16 @@ internal fun FeedCard(
             Box(Modifier.padding(top = 0.3.dp)) { ChannelCircle(logo, channel, actions.onChannel?.let { { it(episode) } }) }
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
                 Text(title, fontSize = 16.sp, lineHeight = 17.7.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
-                Text(listOf(channel, whenSaid).filter { it.isNotBlank() }.joinToString("  "), Modifier.padding(top = 3.7.dp), fontSize = 12.sp, lineHeight = 15.1.sp, color = Yt.Grey, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val said = androidx.compose.ui.text.buildAnnotatedString {
+                    append(channel)
+                    if (channel.isNotBlank() && (isNew || whenSaid.isNotBlank())) append("  ")
+                    if (isNew) { appendInlineContent("new", "Nové"); if (whenSaid.isNotBlank()) append(" ") }
+                    append(whenSaid)
+                }
+                Text(
+                    said, Modifier.padding(top = 3.7.dp), fontSize = 12.sp, lineHeight = 15.1.sp, color = Yt.Grey, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    inlineContent = if (isNew) mapOf("new" to newPillContent(10.sp, 14.sp)) else emptyMap()
+                )
             }
             // side by side, level with the title's first line whether it has one or two
             Row(Modifier.offset(y = with(density) { 17.7.sp.toDp() } / 2 - 19.6.dp)) { download(24.dp); more(24.dp) }
@@ -215,7 +231,10 @@ internal fun FeedCard(
                 ChannelCircle(logo, channel, actions.onChannel?.let { { it(episode) } })
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     MetaLine(channel)
-                    MetaLine(whenSaid, if (playing) Yt.Light else Yt.Grey)
+                    if (isNew) Row(verticalAlignment = Alignment.CenterVertically) {
+                        NewPill(13.sp, 15.sp)
+                        if (whenSaid.isNotBlank()) { Spacer(Modifier.width(6.dp)); Box(Modifier.weight(1f, fill = false)) { MetaLine(whenSaid) } }
+                    } else MetaLine(whenSaid, if (playing) Yt.Light else Yt.Grey)
                 }
                 download(20.dp)
                 more(20.dp)
@@ -268,6 +287,22 @@ private fun ShortTile(v: com.ta3.downloader.FoundVideo, state: com.ta3.downloade
         }
     }
 }
+
+/**
+ * The small pill "Nové", as the "New" of YouTube's tiles measured on the phone 2026-12-20: white, black medium text,
+ * corners a third of the height, as wide as 1.7 heights. Its height stays under the line it stands in.
+ */
+@Composable
+private fun NewPill(size: androidx.compose.ui.unit.TextUnit, height: androidx.compose.ui.unit.TextUnit) {
+    Box(
+        Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { height.toDp() }).clip(RoundedCornerShape(percent = 32)).background(Color.White).padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center
+    ) { Text("Nové", fontSize = size, lineHeight = size, fontWeight = FontWeight.Medium, color = Color.Black, maxLines = 1) }
+}
+
+private fun newPillContent(size: androidx.compose.ui.unit.TextUnit, height: androidx.compose.ui.unit.TextUnit) = androidx.compose.foundation.text.InlineTextContent(
+    androidx.compose.ui.text.Placeholder(height * 2.4f, height, androidx.compose.ui.text.PlaceholderVerticalAlign.Center)
+) { NewPill(size, height) }
 
 @Composable
 private fun MetaLine(text: String, color: Color = Yt.Grey) =

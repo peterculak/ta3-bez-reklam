@@ -53,6 +53,21 @@ class YouTubeListsTest {
         assertTrue(videos[1].live)
     }
 
+    /** YouTube's own "New" is read in both shapes of a list (asked for in English). */
+    @Test fun youTubesNewLabelIsRead() {
+        fun renderer(id: String, badges: String) = """{"videoRenderer":{"videoId":"$id","title":{"simpleText":"$id"},"lengthText":{"simpleText":"5:00"}$badges}}"""
+        fun lockup(id: String, extra: String) = """{"lockupViewModel":{"contentId":"$id","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+            "contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"5:00"}}]}}]}},
+            "metadata":{"lockupMetadataViewModel":{"title":{"content":"t $id"},"metadata":{"contentMetadataViewModel":{"metadataRows":[
+              {"metadataParts":[{"text":{"content":"Kanál"}}]}$extra]}}}}}}"""
+        fun badge(text: String) = ""","badges":[{"metadataBadgeRenderer":{"label":"$text","style":"BADGE_STYLE_TYPE_SIMPLE"}}]"""
+        val rows = JsonParser.parseString("[${renderer("a", badge("New"))},${renderer("b", badge("4K"))},${renderer("c", "")}]")
+        assertEquals(listOf(true, false, false), YouTubeLists.videosIn(rows).map { it.fresh })
+        fun row(text: String) = """,{"metadataParts":[{"text":{"content":"x"}},{"badge":{"badgeViewModel":{"badgeText":"$text"}}}]}"""
+        val cards = JsonParser.parseString("[${lockup("d", row("New"))},${lockup("e", row("Live"))},${lockup("f", "")}]")
+        assertEquals(listOf(true, false, false), YouTubeLists.videosIn(cards).map { it.fresh })
+    }
+
     @Test fun shortsStayUnderTheVideoBeforeThem() {
         fun video(id: String) = """{"videoRenderer":{"videoId":"$id","title":{"simpleText":"$id"}}}"""
         fun short(id: String) = """{"richItemRenderer":{"content":{"shortsLockupViewModel":{"onTap":{"innertubeCommand":{"reelWatchEndpoint":{"videoId":"$id"}}},

@@ -105,6 +105,12 @@ fun formatWhen(date: String, time: String, today: java.time.LocalDate = java.tim
     return if (time.isBlank()) day else "$day $time"
 }
 
+/** An episode of [date] ("yyyy-MM-dd") is new for a day more: today's and yesterday's. A blank or unreadable date is not. */
+fun isNewDay(date: String, today: java.time.LocalDate = java.time.LocalDate.now()): Boolean {
+    val d = runCatching { java.time.LocalDate.parse(date) }.getOrNull() ?: return false
+    return d == today || d == today.minusDays(1)
+}
+
 /**
  * An episode's title without its show's name in front ("Štúdio 24: Izrael môže…" on the Štúdio 24 page reads
  * "Izrael môže…"). Only a name followed by a separator is dropped, so "Hlavné správy z 10. decembra" stays whole.
