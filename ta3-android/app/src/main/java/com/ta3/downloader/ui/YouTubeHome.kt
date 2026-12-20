@@ -187,19 +187,7 @@ internal fun LazyListScope.followed(state: UiState, vm: MainViewModel, filter: S
         }
         return
     }
-    item(key = "filter") {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(50)).background(Yt.Glass).heightIn(min = 40.dp).padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BasicTextField(
-                filter, onFilter, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Yt.Light),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.weight(1f),
-                decorationBox = { inner -> if (filter.isEmpty()) Text("Nájsť kanál", color = Yt.Grey, fontSize = 16.sp, maxLines = 1); inner() }
-            )
-            if (filter.isNotEmpty()) Icon(YtIcons.Close, "Vymazať", tint = Yt.Grey, modifier = Modifier.size(20.dp).clickable { onFilter("") })
-        }
-    }
+    item(key = "filter") { FilterField(filter, "Nájsť kanál", onFilter) }
     val q = fold(filter.trim())
     val shown = all.filter { q.isEmpty() || fold(it.name).contains(q) }
     if (shown.isEmpty()) item(key = "nomatch") { Text("Taký kanál medzi odbermi nie je", fontSize = 15.sp, color = Yt.Grey, modifier = Modifier.padding(16.dp)) }
@@ -257,3 +245,19 @@ internal fun ruleText(rule: YouTubeChannel, state: UiState): String = listOfNotN
     rule.titleFilter?.takeIf { it.isNotBlank() }?.let { "názov obsahuje „$it“" },
     state.showMinDurationMap[rule.name]?.takeIf { it > 0 }?.let { "od $it min" }
 ).joinToString(" · ")
+
+/** A rounded field that narrows a list as it is typed in. */
+@Composable
+internal fun FilterField(value: String, hint: String, onChange: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(50)).background(Yt.Glass).heightIn(min = 40.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicTextField(
+            value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = Yt.Light),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.weight(1f),
+            decorationBox = { inner -> if (value.isEmpty()) Text(hint, color = Yt.Grey, fontSize = 16.sp, maxLines = 1); inner() }
+        )
+        if (value.isNotEmpty()) Icon(YtIcons.Close, "Vymazať", tint = Yt.Grey, modifier = Modifier.size(20.dp).clickable { onChange("") })
+    }
+}

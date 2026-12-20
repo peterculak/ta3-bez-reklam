@@ -232,6 +232,8 @@ private fun VyNothing(text: String) = Text(text, color = Yt.Grey, fontSize = 15.
 @Composable
 private fun VyPageOf(
     title: String, key: String, vm: MainViewModel, modifier: Modifier, cards: com.ta3.downloader.player.PageCards? = null,
+    /** The page has its own big title in the list; the bar's comes in once that has gone up. */
+    bigTitle: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
     val list = LocalScroll.current.list("vy:$key")
@@ -242,22 +244,44 @@ private fun VyPageOf(
             Modifier.fillMaxSize().then(if (cards != null) Modifier.cardsPage(cards) else Modifier), state = list,
             contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp), content = content
         )
-        ChannelTopBar(title, { 1f }, onBack = { vm.back() }) {}
+        val named by remember(list) { derivedStateOf { if (!bigTitle || list.firstVisibleItemIndex > 0) 1f else 0f } }
+        ChannelTopBar(title, { named }, onBack = { vm.back() }) {}
     }
 }
+
+/** YouTube's chips over its history. */
+private enum class HistoryKind(val label: String) { ALL("Všetko"), VIDEOS("Videá"), SHORTS("Shorts") }
 
 @Composable
 private fun VyHistoryPage(state: UiState, vm: MainViewModel, modifier: Modifier) {
     val context = LocalContext.current
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
     LaunchedEffect(signedIn) { vm.loadYtHistory() }
-    val days = rememberHistory(state)
+    val merged = rememberHistory(state)
+    var query by rememberSaveable { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf(HistoryKind.ALL) }
+    val chips = rememberPills()
+    // what the chips and the field let through; the rest of the days is read as the end of the list is reached
+    val days = remember(merged, query, kind) {
+        val q = fold(query.trim())
+        fun FoundVideo.fits() = q.isEmpty() || fold(episode.title).contains(q) || fold(channel).contains(q)
+        merged.map { d ->
+            d.copy(videos = if (kind == HistoryKind.SHORTS) emptyList() else d.videos.filter { it.fits() }, shorts = if (kind == HistoryKind.VIDEOS) emptyList() else d.shorts.filter { it.fits() })
+        }.filter { it.videos.isNotEmpty() || it.shorts.isNotEmpty() }
+    }
     val all = remember(days) { days.flatMap { it.videos + it.shorts } }
     val list = LocalScroll.current.list("vy:history")
     val cards = com.ta3.downloader.player.rememberPageCards(list)
     val actions = youTubeActions(vm, all)
     val h = state.ytHistory
-    VyPageOf("História", "history", vm, modifier, cards) {
+    VyPageOf("História", "history", vm, modifier, cards, bigTitle = true) {
+        item(key = "title") { Text("História", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        item(key = "find") { FilterField(query, "Hľadať v histórii", { query = it }) }
+        item(key = "kinds") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                items(HistoryKind.entries, key = { it.name }) { k -> Pill(k.label, kind == k, { kind = k }, chips) }
+            }
+        }
         for (d in days) {
             item(key = "d:${d.day}") { DayHeading(d.day) }
             for (v in d.videos) item(key = "v:${VyHistory.keyOf(v)}", contentType = "video") {
@@ -273,8 +297,8 @@ private fun VyHistoryPage(state: UiState, vm: MainViewModel, modifier: Modifier)
         when {
             h.error != null -> item(key = "error") { Empty("História sa nenačítala", h.error, if (days.isEmpty()) ({ vm.loadYtHistory(true) }) else ({ vm.moreYtHistory() })) }
             h.loading && !h.loaded -> item(key = "wait") { Waiting() }
-            h.more -> item(key = "more") { LaunchedEffect(all.size) { vm.moreYtHistory() }; Waiting() }
-            days.isEmpty() -> item(key = "none") { VyNothing("Zatiaľ ste nič nepozerali") }
+            h.more -> item(key = "more") { LaunchedEffect(h.days.sumOf { it.videos.size + it.shorts.size }) { vm.moreYtHistory() }; Waiting() }
+            days.isEmpty() -> item(key = "none") { VyNothing(if (query.isNotBlank() || kind != HistoryKind.ALL) "Nič sa nenašlo" else "Zatiaľ ste nič nepozerali") }
         }
     }
 }
