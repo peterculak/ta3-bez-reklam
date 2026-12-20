@@ -157,6 +157,10 @@ class AppSettings(context: Context) {
     var previewsOnMobile: Boolean
         get() = prefs.getBoolean("previews_mobile", false)
         set(v) = prefs.edit { putBoolean("previews_mobile", v) }
+    /** A preview in a card on Home that has played for a while rises into the large card by itself, as on YouTube. */
+    var previewsRise: Boolean
+        get() = prefs.getBoolean("previews_rise", false)
+        set(v) = prefs.edit { putBoolean("previews_rise", v) }
     /** In how many runs of the app the notice about them has been shown; [PREVIEWS_NOTICE_DONE] = answered. */
     var previewsNoticeShown: Int
         get() = prefs.getInt("previews_notice_shown", 0)

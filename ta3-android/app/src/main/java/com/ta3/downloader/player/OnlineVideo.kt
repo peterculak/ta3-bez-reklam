@@ -128,6 +128,15 @@ object OnlineVideo {
                 Modifier.drawBehind { if (lit.value > 0f) drawRect(light, alpha = 0.22f * lit.value) }
             )
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            var rise by remember { mutableStateOf(s.previewsRise) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Otvoriť ukážku vo väčšom prehrávači", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("Ukážka na Domove sa po 11 sekundách sama presunie do prehrávača nad zoznamom.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                }
+                Switch(checked = rise, onCheckedChange = { rise = it; s.previewsRise = it })
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
             Choices(
                 "Video k stiahnutému zvuku", "Epizóda stiahnutá ako zvuk sa prehrá s videom z internetu, aj v Stiahnutých.",
                 onWifi, { onWifi = it; s.onlineVideoOnWifi = it },

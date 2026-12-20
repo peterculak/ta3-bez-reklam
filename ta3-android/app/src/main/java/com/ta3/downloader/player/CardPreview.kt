@@ -67,6 +67,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.ta3.downloader.AppLogger
+import com.ta3.downloader.AppSettings
 import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.PlayResolver
@@ -569,7 +570,7 @@ internal fun openCard(context: Context, video: CardVideo, episode: Episode, file
 }
 
 /**
- * YouTube's: a preview that has played for a while rises off its card into the large card over the list, and plays on there
+ * YouTube's, only when switched on in Nastavenia ([AppSettings.previewsRise]): a preview that has played for a while rises off its card into the large card over the list, and plays on there
  * while one scrolls. [play] gets the moment, the address and whether the sound is on. Not while a finger is on the list, nor
  * [held] (its menu is open); and a download of the sound alone stays, its picture being only online.
  */
@@ -579,7 +580,7 @@ internal fun LiftsAfterAWhile(cards: PageCards, video: CardVideo, episode: Episo
     val act by androidx.compose.runtime.rememberUpdatedState(play)
     val goes = video.showing && video.marked && video.goes && !held && !video.scrubbed && (file == null || file.isVideo())
     LaunchedEffect(video, goes) {
-        if (!goes) return@LaunchedEffect
+        if (!goes || !AppSettings(context).previewsRise) return@LaunchedEffect
         delay(LIFT_AFTER_MS)
         snapshotFlow { cards.finger }.first { !it }
         cards.settled()
