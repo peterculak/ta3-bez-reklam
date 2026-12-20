@@ -521,7 +521,6 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 onRetry = { viewModel.retryDownload(it) },
                 onClearAll = { viewModel.clearAllDownloads() },
                 onChannel = viewModel::setDownloadsChannel,
-                onRevealed = viewModel::downloadRevealed,
                 onSwipeTipSeen = viewModel::swipeTipSeen
             )
         }
@@ -841,7 +840,6 @@ fun DownloadsTab(
     onRetry: (ActiveDownload) -> Unit,
     onClearAll: () -> Unit,
     onChannel: (String?) -> Unit,
-    onRevealed: () -> Unit,
     onSwipeTipSeen: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -902,13 +900,6 @@ fun DownloadsTab(
     }
 
     val listState = LocalScroll.current.list("downloads")
-    LaunchedEffect(state.revealDownload) {
-        val row = rows.indexOfFirst { it.file.localPath == state.revealDownload }
-        if (state.revealDownload == null) return@LaunchedEffect
-        // the count is above the rows
-        if (row == 0) listState.scrollToItem(0) else if (row > 0) listState.scrollToItem(2 + row)
-        onRevealed()
-    }
     val chips: @Composable () -> Unit = {
         val pills = rememberPills()
         // Home's pills: the same row, the same glass

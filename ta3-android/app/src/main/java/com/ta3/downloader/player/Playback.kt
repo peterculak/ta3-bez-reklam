@@ -28,10 +28,6 @@ import java.util.concurrent.ConcurrentHashMap
  * ([PlayerPage], or the player of the page they are on) and reports what is playing for the player bar.
  */
 object Playback {
-    /** Whether the queue was loaded by Stiahnuté, whose own player then shows it. */
-    var queueIsDownloads = false
-        private set
-
     /** What is loaded has been played, not just laid ready by a page: only then does its picture float ([PlayerStage]). */
     var started by androidx.compose.runtime.mutableStateOf(false)
         private set
@@ -519,7 +515,6 @@ object Playback {
     }
 
     private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true, downloads: Boolean = false, at: Long? = null, unasked: Boolean = false, sound: Boolean = true) {
-        queueIsDownloads = downloads
         if (!unasked) CardPreview.lifted = null
         val i = index.coerceIn(0, items.lastIndex)
         withController(context) { c ->

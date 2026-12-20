@@ -181,8 +181,6 @@ data class UiState(
     val settingsFrom: Dest? = null,
     /** Stiahnuté still has to tell about swiping a row to delete it. */
     val swipeTip: Boolean = false,
-    /** A download just opened from elsewhere (its path): Stiahnuté scrolls to it, once. */
-    val revealDownload: String? = null,
     /** Hľadať's videos found online, by where they were found. */
     val found: Map<FoundSource, FoundResults> = emptyMap(),
     /** Hľadať's films and series (TMDB) and the query they are for. */
@@ -501,7 +499,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(settingsFrom = from) }
     }
 
-    /** The player of what is playing (the bar above the tabs, the notification): Stiahnuté's, or over the current tab. */
+    /** The page of what is playing (the small picture, the window over other apps, the notification), over the current tab. */
     fun openPlayer() {
         com.ta3.downloader.player.ShortsPage.close()
         if (_state.value.movieDetail != null) return   // a film's page is its player
@@ -516,10 +514,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        if (com.ta3.downloader.player.Playback.queueIsDownloads) {
-            com.ta3.downloader.player.PlayerPage.open = false
-            _state.update { it.copy(dest = Dest.DOWNLOADED, revealDownload = com.ta3.downloader.player.Playback.nowPlaying.value?.id) }
-        } else com.ta3.downloader.player.PlayerPage.open = true
+        com.ta3.downloader.player.PlayerPage.open = true
     }
 
     fun openChannel(tab: Tab) {
@@ -695,16 +690,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Opens Stiahnuté with [file] playing in its player: a download tapped anywhere else (Home, search). */
+    /** Plays [file] on the video's page, over the current tab: a download tapped on Home. */
     fun openDownloaded(context: android.content.Context, file: DownloadedFile) {
         if (!java.io.File(file.localPath).exists()) {
             android.widget.Toast.makeText(context, "Súbor sa nenašiel", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        // the whole list, as the page itself queues it, so the page finds its own queue and leaves it playing
+        // followed by the rest of the list, as in Stiahnuté
         val all = com.ta3.downloader.ui.sortByBroadcast(_state.value.downloadedFiles.filter { it.isCached() == file.isCached() })
-        com.ta3.downloader.player.Playback.playFiles(context, all, from = file)
-        _state.update { it.copy(dest = Dest.DOWNLOADED, downloadsChannel = if (file.isCached()) CACHED_LABEL else null, revealDownload = file.localPath) }
+        com.ta3.downloader.player.Playback.playFiles(context, all, from = file, open = true)
     }
 
     fun setDownloadsChannel(channel: String?) = _state.update { it.copy(downloadsChannel = channel) }
@@ -713,7 +707,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settings.swipeTipSeen = true
         _state.update { it.copy(swipeTip = false) }
     }
-    fun downloadRevealed() = _state.update { it.copy(revealDownload = null) }
 
     // ─── Shows ─────────────────────────────────────────────────────────────────
 
