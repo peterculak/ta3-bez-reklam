@@ -1,0 +1,185 @@
+package com.ta3.downloader.player
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.exp
+import kotlin.math.roundToInt
+
+/**
+ * The light the picture throws around itself, as YouTube's (measured, docs/spec-youtube-ui.md): not one colour but the
+ * picture's own, out of focus. What is at its upper edge shines over it and behind the clock, what is at its lower edge under it.
+ */
+internal object Glow {
+    /** The picture is looked at this small. */
+    const val W = 32
+    const val H = 18
+    const val COLS = 16
+    const val ROWS = 24
+    /** How far it shines over and under the picture on the dark screen, and on the page's sheet. */
+    val REACH = 278.dp
+    val SHEET_REACH = 122.dp
+
+    // how much is left of it on the way out, from the picture to the end of the reach
+    private val DARK_AT = floatArrayOf(0f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1f)
+    private val DARK = floatArrayOf(1f, 1f, 0.88f, 0.66f, 0.42f, 0.22f, 0.08f, 0f)
+    private val SHEET_AT = floatArrayOf(0f, 0.17f, 0.34f, 0.57f, 0.86f, 1f)
+    private val SHEET = floatArrayOf(1f, 0.86f, 0.68f, 0.43f, 0.12f, 0f)
+    private const val OVER = 0.34f
+    private const val UNDER = 0.26f
+    private const val SHEET_STRENGTH = 0.42f
+    /** On the sheet colours come out stronger than greys. */
+    private const val SHEET_COLOUR = 1.4f
+
+    private fun curve(x: Float, at: FloatArray, v: FloatArray): Float {
+        val i = at.indexOfLast { it <= x }.coerceIn(0, at.size - 2)
+        return v[i] + (v[i + 1] - v[i]) * ((x - at[i]) / (at[i + 1] - at[i])).coerceIn(0f, 1f)
+    }
+
+    /**
+     * [COLS] x [ROWS] colours (ARGB, solid) from a [W] x [H] picture; row 0 lies at the picture's edge. [up]: over the picture.
+     * [sheet]: the stronger, shorter one on the page's sheet.
+     */
+    fun of(picture: IntArray, up: Boolean, sheet: Boolean = false): IntArray {
+        val out = IntArray(COLS * ROWS)
+        for (r in 0 until ROWS) {
+            val far = r / (ROWS - 1f)
+            val left = if (sheet) curve(far, SHEET_AT, SHEET) * SHEET_STRENGTH else curve(far, DARK_AT, DARK) * (if (up) OVER else UNDER)
+            // further out it shows more of the picture's inside, and more out of focus
+            val middle = far * 0.45f * H
+            val ySpread = 0.16f * H
+            val xSpread = ((if (up) 0.11f else 0.16f) + 0.12f * far) * W
+            val wy = FloatArray(H) { y -> val d = ((if (up) y + 0.5f else H - y - 0.5f) - middle) / ySpread; exp(-d * d / 2) }
+            for (c in 0 until COLS) {
+                val x0 = (c + 0.5f) / COLS * W
+                var red = 0f; var green = 0f; var blue = 0f; var sum = 0f
+                for (x in 0 until W) {
+                    val d = (x + 0.5f - x0) / xSpread
+                    val wx = exp(-d * d / 2)
+                    for (y in 0 until H) {
+                        val w = wx * wy[y]
+                        val p = picture[y * W + x]
+                        red += w * (p shr 16 and 255); green += w * (p shr 8 and 255); blue += w * (p and 255); sum += w
+                    }
+                }
+                val k = left / sum
+                if (sheet) {
+                    val grey = 0.3f * red + 0.59f * green + 0.11f * blue
+                    red = (grey + (red - grey) * SHEET_COLOUR).coerceAtLeast(0f); green = (grey + (green - grey) * SHEET_COLOUR).coerceAtLeast(0f)
+                    blue = (grey + (blue - grey) * SHEET_COLOUR).coerceAtLeast(0f)
+                }
+                // drawn from the top down: over the picture the far end comes first
+                val row = if (up) ROWS - 1 - r else r
+                out[row * COLS + c] = (255 shl 24) or ((red * k).roundToInt() shl 16) or ((green * k).roundToInt() shl 8) or (blue * k).roundToInt()
+            }
+        }
+        return out
+    }
+}
+
+/** The three pieces of one picture's light. */
+internal class Light(val over: ImageBitmap, val under: ImageBitmap, val sheet: ImageBitmap) {
+    companion object {
+        fun of(picture: IntArray) = Light(
+            image(Glow.of(picture, up = true)), image(Glow.of(picture, up = false)), image(Glow.of(picture, up = false, sheet = true))
+        )
+        private fun image(px: IntArray) = Bitmap.createBitmap(px, Glow.COLS, Glow.ROWS, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+}
+
+/** What shines now, and what it is changing from. */
+@Stable
+internal class Backlight {
+    private var now by mutableStateOf<Light?>(null)
+    private var before by mutableStateOf<Light?>(null)
+    private val way = Animatable(1f)
+
+    suspend fun change(to: Light?) {
+        before = now
+        way.snapTo(0f)
+        now = to
+        way.animateTo(1f, tween(CHANGE_MS, easing = LinearEasing))
+        before = null
+    }
+
+    /** Draws [piece] over the whole width, from [top], [height] high. */
+    fun draw(scope: DrawScope, top: Float, height: Float, alpha: Float = 1f, piece: (Light) -> ImageBitmap) = with(scope) {
+        val t = way.value
+        before?.let { stretch(piece(it), top, height, if (now == null) alpha * (1f - t) else alpha) }
+        now?.let { stretch(piece(it), top, height, alpha * t) }
+    }
+
+    private fun DrawScope.stretch(image: ImageBitmap, top: Float, height: Float, alpha: Float) {
+        if (alpha <= 0f || height <= 0f) return
+        withTransform({ translate(0f, top); scale(size.width / image.width, height / image.height, androidx.compose.ui.geometry.Offset.Zero) }) {
+            drawImage(image, alpha = alpha, filterQuality = FilterQuality.High)
+        }
+    }
+}
+
+/**
+ * The light of what plays: of the video itself where its frames can be had ([frame], asked every now and then, as YouTube's
+ * changes), before that and otherwise of its [picture].
+ */
+@Composable
+internal fun rememberBacklight(picture: String?, live: Boolean, frame: () -> Bitmap?): Backlight {
+    val light = remember { Backlight() }
+    val context = LocalContext.current
+    val grab by rememberUpdatedState(frame)
+    LaunchedEffect(picture) {
+        if (picture == null) return@LaunchedEffect
+        val px = small(context, picture) ?: return@LaunchedEffect
+        light.change(withContext(Dispatchers.Default) { Light.of(px) })
+    }
+    LaunchedEffect(live, picture) {
+        if (!live) return@LaunchedEffect
+        delay(FIRST_FRAME_MS)
+        while (true) {
+            val b = grab()
+            if (b != null) {
+                val px = IntArray(Glow.W * Glow.H).also { b.getPixels(it, 0, Glow.W, 0, 0, Glow.W, Glow.H) }
+                b.recycle()
+                light.change(withContext(Dispatchers.Default) { Light.of(px) })
+            }
+            delay(FRAME_EVERY_MS)
+        }
+    }
+    return light
+}
+
+private suspend fun small(context: Context, address: String): IntArray? = try {
+    val request = coil.request.ImageRequest.Builder(context).data(address).size(Glow.W, Glow.H).scale(coil.size.Scale.FILL)
+        .precision(coil.size.Precision.EXACT).allowHardware(false).memoryCacheKey("glow:$address").build()
+    (coil.Coil.imageLoader(context).execute(request).drawable as? BitmapDrawable)?.bitmap?.let { b ->
+        withContext(Dispatchers.Default) {
+            val s = if (b.width == Glow.W && b.height == Glow.H) b else Bitmap.createScaledBitmap(b, Glow.W, Glow.H, true)
+            IntArray(Glow.W * Glow.H).also { s.getPixels(it, 0, Glow.W, 0, 0, Glow.W, Glow.H) }
+        }
+    }
+} catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+private const val CHANGE_MS = 900
+private const val FIRST_FRAME_MS = 600L
+private const val FRAME_EVERY_MS = 10_000L

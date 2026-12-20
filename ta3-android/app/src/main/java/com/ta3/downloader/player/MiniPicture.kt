@@ -1,5 +1,6 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.ui.YtIcons
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -41,7 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Pause
@@ -431,7 +431,7 @@ private fun CardPanel(c: MediaController, position: Long, duration: Long, onFull
             IconButton(onClick = { c.seekBack() }) { Icon(Icons.Filled.Replay10, "Späť 10 s", tint = Color.White) }
             IconButton(onClick = { c.seekForward() }) { Icon(Icons.Filled.Forward10, "Dopredu 10 s", tint = Color.White) }
             Spacer(Modifier.weight(1f))
-            TvButton(c.currentMediaItem) {}
+            TvButton(c.currentMediaItem, {})
             PlayerDownloadButton(c, c.currentMediaItem) {}
             IconButton(onClick = onFullscreen) { Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White) }
         }
@@ -496,7 +496,7 @@ internal fun MiniPictureControls(mini: MiniPicture, c: MediaController, playing:
                 Modifier.align(Alignment.TopStart), { signs.value }, { circles.value }) {
                 if (playing) c.pause() else { if (c.playbackState == Player.STATE_ENDED) c.seekTo(0); c.play() }
             }
-            MiniButton(Icons.Filled.Close, "Zavrieť", Modifier.align(Alignment.TopEnd), { signs.value }, { circles.value }) { mini.onClose() }
+            MiniButton(YtIcons.Close, "Zavrieť", Modifier.align(Alignment.TopEnd), { signs.value }, { circles.value }) { mini.onClose() }
             // the card has a speaker, and so has anything that is silent
             val speaks by androidx.compose.animation.core.animateFloatAsState(if (mini.big.targetValue > 0.5f || Playback.silent) 1f else 0f, tween(150), label = "speaker")
             if (speaks > 0f) MiniButton(if (Playback.silent) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (Playback.silent) "Zapnúť zvuk" else "Vypnúť zvuk",

@@ -15,19 +15,26 @@ import kotlinx.coroutines.launch
 
 /**
  * The bottom tabs get out of the way as YouTube's do (measured, docs/spec-youtube-ui.md): a quick flick up the list
- * slides them down behind the strip of the gesture line, a quick flick back brings them up. A slow drag does neither.
+ * takes them down behind the strip of the gesture line, a quick flick back brings them up. A slow drag does neither.
+ * The bar gets lower rather than sliding away: its icons stay in the middle of what is left and shrink to nothing there.
  */
 internal object BottomTabs {
     val HEIGHT = 48.dp
     /** YouTube's moved them at 2000 px/s and not at 1500, on a screen with 2.875 px to the dp. */
     val FLICK = 600.dp
     private const val SLIDE_MS = 225
+    /** How far down the bar's top line is when YouTube's icons start to shrink, and when nothing is left of them. */
+    private val SHRINK_FROM = 9.dp
+    private val SHRINK_TO = 31.dp
 
     /** 0 = in their place, 1 = gone. */
     val down = Animatable(0f)
     /** The page reaches down to where they were: from when they start to leave until they are all back. */
     var roomy by mutableStateOf(false)
         private set
+
+    /** Size of the icons: 1 = full. */
+    fun iconScale(): Float = ((SHRINK_TO - HEIGHT * down.value) / (SHRINK_TO - SHRINK_FROM)).coerceIn(0f, 1f)
 
     suspend fun hide() {
         roomy = true

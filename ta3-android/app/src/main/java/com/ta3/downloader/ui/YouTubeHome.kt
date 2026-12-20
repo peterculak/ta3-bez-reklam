@@ -13,12 +13,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -129,7 +126,7 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
             Logo(R.drawable.logo_youtube, 22.dp)
             Spacer(Modifier.width(8.dp))
             Text("YouTube", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
-            GlassIcon(Icons.Outlined.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
+            GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
             if (signedIn) Box {
                 var menu by remember { mutableStateOf(false) }
                 GlassIcon(Icons.Outlined.AccountCircle, "Účet YouTube", size = 48.dp) { menu = true }
@@ -200,7 +197,7 @@ private fun LazyListScope.followed(state: UiState, vm: MainViewModel, filter: St
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), modifier = Modifier.weight(1f),
                 decorationBox = { inner -> if (filter.isEmpty()) Text("Nájsť kanál", color = Yt.Grey, fontSize = 16.sp, maxLines = 1); inner() }
             )
-            if (filter.isNotEmpty()) Icon(Icons.Default.Close, "Vymazať", tint = Yt.Grey, modifier = Modifier.size(20.dp).clickable { onFilter("") })
+            if (filter.isNotEmpty()) Icon(YtIcons.Close, "Vymazať", tint = Yt.Grey, modifier = Modifier.size(20.dp).clickable { onFilter("") })
         }
     }
     val q = fold(filter.trim())
@@ -217,7 +214,7 @@ private fun LazyListScope.followed(state: UiState, vm: MainViewModel, filter: St
                 Text(c.name, fontSize = 16.sp, lineHeight = 20.sp, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (on) Text("Sťahuje sa", fontSize = 13.sp, lineHeight = 17.sp, color = Yt.Grey)
             }
-            if (!on) GlassIcon(Icons.Outlined.Download, "Sťahovať z kanála ${c.name}", size = 48.dp) { rules.firstOrNull()?.let(vm::editYtRule) ?: vm.editYtRule(c) }
+            if (!on) GlassIcon(YtIcons.Download, "Sťahovať z kanála ${c.name}", size = 48.dp) { rules.firstOrNull()?.let(vm::editYtRule) ?: vm.editYtRule(c) }
         }
     }
 }

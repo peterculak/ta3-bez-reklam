@@ -447,6 +447,12 @@ object Playback {
         )
     }
 
+    /** [item] as a card shows it, online or from its file. */
+    fun shownEpisode(item: MediaItem): Episode {
+        val (date, time) = whenOf(item).split(" ").let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+        return episodeOf(item).copy(url = addressOf(item), date = date, time = time, thumbnailUrl = item.mediaMetadata.artworkUri?.toString())
+    }
+
     /** [item] with the stream it resolved to, and its time if that is known by now. */
     fun resolved(item: MediaItem, url: String): MediaItem = item.also {
         if (it.mediaMetadata.extras?.getString(EXTRA_SHOW) == PREHRAJ) rememberPrehrajHost(url)

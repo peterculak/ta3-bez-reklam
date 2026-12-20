@@ -1,5 +1,6 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.ui.YtIcons
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
@@ -7,8 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -258,9 +257,19 @@ internal fun VideoAudioButton(picture: OnlinePicture, touch: () -> Unit, small: 
     if (!picture.available) return
     if (small && !picture.loading) {
         com.ta3.downloader.ui.GlassIcon(
-            if (VideoSwap.on) androidx.compose.material.icons.Icons.Filled.Headphones else androidx.compose.material.icons.Icons.Filled.Videocam,
+            if (VideoSwap.on) YtIcons.Sound else YtIcons.Video,
             if (VideoSwap.on) "Iba zvuk" else "S videom"
         ) { touch(); VideoSwap.wanted = !VideoSwap.on; VideoSwap.byHand = true }
+        return
+    }
+    // as large as the icon it becomes, so nothing under it moves
+    if (small) {
+        com.ta3.downloader.ui.TapTarget({ touch(); VideoSwap.wanted = !VideoSwap.on; VideoSwap.byHand = true }, size = androidx.compose.ui.unit.Dp(40f)) {
+            androidx.compose.material3.CircularProgressIndicator(
+                color = com.ta3.downloader.ui.Yt.Light, strokeWidth = androidx.compose.ui.unit.Dp(2f),
+                modifier = androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(20f))
+            )
+        }
         return
     }
     androidx.compose.material3.TextButton(onClick = { touch(); VideoSwap.wanted = !VideoSwap.on; VideoSwap.byHand = true }) {
@@ -268,8 +277,8 @@ internal fun VideoAudioButton(picture: OnlinePicture, touch: () -> Unit, small: 
             color = androidx.compose.ui.graphics.Color.White, strokeWidth = androidx.compose.ui.unit.Dp(2f),
             modifier = androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(18f))
         ) else androidx.compose.material3.Icon(
-            if (VideoSwap.on) androidx.compose.material.icons.Icons.Filled.Headphones
-            else androidx.compose.material.icons.Icons.Filled.Videocam,
+            if (VideoSwap.on) YtIcons.Sound
+            else YtIcons.Video,
             null, tint = androidx.compose.ui.graphics.Color.White,
             modifier = androidx.compose.ui.Modifier.size(androidx.compose.ui.unit.Dp(20f))
         )

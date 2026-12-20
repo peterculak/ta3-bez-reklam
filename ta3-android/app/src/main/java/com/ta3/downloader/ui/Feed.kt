@@ -24,11 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableFloatStateOf
@@ -97,6 +92,24 @@ internal fun feedTitle(show: String, title: String): String = when {
     else -> "$show: $title"
 }
 
+/** A channel of YouTube the app follows, by the name its videos are stored under. */
+internal fun youTubeChannel(showName: String): com.ta3.downloader.YouTubeChannel? =
+    com.ta3.downloader.CustomChannelManager.known().find { it.name == showName && !com.ta3.downloader.Joj24Scraper.handles(it) }
+
+/** What a card says: [title], and the [channel] with its [logo] for the circle. */
+internal class CardFace(val title: String, val channel: String, val logo: Any?)
+
+/** A YouTube channel's videos are named as there: the video's own title, and the channel under it; ours say the show first. */
+internal fun cardFace(showName: String, title: String, label: String = channelLabel(showName)): CardFace {
+    youTubeChannel(showName)?.let { return CardFace(title.ifBlank { it.displayName }, it.displayName, ChannelPicture(it.channelUrl)) }
+    val channel = com.ta3.downloader.channelOf(showName)
+    if (channel == null && label.startsWith("YouTube • ")) return CardFace(title, label.substringAfter(" • "), null)
+    return CardFace(
+        feedTitle(channel?.show(showName)?.displayName ?: label.substringAfter(" • ", ""), title), channel?.label ?: label.substringBefore(" • "),
+        channel?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(showName)
+    )
+}
+
 /** What a [FeedCard] can do besides play. */
 class FeedActions(
     val onDownload: (Episode) -> Unit, val onCancel: (Episode) -> Unit, val onShare: (Episode) -> Unit,
@@ -108,11 +121,19 @@ class FeedActions(
 /** A channel's own round picture on YouTube: it fills its circle, where a logo is drawn smaller inside it. */
 data class Avatar(val address: String)
 
+/** The same for a channel known by its address on YouTube alone: its picture is looked up once and remembered. */
+data class ChannelPicture(val channelUrl: String)
+
 /** The usual actions of a card for an episode of the app's own channels (Home, Stiahnuté, Hľadať). */
 internal fun feedActions(vm: com.ta3.downloader.MainViewModel, context: android.content.Context) = FeedActions(
     onDownload = { vm.startDownload(it) }, onCancel = { vm.cancelDownload(it.url) }, onShare = { vm.shareEpisode(context, it) },
     onShow = { e -> com.ta3.downloader.channelOf(e.showName)?.let { c -> vm.openShow(com.ta3.downloader.ShowRef(c.tab, e.showName, c.show(e.showName)?.displayName.orEmpty())) } },
-    onChannel = { e -> com.ta3.downloader.channelOf(e.showName)?.let { vm.openChannel(it.tab) } }
+    onChannel = { e ->
+        val c = com.ta3.downloader.channelOf(e.showName)
+        if (c != null) vm.openChannel(c.tab) else youTubeChannel(e.showName)?.let { y ->
+            vm.openYtPage(com.ta3.downloader.YtChannelRef(Regex("""/channel/([\w-]+)""").find(y.channelUrl)?.groupValues?.get(1).orEmpty(), y.displayName, y.channelUrl))
+        }
+    }
 )
 
 /**
@@ -124,6 +145,8 @@ internal fun feedActions(vm: com.ta3.downloader.MainViewModel, context: android.
 internal fun FeedCard(
     episode: Episode, title: String, channel: String, logo: Any?, file: DownloadedFile?, active: ActiveDownload?,
     cards: PageCards, actions: FeedActions, modifier: Modifier = Modifier, meta: String? = null,
+    /** As in the list under a playing video: no panel, the channel's circle beside the title; a tap only says so. */
+    plain: Boolean = false,
     onLift: ((at: Long, address: String, sound: Boolean) -> Unit)?, onPlay: (at: Long?, address: String?) -> Unit
 ) {
     val context = LocalContext.current
@@ -146,11 +169,11 @@ internal fun FeedCard(
     // [onLift] null: this page's cards don't rise into the large card (only Home's do)
     if (onLift != null) com.ta3.downloader.player.LiftsAfterAWhile(cards, video, episode, file, held = menu, onLift)
     Column(
-        modifier.fillMaxWidth().padding(bottom = FEED_GAP)
+        modifier.fillMaxWidth().then(if (plain) Modifier else Modifier.padding(bottom = FEED_GAP))
             .combinedClickable(
                 remember { MutableInteractionSource() }, null,   // the panel answers the finger
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
-                onClick = { openCard(context, video, episode, file, picture, onPlay) }
+                onClick = { if (plain) onPlay(null, null) else openCard(context, video, episode, file, picture, onPlay) }
             )
             .underFinger(cards, episode.url)
     ) {
@@ -161,25 +184,41 @@ internal fun FeedCard(
             CardLine(cards, video, episode, file, ids, watched)
             CardSigns(cards, video)
         }
-        Column(Modifier.fillMaxWidth().feedPanel(episode.thumbnailUrl ?: picture.address).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp)) {
-            Text(
-                title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = Yt.Light, modifier = Modifier.padding(end = 8.dp)
-            )
-            Spacer(Modifier.height(10.dp))
+        // its ring stands still meanwhile: say why
+        val waits = active?.takeIf { it.status == com.ta3.downloader.DownloadStatus.WAITING }?.let(::progressText)
+        val whenSaid = if (playing) "Prehráva sa" else waits ?: meta ?: formatWhen(episode.date, episode.time)
+        val download = @Composable { glyph: androidx.compose.ui.unit.Dp ->
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                DownloadState(file != null && !file.isCached(), active, { actions.onDownload(episode) }, { actions.onCancel(episode) }, glyph = glyph)
+            }
+        }
+        val more = @Composable { glyph: androidx.compose.ui.unit.Dp ->
+            Box {
+                GlassIcon(Icons.Filled.MoreHoriz, "Ďalšie možnosti", glyph = glyph) { menu = true }
+                if (menu) GlassMenu(true, { menu = false }, menuOf(episode, file, active, actions))
+            }
+        }
+        // to the pixel as YouTube's two cards of a video (the same one measured in both apps, 2026-12-20)
+        if (plain) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 12.2.dp, bottom = 32.dp)) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            Box(Modifier.padding(top = 0.3.dp)) { ChannelCircle(logo, channel, actions.onChannel?.let { { it(episode) } }) }
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(title, fontSize = 16.sp, lineHeight = 17.7.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
+                Text(listOf(channel, whenSaid).filter { it.isNotBlank() }.joinToString("  "), Modifier.padding(top = 3.7.dp), fontSize = 12.sp, lineHeight = 15.1.sp, color = Yt.Grey, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            // side by side, level with the title's first line whether it has one or two
+            Row(Modifier.offset(y = with(density) { 17.7.sp.toDp() } / 2 - 19.6.dp)) { download(24.dp); more(24.dp) }
+        } else Column(Modifier.fillMaxWidth().feedPanel(episode.thumbnailUrl ?: picture.address).padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = 15.3.dp)) {
+            Text(title, fontSize = 18.sp, lineHeight = 19.8.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
+            Spacer(Modifier.height(6.2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChannelCircle(logo, channel, actions.onChannel?.let { { it(episode) } })
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     MetaLine(channel)
-                    // its ring stands still meanwhile: say why
-                    val waits = active?.takeIf { it.status == com.ta3.downloader.DownloadStatus.WAITING }?.let(::progressText)
-                    MetaLine(if (playing) "Prehráva sa" else waits ?: meta ?: formatWhen(episode.date, episode.time), if (playing) Yt.Light else Yt.Grey)
+                    MetaLine(whenSaid, if (playing) Yt.Light else Yt.Grey)
                 }
-                DownloadState(file != null && !file.isCached(), active, { actions.onDownload(episode) }, { actions.onCancel(episode) })
-                Box {
-                    GlassIcon(Icons.Filled.MoreHoriz, "Ďalšie možnosti") { menu = true }
-                    if (menu) GlassMenu(true, { menu = false }, menuOf(episode, file, active, actions))
-                }
+                download(20.dp)
+                more(20.dp)
             }
         }
     }
@@ -232,7 +271,7 @@ private fun ShortTile(v: com.ta3.downloader.FoundVideo, state: com.ta3.downloade
 
 @Composable
 private fun MetaLine(text: String, color: Color = Yt.Grey) =
-    Text(text, fontSize = 13.sp, lineHeight = 17.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, fontSize = 13.5.sp, lineHeight = 16.7.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 /** A channel's logo in YouTube's 36 dp circle. */
 @Composable
@@ -242,9 +281,44 @@ internal fun ChannelCircle(logo: Any?, name: String, onClick: (() -> Unit)?, siz
     contentAlignment = Alignment.Center
 ) {
     // a channel without a logo here (a video found on YouTube) shows its first letter
-    if (logo is Avatar) Picture(logo.address, Modifier.fillMaxSize())
-    else if (logo == null) Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.45f).sp, fontWeight = FontWeight.Medium, color = Yt.Light)
-    else Logo(logo, size * 0.7f, Modifier.padding(horizontal = 4.dp))
+    when (logo) {
+        is Avatar -> Picture(logo.address, Modifier.fillMaxSize())
+        is String -> Picture(logo, Modifier.fillMaxSize())
+        is Int -> {
+            val look = logoLook(logo)
+            Box(Modifier.fillMaxSize().background(look.ground), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(logo), null, Modifier.fillMaxSize(if (look.bare) 0.64f else 1f))
+            }
+        }
+        else -> {
+            val context = LocalContext.current
+            val known = (logo as? ChannelPicture)?.channelUrl
+            val address by androidx.compose.runtime.produceState(known?.let(com.ta3.downloader.MusicLibrary::knownAvatar), known) {
+                if (known != null) value = com.ta3.downloader.MusicLibrary.channelAvatar(context.applicationContext, known)
+            }
+            Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.45f).sp, fontWeight = FontWeight.Medium, color = Yt.Light)
+            address?.let { Picture(it.replace(Regex("=s\\d+$"), "=s240"), Modifier.fillMaxSize()) }
+        }
+    }
+}
+
+/** How a logo fills a circle, as channels' pictures do on YouTube: on its own ground, a [bare] one (nothing behind its shape) smaller on white. */
+private class LogoLook(val ground: Color, val bare: Boolean)
+private val logoLooks = HashMap<Int, LogoLook>()
+
+@Composable
+private fun logoLook(logo: Int): LogoLook {
+    val context = LocalContext.current
+    return remember(logo) {
+        logoLooks.getOrPut(logo) {
+            val b = android.graphics.BitmapFactory.decodeResource(context.resources, logo) ?: return@getOrPut LogoLook(Yt.Glass, false)
+            val bare = (0 until 24).any { i ->
+                val turn = i * Math.PI / 12
+                android.graphics.Color.alpha(b.getPixel((b.width * (0.5 + 0.35 * Math.cos(turn))).toInt(), (b.height * (0.5 + 0.35 * Math.sin(turn))).toInt())) < 128
+            }
+            LogoLook(if (bare) Color.White else Color(b.getPixel((b.width * 0.03f).toInt(), b.height / 2)).copy(alpha = 1f), bare)
+        }
+    }
 }
 
 @Composable
@@ -256,14 +330,14 @@ private fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownlo
     val running = active != null && active.status != DownloadStatus.DONE && active.status != DownloadStatus.FAILED
     return listOfNotNull(
         when {
-            running -> MenuAction(Icons.Outlined.Close, "Zrušiť sťahovanie") { actions.onCancel(episode) }
-            file == null || file.isCached() -> MenuAction(Icons.Outlined.Download, "Stiahnuť") { actions.onDownload(episode) }
+            running -> MenuAction(YtIcons.Close, "Zrušiť sťahovanie") { actions.onCancel(episode) }
+            file == null || file.isCached() -> MenuAction(YtIcons.Download, "Stiahnuť") { actions.onDownload(episode) }
             else -> null
         },
-        MenuAction(Icons.Outlined.Share, "Zdieľať") { actions.onShare(episode) },
+        MenuAction(YtIcons.Share, "Zdieľať") { actions.onShare(episode) },
         sub?.let {
-            if (subscribed) MenuAction(Icons.Filled.NotificationsActive, "Zrušiť odber relácie") { Subscriptions.set(context, it, false) }
-            else MenuAction(Icons.Outlined.NotificationsNone, "Odoberať reláciu") { Subscriptions.set(context, it, true) }
+            if (subscribed) MenuAction(YtIcons.BellOn, "Zrušiť odber relácie") { Subscriptions.set(context, it, false) }
+            else MenuAction(YtIcons.Bell, "Odoberať reláciu") { Subscriptions.set(context, it, true) }
         },
         actions.onShow?.let { MenuAction(Icons.Outlined.VideoLibrary, "Otvoriť reláciu") { it(episode) } }
     ) + actions.more(episode)

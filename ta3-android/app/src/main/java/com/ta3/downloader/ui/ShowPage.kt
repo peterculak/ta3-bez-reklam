@@ -15,16 +15,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.ActiveDownload
@@ -166,7 +159,7 @@ fun ShowPage(
             }
         }
         ChannelTopBar(title, { nameShown }, onBack) {
-            GlassIcon(if (searching) Icons.Default.Close else Icons.Default.Search, if (searching) "Zavrieť hľadanie" else "Hľadať epizódy") {
+            GlassIcon(if (searching) YtIcons.Close else YtIcons.Search, if (searching) "Zavrieť hľadanie" else "Hľadať epizódy") {
                 if (searching) onQuery(""); searching = !searching
             }
         }
@@ -386,7 +379,7 @@ internal fun SubscribeIconButton(subscribed: Boolean, onClick: () -> Unit, onPic
     TapTarget(onClick, size = 44.dp) {
         androidx.compose.animation.Crossfade(subscribed, animationSpec = Motion.touched(), label = "subscribe bell") { on ->
             Icon(
-                if (on) Icons.Filled.Notifications else Icons.Outlined.Notifications,
+                if (on) YtIcons.BellOn else YtIcons.Bell,
                 contentDescription = if (on) "Odobraté" else "Odoberať reláciu",
                 modifier = Modifier.size(24.dp).graphicsLayer {
                     rotationZ = swing.value
@@ -472,7 +465,7 @@ private fun EpisodeSearchField(search: EpisodeSearch) {
             .clip(RoundedCornerShape(20.dp)).background(Yt.Glass).heightIn(min = 40.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Default.Search, null, tint = Yt.Grey, modifier = Modifier.size(20.dp))
+        Icon(YtIcons.Search, null, tint = Yt.Grey, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = search.query, onValueChange = search.onQuery, singleLine = true,
@@ -612,29 +605,30 @@ internal fun DownloadState(
     downloaded: Boolean, active: ActiveDownload?, onDownload: (() -> Unit)?, onCancel: () -> Unit,
     onPicture: Boolean = false,
     /** Said under the tick. */
-    kind: String? = null
+    kind: String? = null,
+    glyph: Dp = 24.dp
 ) {
     Box(Modifier.defaultMinSize(44.dp, 44.dp), contentAlignment = Alignment.Center) {
         when {
             active != null && active.status != DownloadStatus.DONE && active.status != DownloadStatus.FAILED ->
                 TapTarget(onCancel, size = 44.dp) {
                     if (active.status == DownloadStatus.DOWNLOADING || active.status == DownloadStatus.WAITING) {
-                        CircularProgressIndicator(progress = { active.progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp,
+                        CircularProgressIndicator(progress = { active.progress }, modifier = Modifier.size(glyph), strokeWidth = 2.5.dp,
                             trackColor = if (onPicture) Color.White.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceVariant)
                     } else {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(glyph), strokeWidth = 2.5.dp)
                     }
-                    Icon(Icons.Default.Close, "Zrušiť sťahovanie", modifier = Modifier.size(12.dp),
+                    Icon(YtIcons.Close, "Zrušiť sťahovanie", modifier = Modifier.size(12.dp),
                         tint = if (onPicture) Color.White else LocalContentColor.current)
                 }
             downloaded || active?.status == DownloadStatus.DONE ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Filled.DownloadDone, "Stiahnuté", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))  // a tick over a line: done, not a button
+                    Icon(YtIcons.Downloaded, "Stiahnuté", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(glyph))  // a tick over a line: done, not a button
                     if (kind != null) Text(kind, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.primary)
                 }
             onDownload != null ->
                 TapTarget(onDownload, size = 44.dp) {
-                    Icon(Icons.Outlined.FileDownload, "Stiahnuť", modifier = Modifier.size(24.dp),
+                    Icon(YtIcons.Download, "Stiahnuť", modifier = Modifier.size(glyph),
                         tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else Yt.Light)
                 }
         }

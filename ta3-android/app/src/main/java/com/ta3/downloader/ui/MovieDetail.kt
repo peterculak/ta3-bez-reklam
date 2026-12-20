@@ -128,7 +128,7 @@ private fun Heading(item: TmdbItem, state: UiState) {
         if (item.isTv) state.browseSeasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 séria" else if (it in 2..4) "$it série" else "$it sérií" }
         else state.movieDetails?.runtimeMinutes?.takeIf { it > 0 }?.let { formatDuration(it * 60) }
     ).joinToString(" · ")
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
         Text(item.title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2,
             overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onBackground)
         if (facts.isNotEmpty()) Text(facts, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

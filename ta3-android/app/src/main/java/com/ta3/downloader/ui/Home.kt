@@ -31,9 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.*
@@ -173,12 +170,7 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val tab = channels.find { it.name == chosen }
     // null until they are known
     // what was downloaded is in the list as the rest: a video that is both a download and in a channel's newest is there once
-    val videos = remember(chosen, state.newest, channels, state.downloadedFiles) {
-        val own = state.downloadedFiles.filter { !it.isCached() && (tab == null || downloadTab(it) == tab) }.map(::downloadedEpisode)
-        val online = if (tab != null) state.newest[tab] else channels.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.flatten()
-        if (online == null && own.isEmpty()) null
-        else inOrder(withoutRepeats(online.orEmpty() + own), if (tab != null) channelAt(tab)?.feed?.newestByBroadcastTime ?: true else true)
-    }
+    val videos = remember(chosen, state.newest, channels, state.downloadedFiles) { homeVideos(state, channels, tab) }
     // the colour under each card is worked out before it comes into view, so that it is there from its first frame
     LaunchedEffect(videos) { videos?.take(40)?.forEach { e -> e.thumbnailUrl?.let { PictureTint.of(context, it) } } }
     // the one that rose into the large card is out of the list while it plays there
@@ -251,12 +243,9 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             }
         }
         val feedCard: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Episode) -> Unit = { e ->
-            val channel = channelOf(e.showName)
-            // a download of JOJ or YouTube has no channel here: its label says where it came from
-            val named = channelLabel(e.showName)
+            val face = remember(e) { cardFace(e.showName, e.title) }
             FeedCard(
-                e, feedTitle(channel?.show(e.showName)?.displayName ?: named.substringAfter(" • ", ""), e.title),
-                channel?.label ?: named.substringBefore(" • "), channel?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(e.showName),
+                e, face.title, face.channel, face.logo,
                 files[e.url], state.activeDownloads[e.url], cards, actions, Modifier.animateItem(placementSpec = Motion.move()),
                 onLift = { at, address, sound ->
                     val same = videos.orEmpty().filter { it.showName == e.showName }
@@ -292,6 +281,14 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     }
 }
 
+/** Home's videos, of all [channels] or of one [tab]; null until there are any. */
+internal fun homeVideos(state: UiState, channels: List<Tab>, tab: Tab?): List<Episode>? {
+    val own = state.downloadedFiles.filter { !it.isCached() && (tab == null || downloadTab(it) == tab) }.map(::downloadedEpisode)
+    val online = if (tab != null) state.newest[tab] else channels.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.flatten()
+    return if (online == null && own.isEmpty()) null
+    else inOrder(withoutRepeats(online.orEmpty() + own), if (tab != null) channelAt(tab)?.feed?.newestByBroadcastTime ?: true else true)
+}
+
 /** A download as the episode it was, for the list. Without a date of its own it counts from the day it was downloaded. */
 internal fun downloadedEpisode(f: DownloadedFile): Episode {
     val day = f.date.takeIf { d -> runCatching { java.time.LocalDate.parse(d) }.isSuccess }
@@ -319,7 +316,7 @@ private fun HomeHeader(
     Logo(com.ta3.downloader.R.drawable.logo_ta3, 22.dp)
     Spacer(Modifier.width(8.dp))
     Text("Downloader", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
-    GlassIcon(Icons.Outlined.Search, "Hľadať", size = 48.dp, onClick = onSearch)
+    GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
     Spacer(Modifier.width(4.dp))
 }) { row ->
     item(key = ALL) { Pill("Všetko", chosen == ALL, { onChoose(ALL) }, row, glass = true) }
@@ -447,7 +444,7 @@ fun MediaCard(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).clip(CircleShape)
                         .background(Color(0xE6202327)).clickable(onClick = onRemove),
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Default.Close, "Odstrániť z Pokračovať", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                ) { Icon(YtIcons.Close, "Odstrániť z Pokračovať", tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
         }
         Spacer(Modifier.height(if (poster) 4.dp else 6.dp))

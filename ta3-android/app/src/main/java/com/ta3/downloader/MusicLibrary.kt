@@ -95,7 +95,10 @@ object MusicLibrary {
 
     private fun avatarFile(context: Context) = File(context.filesDir, "channel_avatars.json")
 
-    private suspend fun channelAvatar(context: Context, channelUrl: String): String? = withContext(Dispatchers.IO) {
+    /** The picture of a channel if it is at hand already (nothing is read or asked for). */
+    fun knownAvatar(channelUrl: String): String? = avatars[channelUrl]?.url
+
+    suspend fun channelAvatar(context: Context, channelUrl: String): String? = withContext(Dispatchers.IO) {
         if (avatars.isEmpty()) try {
             val type = object : TypeToken<Map<String, Avatar>>() {}.type
             Gson().fromJson<Map<String, Avatar>>(avatarFile(context).readText(), type)?.let { avatars.putAll(it) }

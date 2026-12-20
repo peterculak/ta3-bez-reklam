@@ -29,8 +29,6 @@ internal fun PlayerPageHost() {
     val focus = LocalFocusManager.current
     LaunchedEffect(PlayerPage.open) { if (PlayerPage.open) { focus.clearFocus(); keyboard?.hide() } }
     PagePlayer(shown = PlayerPage.open, bottomInset = 0.dp, loadKey = null, load = {}, tabs = false, acts = true, onLeave = { PlayerPage.close() }) { c, s ->
-        // the list comes once it is known how its rows look, not first one way and then the other
-        val pictures = rememberShowPictures(s.queue)
-        if (pictures != null || s.queue.size == 1) EpisodesSheet(this, c, s, pictures ?: false)
+        WatchSheet(this, c, s)
     }
 }

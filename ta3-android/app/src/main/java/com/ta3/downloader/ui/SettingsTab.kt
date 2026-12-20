@@ -638,7 +638,7 @@ fun RenderStaticSection(
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(YtIcons.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Zdieľať logy", fontWeight = FontWeight.Bold)
                     }

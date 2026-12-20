@@ -15,9 +15,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -152,7 +150,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                     inner()
                 }
             )
-            if (query.isNotEmpty()) Icon(Icons.Default.Close, "Vymazať", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (query.isNotEmpty()) Icon(YtIcons.Close, "Vymazať", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp).clickable { query = ""; focus.requestFocus() })
         }
         }
@@ -215,20 +213,17 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 }
                 if (files.isNotEmpty()) item(key = "h:files") { RowHeading("Stiahnuté", more(files.size)) }
                 items(files.take(few), key = { "f:${it.episodeUrl}" }) { f ->
-                    val named = channelLabel(f)
+                    val face = remember(f) { cardFace(f.showName, f.title, channelLabel(f)) }
                     FeedCard(
-                        remember(f) { downloadedEpisode(f) }, feedTitle(named.substringAfter(" \u2022 ", ""), f.title), named.substringBefore(" \u2022 "),
-                        com.ta3.downloader.channelOf(f.showName)?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(f.showName),
+                        remember(f) { downloadedEpisode(f) }, face.title, face.channel, face.logo,
                         f, null, cards, actions, onLift = null
                     ) { at, _ -> Playback.playFiles(context, files, from = f, open = true, at = at) }
                 }
                 if (episodes.isNotEmpty()) item(key = "h:episodes") { RowHeading("Epizódy", more(episodes.size)) }
                 items(episodes.take(few), key = { "e:${it.first.url}" }) { (e, list, i) ->
-                    val channel = com.ta3.downloader.channelOf(e.showName)
-                    val named = channelLabel(e.showName)
+                    val face = remember(e) { cardFace(e.showName, e.title) }
                     FeedCard(
-                        e, feedTitle(channel?.show(e.showName)?.displayName ?: named.substringAfter(" \u2022 ", ""), e.title),
-                        channel?.label ?: named.substringBefore(" \u2022 "), channel?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(e.showName),
+                        e, face.title, face.channel, face.logo,
                         null, state.activeDownloads[e.url], cards, actions, onLift = null
                     ) { at, address -> Playback.playShow(context, list, state.downloadedFiles, i, at = at, address = address) }
                 }

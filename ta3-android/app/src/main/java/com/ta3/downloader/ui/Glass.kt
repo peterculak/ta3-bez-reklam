@@ -138,11 +138,11 @@ private class GlassPressNode(private val source: InteractionSource, private val 
 
 /** An icon that answers a finger as YouTube's do. */
 @Composable
-fun GlassIcon(icon: ImageVector, said: String?, modifier: Modifier = Modifier, size: Dp = 40.dp, tint: Color = Yt.Light, onClick: () -> Unit) {
+fun GlassIcon(icon: ImageVector, said: String?, modifier: Modifier = Modifier, size: Dp = 40.dp, tint: Color = Yt.Light, glyph: Dp = 24.dp, onClick: () -> Unit) {
     Box(
         modifier.size(size).clip(CircleShape).clickable(remember { MutableInteractionSource() }, GlassPress, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, said, tint = tint, modifier = Modifier.size(24.dp)) }
+    ) { Icon(icon, said, tint = tint, modifier = Modifier.size(glyph)) }
 }
 
 /** One line of a ⋯ menu. */

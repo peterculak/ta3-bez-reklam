@@ -15,6 +15,9 @@ glass `#272727`, menu `#282828`, light `#F1F1F1`. Chosen pill: `#272727` with a 
 - 48 dp of icons above the gesture line's strip; no names.
 - A quick flick up the list slides them down behind the strip, which stays; a quick flick back brings them up. 225 ms,
   cubic-bezier(0.4, 0, 0.2, 1), both ways, starting as the finger lets go.
+- The bar gets lower, its icons don't slide with it: their centre goes half as far as the bar's top line, full size for
+  the first 9 dp of the way, then evenly smaller, nothing left at 31 dp of the 48. The same backwards. (The profile
+  picture is cut off instead; we have none.) After a player closes the bar slides up whole, icons at full size.
 - They moved at 2000 px/s and not at 1500 (ours: 600 dp/s = 1725 px/s). A slow drag moves them neither way, however long.
 - The list runs on to the strip while they are away.
 - Not measured: a flick with the small player open. Ours takes the small player down with the tabs.
@@ -24,7 +27,8 @@ Ground fades in within 100 ms to about 19 % white, drains over 400 ms, with a 1 
 
 ## Player
 - Sheet with 12 dp top corners, the video's colour glowing at its top. Title on one line fading out at the right.
-- Controls: in 190 ms, out 160 ms; time pill bottom left, red bar on the picture's lower edge.
+- Controls: in 190 ms, out 160 ms; time pill bottom left, red bar on the picture's lower edge. In the middle play / pause, on a 56 dp
+  disc of 30 % black; with more videos to go to also previous and next, on 40 dp discs 88 dp to its sides, at 40 % where there is none. The picture darkens from the top: 62 % black there, nothing from 78 % of its height on.
 - Cinema mode only by a swipe down on the text; a swipe on the picture takes it to the corner. The sheet falls faster than
   the picture and fades; the glow over and under the picture comes after.
 
@@ -120,3 +124,42 @@ Measured on the same phone (2026-12-18), not built yet.
 - A drag that began 25 px or more from the line didn't move it. Ours takes a finger from 28 dp above to 12 dp below.
 
 Ours: `CardLine` (Feed.kt) and `seekCard` (CardPreview.kt), the same on every page with picture cards. A card that waits for a tap has the dot too.
+
+## The page under a video (recorded 2026-12-20, YouTube 21.50.522)
+
+**Light of the picture.** Not one colour: the picture itself, far out of focus. Over it (and behind the clock) shine the colours of its
+upper edge, at 34 % of their brightness; under it those of its lower edge, at 26 %. Full for the first 70 dp, then fading, gone at
+278 dp. On the page's sheet it is stronger, colours more than greys, and shorter (gone at 122 dp). It stood still for 10 s while the video played, and was
+another one later. It stays behind the clock while the picture is pulled down, goes in cinema mode, and comes back in about 250 ms
+once the picture is back. Ours: `Backlight.kt`, a frame of the video every 10 s.
+
+**The sheet** is black with that light on its top, which stays while the title and buttons scroll over it. The list is black too while the title
+is in view; all of it turns `#0F0F0F` in the one frame in which the chips start to come, and black again as they start to go. The strip of the gesture line is black and nothing shows under it.
+
+**The list**: pictures from edge to edge, no panel. 36 dp channel circle 12 dp from the left, the title (2 lines) beside it, a grey line
+"channel  when", ⋯ at the right.
+
+**Chips**: none at first. Once the first card is within 57 dp of the picture a row of them comes in under it, and goes at the same place on
+the way back: 50 dp high on `#0F0F0F` with a line under it, rising by its own height while it fades in, 100 ms, the same backwards. Chips
+32 dp high, 8 dp corners, 8 dp apart, 12 dp from the left; the chosen one white. A tap puts the first card of the new list right under the row.
+
+**About the video**: a tap on the title or the line under it. A panel (`#0F0F0F`, 12 dp corners, 40 dp grip, X) comes up over the sheet
+in about 225 ms, slowing down, while the page goes black. Closed: down in 150 ms, the page fades back in over 300 ms.
+
+**A card to the pixel** (font scale 1.5, 2.875 px/dp, from the picture's lower edge; the same video in both apps). Under a video: logo
+35–138 px, title (16 sp) on baselines 94 and 168, grey text (12 sp) on 246 and 312, ⋯ centred 69 px down and 104 px from the right, next
+picture at 421. On Home: title (18 sp) on 96 and 173, logo 232–335, grey text (13.5 sp) on 266 and 341, ⋯ (a 20 dp icon) 104 px from
+the right, the card ends at 399. Ours has the download button left of ⋯, on the same line
+(under the ⋯ the user didn't like it), so titles under a video are 40 dp narrower.
+
+**Icons**: about 20 dp in a 24 dp square, lines 1.8 dp with round ends and corners (`YtIcons.kt`). The buttons under the title are 41 dp
+from one to the next, up to the right edge. A card's ⋯ is level with the first line of its title, its middle 36 dp from the edge.
+
+**Channel pictures** fill their circle: ours are put on their own ground to do so; followed YouTube channels have their real picture and name.
+
+**No way to the top**: no button, and a tap on the chosen chip does nothing.
+
+**Another video tapped**: its picture is in the player and its title under it at once, the list back at the top.
+
+Ours differs: no comments; the chips are Všetko, the show (or Stiahnuté) and the channel; a card has the download button; the panel has the
+date, time, length and size, as our sources give no description.

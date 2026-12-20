@@ -1,0 +1,74 @@
+package com.ta3.downloader.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Icons drawn as YouTube's are (measured 2026-12-20): about 20 dp in a 24 dp square, a line of 1.8 dp with round ends and
+ * corners. Material's have 2 dp lines with sharp corners.
+ */
+object YtIcons {
+    private const val LINE = 1.8f
+
+    /** [lines] are drawn, [solid] is filled (with its corners rounded by the same line). */
+    private fun icon(name: String, lines: String? = null, solid: String? = null, line: Float = LINE, evenOdd: Boolean = false): Lazy<ImageVector> = lazy(LazyThreadSafetyMode.NONE) {
+        val ink = SolidColor(Color.White)
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+            if (solid != null) addPath(
+                addPathNodes(solid), if (evenOdd) PathFillType.EvenOdd else PathFillType.NonZero, fill = ink,
+                stroke = ink, strokeLineWidth = line, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
+            )
+            if (lines != null) addPath(addPathNodes(lines), stroke = ink, strokeLineWidth = line, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        }.build()
+    }
+
+    private const val BELL = "M12 3.2 C8.4 3.2 6.2 5.8 6.2 9.2 V13.2 L4.4 16.2 C4.1 16.8 4.4 17.4 5.1 17.4 H18.9 C19.6 17.4 19.9 16.8 19.6 16.2 L17.8 13.2 V9.2 C17.8 5.8 15.6 3.2 12 3.2 Z"
+    private const val CLAPPER = "M9.8 20.2 C10.3 21 11.1 21.4 12 21.4 C12.9 21.4 13.7 21 14.2 20.2"
+    private const val HOUSE = "M4 10.2 L12 3.4 L20 10.2 V20.4 H14.6 V14.4 H9.4 V20.4 H4 Z"
+    private const val SCREEN = "M4.6 7.2 H19.4 C20.3 7.2 21 7.9 21 8.8 V18.4 C21 19.3 20.3 20 19.4 20 H4.6 C3.7 20 3 19.3 3 18.4 V8.8 C3 7.9 3.7 7.2 4.6 7.2 Z"
+    private const val AERIAL = "M8.4 3.4 L12 7 L15.6 3.4"
+    private const val HUB = "M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12 Z"
+    private const val CUPS = "M3.6 14.4 H6 C6.7 14.4 7.2 14.9 7.2 15.6 V19 C7.2 19.7 6.7 20.2 6 20.2 H5 C4.2 20.2 3.6 19.6 3.6 18.8 Z M20.4 14.4 H18 C17.3 14.4 16.8 14.9 16.8 15.6 V19 C16.8 19.7 17.3 20.2 18 20.2 H19 C19.8 20.2 20.4 19.6 20.4 18.8 Z"
+
+    /** A wheel of six soft teeth, the first one up. */
+    private val wheel: String = (0 until 72).joinToString(" ", postfix = " Z") { i ->
+        val turn = i * 2 * PI / 72
+        val far = 8.6 + 1.1 * cos(6 * turn)
+        "${if (i == 0) "M" else "L"}${(12 + far * sin(turn)).toFloat()} ${(12 - far * cos(turn)).toFloat()}"
+    }
+
+    val Share by icon("share", "M13.8 4.4 L21.4 11.6 L13.8 18.8 V14.9 C8.8 14.7 5.2 15.8 2.7 19.2 C3.2 13 7.2 8.9 13.8 8.4 Z")
+    val Download by icon("download", "M12 3.4 V15.6 M6.6 10.4 L12 15.8 L17.4 10.4 M4.6 20.4 H19.4")
+    val Downloaded by icon("downloaded", "M5.8 10.4 L10.2 14.8 L18.6 5.6 M4.6 20.4 H19.4")
+    val Close by icon("close", "M5.4 5.4 L18.6 18.6 M18.6 5.4 L5.4 18.6")
+    val Search by icon("search", "M17 10.4 A6.8 6.8 0 1 1 3.4 10.4 A6.8 6.8 0 1 1 17 10.4 Z M15.2 15.2 L20.8 20.8")
+    val Bell by icon("bell", "$BELL $CLAPPER")
+    val BellOn by icon("bell on", CLAPPER, BELL)
+    val Sound by icon("sound", "M3.6 15 V12 A8.4 8.4 0 0 1 20.4 12 V15 $CUPS")
+    val Video by icon("video", "M4.6 5.8 H14.4 C15.3 5.8 16 6.5 16 7.4 V16.6 C16 17.5 15.3 18.2 14.4 18.2 H4.6 C3.7 18.2 3 17.5 3 16.6 V7.4 C3 6.5 3.7 5.8 4.6 5.8 Z M16 10.8 L21.2 7.6 V16.4 L16 13.2")
+    val Home by icon("home", HOUSE)
+    val HomeOn by icon("home on", solid = HOUSE)
+    val Tv by icon("tv", "$SCREEN $AERIAL M10.4 11 V16.2 L14.8 13.6 Z")
+    val TvOn by icon("tv on", AERIAL, "$SCREEN M10.4 10.4 V16.8 L15.8 13.6 Z", evenOdd = true, line = 1.2f)
+    val Settings by icon("settings", "$wheel $HUB")
+    val SettingsOn by icon("settings on", solid = "$wheel M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12 Z", evenOdd = true)
+
+    val Down by icon("down", "M5.9 8.9 L12 15 L18.1 8.9")
+    val Up by icon("up", "M5.9 15 L12 8.9 L18.1 15")
+    /** To the whole screen: arrows to two corners. */
+    val Full by icon("full", "M4.2 10.2 V4.2 H10.2 M4.4 4.4 L9.8 9.8 M19.8 13.8 V19.8 H13.8 M19.6 19.6 L14.2 14.2")
+
+    val Play by icon("play", solid = "M6.2 3.6 V20.4 L20.6 12 Z", line = 1.6f)
+    val Pause by icon("pause", solid = "M6.2 4 H8.8 V20 H6.2 Z M15.2 4 H17.8 V20 H15.2 Z", line = 1.6f)
+    val Next by icon("next", "M20.4 4.6 V19.4", "M3.8 4.8 V19.2 L15.4 12 Z", line = 1.9f)
+    val Previous by icon("previous", "M3.6 4.6 V19.4", "M20.2 4.8 V19.2 L8.6 12 Z", line = 1.9f)
+}

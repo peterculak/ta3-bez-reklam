@@ -1,5 +1,6 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.ui.YtIcons
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
@@ -38,7 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -275,7 +275,7 @@ private fun PlayerScreen(c: MediaController, onClose: () -> Unit, onFullscreen: 
         return
     }
 
-    PortraitPlayer(c, snapshot, onClose, onFullscreen, acts = true) { EpisodesSheet(this, c, snapshot, showPictures) }
+    PortraitPlayer(c, snapshot, onClose, onFullscreen, acts = true) { WatchSheet(this, c, snapshot) }
 }
 
 /** Where the cinema-mode swipe goes: each move in px, and the speed (px/s, down positive) on letting go. */
@@ -391,7 +391,7 @@ private fun VideoArea(
                     Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Zavrieť", tint = Color.White) }
+                    IconButton(onClick = onClose) { Icon(YtIcons.Close, "Zavrieť", tint = Color.White) }
                     Spacer(Modifier.weight(1f))
                     VideoAudioButton(picture, touch)
                     val speed = c.playbackParameters.speed
@@ -468,51 +468,6 @@ internal fun readable(text: String): String =
     DATE_IN_TEXT.replace(text.replace(" • ", " · ")) {
         com.ta3.downloader.ui.formatWhen(it.groupValues[1], it.groupValues[2])
     }
-
-/**
- * One episode under the player, YouTube's small card: the picture (176 dp, its length and how far it was watched on it)
- * with the title and one grey line beside it; where all episodes have the same picture, only the words.
- */
-@Composable
-internal fun EpisodeRow(item: MediaItem, playing: Boolean, tick: Int, showPicture: Boolean, onClick: () -> Unit) {
-    val context = LocalContext.current
-    @Suppress("UNUSED_EXPRESSION") tick
-    val finished = PlaybackPositions.isFinished(context, item.mediaId)
-    val resumeAt = PlaybackPositions.resumeAt(context, item.mediaId)
-    val extras = item.mediaMetadata.extras
-    val whenText = extras?.getString(Playback.EXTRA_ABOUT)?.takeIf { it.isNotBlank() }
-        ?: extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable)
-    val seconds = rememberSeconds(item)
-    val status = if (playing) "Prehráva sa" else if (finished) "Pozreté" else null
-    val watched = if (finished) 1f else if (resumeAt > 0 && (seconds ?: 0) > 0) (resumeAt / 1000f / seconds!!).coerceIn(0f, 1f) else 0f
-    // the one that plays takes the colour of its video, as in YouTube's playlist
-    val tones = com.ta3.downloader.ui.playingTones(if (playing) com.ta3.downloader.ui.rememberTint(item.mediaMetadata.artworkUri?.toString()) else null)
-    val light = if (playing) tones.title else com.ta3.downloader.ui.Yt.Light
-    val grey = if (playing) tones.grey else com.ta3.downloader.ui.Yt.Grey
-    val ground = if (playing) Modifier.background(tones.ground) else Modifier
-    val words: @Composable (Modifier) -> Unit = { m ->
-        Column(m) {
-            Text(item.mediaMetadata.title?.toString() ?: "", fontSize = 14.sp, lineHeight = 18.sp, maxLines = 3,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, color = light)
-            val facts = listOfNotNull(status, whenText, seconds?.takeIf { !showPicture }?.let { com.ta3.downloader.ui.formatDuration(it) }).joinToString(" · ")
-            if (facts.isNotEmpty()) Text(facts, Modifier.padding(top = 3.dp), fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = grey)
-        }
-    }
-    if (!showPicture) { words(Modifier.fillMaxWidth().then(ground).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp)); return }
-    Row(Modifier.fillMaxWidth().then(ground).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Box(Modifier.width(168.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface)) {
-            com.ta3.downloader.ui.Picture(item.mediaMetadata.artworkUri, Modifier.fillMaxSize())
-            if (playing) Icon(
-                Icons.Filled.GraphicEq, null, tint = Color.White,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp).size(width = 20.dp, height = 16.dp)
-            ) else seconds?.let { com.ta3.downloader.ui.LengthBadge(formatTime(it * 1000L), Modifier.align(Alignment.BottomEnd)) }
-            if (watched > 0f) com.ta3.downloader.ui.ProgressLine(watched, Modifier.align(Alignment.BottomStart).fillMaxWidth(), onPicture = true)
-        }
-        Spacer(Modifier.width(14.dp))
-        words(Modifier.weight(1f))
-    }
-}
 
 /**
  * Full screen's episodes, Prime style: a row of cards that slides up over the dimmed picture. Tap one to play it;

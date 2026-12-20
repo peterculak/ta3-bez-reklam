@@ -1,5 +1,6 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.ui.YtIcons
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -217,15 +218,15 @@ internal fun TvDiscovery() {
  * is loaded ([item]), and always while one plays, to stop it.
  */
 @Composable
-internal fun TvButton(item: MediaItem?, touch: () -> Unit) {
+internal fun TvButton(item: MediaItem?, touch: () -> Unit, size: androidx.compose.ui.unit.Dp = 48.dp) {
     val device = Tv.device
     var asking by remember { mutableStateOf(false) }
     if (device == null && !Tv.connecting && (Tv.found.isEmpty() || item == null)) return
-    IconButton(onClick = { touch(); asking = true }, modifier = Modifier.size(48.dp)) {
+    IconButton(onClick = { touch(); asking = true }, modifier = Modifier.size(size)) {
         if (Tv.connecting) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
         else Icon(
             if (device != null) Icons.Filled.CastConnected else Icons.Filled.Cast,
-            if (device != null) "Prehráva sa na TV" else "Prehrať na TV", tint = Color.White, modifier = Modifier.size(25.dp)
+            if (device != null) "Prehráva sa na TV" else "Prehrať na TV", tint = Color.White, modifier = Modifier.size(24.dp)
         )
     }
     if (asking) TvDialog { asking = false; touch() }

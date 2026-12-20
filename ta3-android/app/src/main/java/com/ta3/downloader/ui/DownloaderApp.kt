@@ -141,7 +141,9 @@ fun DownloaderApp(viewModel: MainViewModel) {
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
             com.ta3.downloader.player.PlayerPageHost()
             MovieDetailScreen(state, viewModel)
-            com.ta3.downloader.player.PlayerStageHost(LocalBottomBar.current, viewModel::openPlayer)
+            CompositionLocalProvider(com.ta3.downloader.player.LocalWatchFeed provides com.ta3.downloader.player.WatchFeed(state, viewModel)) {
+                com.ta3.downloader.player.PlayerStageHost(LocalBottomBar.current, viewModel::openPlayer)
+            }
             com.ta3.downloader.player.TakeoverHost()
             com.ta3.downloader.player.ScrollWatcher()
             com.ta3.downloader.player.ShortsHost(state, viewModel, LocalBottomBar.current)
@@ -574,10 +576,10 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
 @Composable
 private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (Dest) -> Unit) {
     val items = listOf(
-        Triple(Dest.HOME, "Domov", Icons.Outlined.Home to Icons.Filled.Home),
-        Triple(Dest.CHANNELS, "Kanály", Icons.Outlined.LiveTv to Icons.Filled.LiveTv),
-        Triple(Dest.DOWNLOADED, "Stiahnuté", Icons.Outlined.FileDownload to Icons.Filled.FileDownload),
-        Triple(Dest.SETTINGS, "Nastavenia", Icons.Outlined.Settings to Icons.Filled.Settings)
+        Triple(Dest.HOME, "Domov", YtIcons.Home to YtIcons.HomeOn),
+        Triple(Dest.CHANNELS, "Kanály", YtIcons.Tv to YtIcons.TvOn),
+        Triple(Dest.DOWNLOADED, "Stiahnuté", YtIcons.Download to YtIcons.Download),
+        Triple(Dest.SETTINGS, "Nastavenia", YtIcons.Settings to YtIcons.SettingsOn)
     )
     val ground = MaterialTheme.colorScheme.background
     // one source per tab, shared by what is tapped (over the whole bar) and the pill behind the icon that shows it
@@ -603,7 +605,11 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
                         androidx.compose.animation.Crossfade(selected, animationSpec = Motion.change(), label = "tab") { on -> Icon(if (on) icons.second else icons.first, null, tint = if (on) Yt.Light else Yt.Grey, modifier = m.size(27.dp)) }
                     }
                     // measured on YouTube's: icons 27 dp, their centre 31.6 dp under the bar's top line (not 24)
-                    Box(Modifier.offset(y = 7.8.dp).graphicsLayer { scaleX = grow; scaleY = grow }, contentAlignment = Alignment.Center) {
+                    // as the bar goes down they go half as far, so they stay in the middle of what is left of it, and shrink
+                    Box(Modifier.offset(y = 7.8.dp).graphicsLayer {
+                        translationY = -BottomTabs.HEIGHT.toPx() * BottomTabs.down.value / 2
+                        val s = grow * BottomTabs.iconScale(); scaleX = s; scaleY = s
+                    }, contentAlignment = Alignment.Center) {
                         if (dest == Dest.DOWNLOADED) DownloadsTabIcon(active, icon) else icon(Modifier)
                     }
                 }
@@ -749,7 +755,7 @@ fun EpisodeCard(
                                     Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                                 } else {
                                     IconButton(onClick = onCancelDownload, modifier = Modifier.size(24.dp)) {
-                                        Icon(Icons.Default.Close, contentDescription = "Zrušiť", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                        Icon(YtIcons.Close, contentDescription = "Zrušiť", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -783,7 +789,7 @@ fun EpisodeCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (onShare != null) {
                                 IconButton(onClick = onShare, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Outlined.Share, contentDescription = "Zdieľať", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(YtIcons.Share, contentDescription = "Zdieľať", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             PlayButtons(onPlay, onPlayLocal, downloaded = true)
@@ -793,14 +799,14 @@ fun EpisodeCard(
                 else -> {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onDownload, contentPadding = PaddingValues(start = 0.dp, end = 4.dp)) {
-                            Icon(Icons.Outlined.Download, null, modifier = Modifier.size(18.dp))
+                            Icon(YtIcons.Download, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Stiahnuť", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (onShare != null) {
                                 IconButton(onClick = onShare, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Outlined.Share, contentDescription = "Zdieľať", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(YtIcons.Share, contentDescription = "Zdieľať", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             PlayButtons(onPlay, onPlayLocal, downloaded = false)
@@ -819,7 +825,7 @@ private fun PlayButtons(onPlay: (() -> Unit)?, onPlayLocal: (() -> Unit)?, downl
     Row(verticalAlignment = Alignment.CenterVertically) {
         // 1: stream the video online
         IconButton(onClick = onPlay, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Default.Videocam, contentDescription = "Prehrať video online", tint = MaterialTheme.colorScheme.primary)
+            Icon(YtIcons.Video, contentDescription = "Prehrať video online", tint = MaterialTheme.colorScheme.primary)
         }
         // 2: the downloaded local file (only once it exists)
         IconButton(onClick = { onPlayLocal?.invoke() }, enabled = downloaded && onPlayLocal != null, modifier = Modifier.size(40.dp)) {
@@ -1018,15 +1024,13 @@ private fun DownloadsList(
                         open, onOpen = { onOpenRow(if (it) file.episodeUrl else null) },
                         onDelete = { moved = true; if (active != null) { onOpenRow(null); onCancel(active) } else onDelete(file) },
                         label = if (active != null && active.status != DownloadStatus.FAILED) "Zrušiť" else "Vymazať",
-                        icon = if (active != null && active.status != DownloadStatus.FAILED) Icons.Default.Close else Icons.Outlined.Delete
+                        icon = if (active != null && active.status != DownloadStatus.FAILED) YtIcons.Close else Icons.Outlined.Delete
                     ) {
                         // the same card as on Home; one still coming has no file yet
                         val episode = remember(file) { downloadedEpisode(file) }
-                        val named = remember(file) { channelLabel(file) }
-                        val channelInfo = remember(file.showName) { com.ta3.downloader.channelOf(file.showName) }
+                        val face = remember(file) { cardFace(file.showName, file.title, channelLabel(file)) }
                         FeedCard(
-                            episode, feedTitle(named.substringAfter(" \u2022 ", ""), file.title), named.substringBefore(" \u2022 "),
-                            channelInfo?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(file.showName),
+                            episode, face.title, face.channel, face.logo,
                             file.takeIf { active == null }, active, cards, actions, onLift = null
                         ) { at, _ ->
                             when {

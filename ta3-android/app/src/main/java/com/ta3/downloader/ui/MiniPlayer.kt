@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -88,7 +87,7 @@ fun MiniPlayer(onOpen: () -> Unit) {
                 Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pauza" else "Prehrať")
             }
             IconButton(onClick = { Playback.stop(context) }, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Zavrieť")
+                Icon(YtIcons.Close, contentDescription = "Zavrieť")
             }
         }
     }

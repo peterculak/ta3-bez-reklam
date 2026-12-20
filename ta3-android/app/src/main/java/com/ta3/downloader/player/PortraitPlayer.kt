@@ -1,5 +1,6 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.ui.YtIcons
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -37,15 +38,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -65,7 +57,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,6 +69,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -91,7 +86,6 @@ import kotlinx.coroutines.launch
 
 // Colours and timings measured from a screen recording of Prime Video's player (2026-12-11)
 private val PLAYER_BG = Color(0xFF000000)
-private val SHEET_BG = com.ta3.downloader.ui.Yt.Page
 private val TRACK = Color(0xFF30363B)
 private val PILL_GREY = Color(0xFF33373D)
 // The picture carries on at the finger's speed when let go and eases to a stop, never pausing first: a
@@ -104,6 +98,7 @@ private const val FADE_MS = 200          // the sheet and the bottom strip fadin
 private const val FINGER_TO_PICTURE = 0.46f
 private const val SHEET_AHEAD = 1.1f
 private const val GLOW_MS = 900
+private const val PAGE_LIGHT_MS = 250    // the light behind the clock and on the sheet, once the picture is back
 /** Let go this far on the way, it goes on to cinema mode; nearer, back to the page. */
 private const val CINEMA_FROM = 0.2f
 // the picture may be pulled up to 60 px under the dark band behind the status bar (Prime)
@@ -262,49 +257,6 @@ internal fun rememberPlayerSnapshot(c: MediaController): PlayerSnapshot {
 }
 
 /**
- * The player screen's episodes sheet: the queue. A
- * video found in Hľadať plays alone; the results it was picked from are listed instead.
- */
-@Composable
-internal fun EpisodesSheet(scope: PortraitSheetScope, c: MediaController, s: PlayerSnapshot, showPictures: Boolean) {
-    val context = LocalContext.current
-    val found = Playback.found
-    val address = s.queue.singleOrNull()?.let(Playback::addressOf)
-    val at = remember(found, address) { found.indexOfFirst { it.episode.url == address } }
-    val head: @Composable () -> Unit = { WatchHeader(c, s) }
-    if (at >= 0) {
-        val rows = remember(found) { found.map(Playback::foundItemFor) }
-        val failure by Playback.failure.collectAsState()
-        EpisodesSheet(
-            scope, rows, at, s.tick, showPictures = true, head = head,
-            note = failure?.takeIf { it.id == address }?.let { f ->
-                { com.ta3.downloader.ui.Empty("Video sa nedá prehrať", f.reason ?: "Skúste to o chvíľu znova.", if (f.final) null else ({ Playback.playFound(context, found[at], found) })) }
-            }
-        ) { Playback.playFound(context, found[it], found) }
-    } else EpisodesSheet(scope, s.queue, s.current, s.tick, showPictures, head) { Playback.jumpTo(context, c, it) }
-}
-
-/** [head]: the video itself; [note]: said above the list, which has what comes after the current one first, then the rest. */
-@Composable
-private fun EpisodesSheet(
-    scope: PortraitSheetScope, items: List<MediaItem>, current: Int, tick: Int, showPictures: Boolean,
-    head: @Composable () -> Unit, note: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit
-) {
-    val listState = rememberLazyListState()
-    // the list stays as it is whichever episode is picked: only the highlight moves (as in YouTube's playlist); it is put
-    // back on top only when the queue itself is another
-    LaunchedEffect(items.size, items.firstOrNull()?.mediaId) { listState.scrollToItem(0) }
-    val next = remember(items) { items.indices.toList() }
-    LazyColumn(Modifier.pullsPlayer(listState), state = listState, userScrollEnabled = !scope.focused, contentPadding = PaddingValues(bottom = scope.bottomPadding)) {
-        item(key = "head") { head() }
-        note?.let { item(key = "note") { it() } }
-        items(next.size, key = { "${next[it]}|${items[next[it]].mediaId}" }) { n ->
-            EpisodeRow(items[next[n]], playing = next[n] == current, tick = tick, showPicture = showPictures) { onPick(next[n]) }
-        }
-    }
-}
-
-/**
  * [embedded]: the player is part of a page of the app (Stiahnuté), not a screen of its own: Back and the close
  * button leave cinema mode instead of closing anything; [bound] false lets go of the picture while the page is
  * hidden; [bottomInset] is the app's bottom bar under the sheet, which fades with it ([onSheetAlpha]).
@@ -438,10 +390,17 @@ internal fun PortraitPlayer(
     val onSheetAlphaNow by rememberUpdatedState(onSheetAlpha)
     LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { sheetAlpha() }.collect { onSheetAlphaNow(it) } }
     val glow = animateFloatAsState(if (focused) 1f else 0f, tween(if (focused) GLOW_MS else FADE_MS, easing = LinearEasing), label = "glow")
-    // the colour of what plays, over the sheet's top and around the picture in cinema mode
-    val tint by androidx.compose.animation.animateColorAsState(
-        com.ta3.downloader.ui.rememberTint((coming ?: c.currentMediaItem?.mediaMetadata?.artworkUri ?: emptyPicture)?.toString()) ?: SHEET_BG, tween(GLOW_MS), label = "tint"
-    )
+    // the light of what plays: behind the clock, on the sheet's top, and around the picture in cinema mode
+    var moving by remember { mutableStateOf<android.view.TextureView?>(null) }
+    var online by remember(picture.player) { mutableStateOf<android.view.TextureView?>(null) }
+    val artwork = (coming ?: c.currentMediaItem?.mediaMetadata?.artworkUri ?: emptyPicture)?.toString()
+    val lightFrame = { (online?.takeIf { picture.showing } ?: moving)?.takeIf { it.isAvailable }?.getBitmap(Glow.W, Glow.H) }
+    val light = rememberBacklight(artwork, live = mini?.open != false && playing && (picture.showing || c.videoSize.width > 0) && coming == null, lightFrame)
+    // on the page it is there once the picture rests in its place; pulled down, it stays until cinema mode takes over
+    val resting by remember { derivedStateOf { !focused && p.value < 0.01f } }
+    var lit by remember { mutableStateOf(true) }
+    LaunchedEffect(focused, resting) { if (focused) lit = false else if (resting) lit = true }
+    val pageLight by animateFloatAsState(if (lit) 1f else 0f, tween(if (lit) PAGE_LIGHT_MS else FADE_MS, easing = LinearEasing), label = "page light")
     val stripAlpha by animateFloatAsState(if (focused) 1f else 0f, tween(FADE_MS), label = "strip")
 
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
@@ -520,13 +479,14 @@ internal fun PortraitPlayer(
                     .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                     .drawBehind {
                         drawRect(Color.Black)
-                        drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint, Color.Transparent), endY = 130.dp.toPx()))
+                        light.draw(this, 0f, Glow.SHEET_REACH.toPx(), pageLight) { it.sheet }
                     }
+                    // nothing of the list under the gesture line: YouTube's strip there is black
+                    .drawWithContent { drawContent(); drawRect(Color.Black, androidx.compose.ui.geometry.Offset(0f, size.height - navBottom), androidx.compose.ui.geometry.Size(size.width, navBottom.toFloat())) }
                     .then(if (!focused) Modifier.pointerInput(Unit) {
                         trackPullDown(androidx.compose.ui.input.pointer.PointerEventPass.Main, { true }, sheetPull)
                     } else Modifier)
             ) {
-                Spacer(Modifier.height(14.dp))
                 // the contents: the host's (the player screen's episodes, Stiahnuté's channels and downloads)
                 androidx.compose.runtime.CompositionLocalProvider(LocalSheetPull provides sheetPull) {
                     PortraitSheetScope(focused, dp(navBottom.toFloat()) + bottomInset + 8.dp, { glide(true) }).sheet()
@@ -536,10 +496,9 @@ internal fun PortraitPlayer(
 
         // Cinema mode: the video's colours glow over and under it
         if (glow.value > 0f && controlsOnPage) Box(Modifier.fillMaxSize().graphicsLayer { alpha = glow.value * (1f - small()) }.drawBehind {
-            val top = videoTop(); val reach = videoH * 0.9f
-            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, tint), top - reach, top), size = androidx.compose.ui.geometry.Size(size.width, top))
-            val under = top + videoH
-            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint, Color.Transparent), under, under + reach), androidx.compose.ui.geometry.Offset(0f, under), androidx.compose.ui.geometry.Size(size.width, size.height - under))
+            val top = videoTop(); val reach = Glow.REACH.toPx()
+            light.draw(this, top - reach, reach) { it.over }
+            light.draw(this, top + videoH, reach) { it.under }
         })
 
         // Cinema mode: a tap on the dark screen around the picture shows or hides the controls
@@ -581,7 +540,6 @@ internal fun PortraitPlayer(
                 lifecycle.addObserver(o)
                 onDispose { lifecycle.removeObserver(o) }
             }
-            var moving by remember { mutableStateOf<android.view.TextureView?>(null) }
             val here = bound && pip?.aside != true
             if (mini != null) moving?.let { KeepDrawing(it, mini, playing && c.videoSize.width > 0) }
             AndroidView(
@@ -609,7 +567,7 @@ internal fun PortraitPlayer(
                 coming ?: if (loaded) c.currentMediaItem?.mediaMetadata?.artworkUri else emptyPicture,
                 Modifier.fillMaxSize(), loader = !loaded   // the play button is in the middle
             )
-            OnlinePictureView(picture, mini, playing)
+            OnlinePictureView(picture, mini, playing) { online = it }
             if (mini != null) card?.let { if (it.landed) TakeoverPicture(it) else Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else 1f }.background(Color.Black)) }   // still on its way
             TvLabel(Modifier.align(Alignment.BottomStart))
             // a still picture says why it is one; not in the corner, where it couldn't be read
@@ -621,7 +579,7 @@ internal fun PortraitPlayer(
             if (still != null && said != still) said = still
             val saying by animateFloatAsState(if (still != null) 1f else 0f, com.ta3.downloader.ui.Motion.change(), label = "still")
             if (saying > 0f) PictureLabel(
-                if (said == "Iba zvuk") Icons.Filled.Headphones else null, said,
+                if (said == "Iba zvuk") YtIcons.Sound else null, said,
                 Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = if (small() > 0f) 0f else saying * (1f - controls) }
             )
             if (onPage) BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -642,7 +600,9 @@ internal fun PortraitPlayer(
                 )
             }
             // dimmed while the controls show
-            if (loaded && !floating) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else controls }.background(Color.Black.copy(alpha = 0.45f)))
+            if (loaded && !floating) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else controls }
+                // YouTube's: dark at the top, nothing near the lower edge
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.78f to Color.Transparent)))
             // how far it is, while the controls are hidden (YouTube's thin white line)
             if (loaded && duration > 0 && !floating) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).graphicsLayer { alpha = if (small() > 0f) 0f else 1f - controls }.drawBehind {
                 drawRect(Color.White, alpha = 0.3f)
@@ -653,7 +613,11 @@ internal fun PortraitPlayer(
         }
 
         // the dark band behind the status bar stays on top: the picture slides under it when pulled up too far
-        Box(Modifier.fillMaxWidth().height(dp(statusTop.toFloat())).drawBehind { if (small() == 0f) drawRect(PLAYER_BG, alpha = mini?.alpha?.invoke() ?: 1f) })
+        Box(Modifier.fillMaxWidth().height(dp(statusTop.toFloat())).graphicsLayer { alpha = if (small() == 0f) mini?.alpha?.invoke() ?: 1f else 0f }.clipToBounds().drawBehind {
+            drawRect(PLAYER_BG)
+            if (focused) light.draw(this, videoTop() - Glow.REACH.toPx(), Glow.REACH.toPx(), glow.value) { it.over }
+            light.draw(this, statusTop - Glow.REACH.toPx(), Glow.REACH.toPx(), pageLight) { it.over }
+        })
 
         // they go the moment the picture leaves for the corner
         val overlay = { if (small() > 0f) 0f else controls * (mini?.alpha?.invoke() ?: 1f) }
@@ -665,7 +629,7 @@ internal fun PortraitPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // none where there is nothing to close: Stiahnuté is a tab, not a screen over the app
-                if (onClose != null) IconButton(onClick = { onClose(); if (embedded && focused) glide(false) }) { Icon(if (mini != null && !focused) Icons.Filled.KeyboardArrowDown else Icons.Filled.Close, if (mini != null && !focused) "Zmenšiť" else "Zavrieť", tint = Color.White) }
+                if (onClose != null) IconButton(onClick = { onClose(); if (embedded && focused) glide(false) }) { Icon(if (mini != null && !focused) YtIcons.Down else YtIcons.Close, if (mini != null && !focused) "Zmenšiť" else "Zavrieť", tint = Color.White) }
                 Spacer(Modifier.weight(1f))
                 if (!acts) VideoAudioButton(picture, touch)
                 val speed = c.playbackParameters.speed
@@ -729,7 +693,7 @@ internal fun PortraitPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (duration > 0) Text("${formatTime(position)} / ${formatTime(duration)}", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 8.dp, vertical = 2.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 8.dp, vertical = 4.dp))
                 Spacer(Modifier.weight(1f))
                 if (!acts) {
                     TvButton(c.currentMediaItem, touch)
@@ -737,7 +701,10 @@ internal fun PortraitPlayer(
                     PlayerDownloadButton(c, c.currentMediaItem, touch)
                 }
                 IconButton(onClick = { touch(); onFullscreen(true) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(28.dp))
+                    // two arrows to the corners on a dark disc, as YouTube's
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+                        Icon(YtIcons.Full, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(22.dp))
+                    }
                 }
             }
 
@@ -753,7 +720,7 @@ internal fun PortraitPlayer(
                     .graphicsLayer { alpha = overlay() * curve(p.value, PLAY_AT, PLAY_ALPHA) }
                     .then(pictureDrag),
                 contentAlignment = Alignment.TopCenter
-            ) { PlayRow(c, playing, touch) }
+            ) { PlayRow(c, playing, current, queue.size, touch) }
 
             // bottom strip (cinema): ^, the next episode, the pill; tap or swipe up brings the sheet back
             val strip = overlay() * stripAlpha * ramp(0.5f, 0.5f)
@@ -767,7 +734,7 @@ internal fun PortraitPlayer(
                         .pointerInput(Unit) { detectTapGestures { glide(false) } },
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(Icons.Filled.KeyboardArrowUp, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(30.dp))
+                    Icon(YtIcons.Up, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(30.dp))
                     val line = next?.mediaMetadata?.title?.toString()?.let { "Ďalej: $it" } ?: (c.mediaMetadata.title?.toString() ?: "")
                     Text(line, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
@@ -827,22 +794,22 @@ internal fun PlayerSubscribeButton(item: MediaItem?, touch: () -> Unit) {
     com.ta3.downloader.ui.SubscribeIconButton(subscribed, onClick = { touch(); com.ta3.downloader.Subscriptions.set(context, sub, !subscribed) }, onPicture = true)
 }
 
-/** −10 s · play/pause · +10 s, Prime's sizes: 28 dp icons, a 60 dp grey circle behind play. */
+/**
+ * YouTube's buttons in the middle: play or pause on a 56 dp dark disc and, where there is more than one video, the one before
+ * and the next on 40 dp discs, 88 dp to its sides; pale where there is none. The 10 s either way are a double tap.
+ */
 @Composable
-private fun PlayRow(c: MediaController, playing: Boolean, touch: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { touch(); c.seekBack() }, modifier = Modifier.size(52.dp)) {
-            Icon(Icons.Filled.Replay10, "Späť 10 s", tint = Color.White, modifier = Modifier.size(30.dp))
-        }
-        Box(
-            Modifier.size(60.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f))
-                .clickable { touch(); if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_ENDED) c.seekTo(0); c.play() } },
+private fun PlayRow(c: MediaController, playing: Boolean, current: Int, count: Int, touch: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    Box(modifier.height(60.dp), contentAlignment = Alignment.Center) {
+        @Composable fun Disc(icon: androidx.compose.ui.graphics.vector.ImageVector, said: String, across: Dp, glyph: Dp, x: Dp = 0.dp, there: Boolean = true, onClick: () -> Unit) = Box(
+            Modifier.offset(x = x).size(across).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).clickable(enabled = there) { touch(); onClick() },
             contentAlignment = Alignment.Center
-        ) {
-            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pauza" else "Prehrať", tint = Color.White, modifier = Modifier.size(32.dp))
+        ) { Icon(icon, said, tint = Color.White.copy(alpha = if (there) 1f else 0.4f), modifier = Modifier.size(glyph)) }
+        if (count > 1) Disc(YtIcons.Previous, "Predchádzajúce", 40.dp, 22.dp, (-88).dp, current > 0) { Playback.jumpTo(context, c, current - 1) }
+        Disc(if (playing) YtIcons.Pause else YtIcons.Play, if (playing) "Pauza" else "Prehrať", 56.dp, 36.dp) {
+            if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_ENDED) c.seekTo(0); c.play() }
         }
-        IconButton(onClick = { touch(); c.seekForward() }, modifier = Modifier.size(52.dp)) {
-            Icon(Icons.Filled.Forward10, "Dopredu 10 s", tint = Color.White, modifier = Modifier.size(30.dp))
-        }
+        if (count > 1) Disc(YtIcons.Next, "Ďalšie", 40.dp, 22.dp, 88.dp, current < count - 1) { Playback.jumpTo(context, c, current + 1) }
     }
 }

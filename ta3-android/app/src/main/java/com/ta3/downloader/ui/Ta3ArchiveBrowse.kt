@@ -11,9 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,7 +57,7 @@ private fun Ta3ArchiveShowsGrid(state: UiState, viewModel: MainViewModel) {
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Search, null,
+                Icon(YtIcons.Search, null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(
@@ -77,7 +75,7 @@ private fun Ta3ArchiveShowsGrid(state: UiState, viewModel: MainViewModel) {
                     }
                 )
                 if (state.ta3ShowSearchQuery.isNotEmpty()) {
-                    Icon(Icons.Default.Close, "Vymazať",
+                    Icon(YtIcons.Close, "Vymazať",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp).clickable { viewModel.setTa3ShowSearchQuery("") })
                 }

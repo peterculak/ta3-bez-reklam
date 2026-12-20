@@ -1,5 +1,6 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.ui.YtIcons
 import com.ta3.downloader.isCached
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -39,7 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -416,7 +416,7 @@ private fun BoxScope.Words(v: FoundVideo, channel: YtChannelRef?, downloaded: Bo
         Action("Stiahnuť".takeUnless { downloaded } ?: "Stiahnuté") {
             DownloadState(downloaded, state.activeDownloads[v.episode.url], { vm.startDownload(episode) }, { vm.cancelDownload(v.episode.url) }, onPicture = true)
         }
-        Action("Zdieľať") { GlassIcon(Icons.Outlined.Share, "Zdieľať", size = 44.dp, tint = Color.White) { vm.shareEpisode(context, v.episode) } }
+        Action("Zdieľať") { GlassIcon(YtIcons.Share, "Zdieľať", size = 44.dp, tint = Color.White) { vm.shareEpisode(context, v.episode) } }
         Action("Kanál") { GlassIcon(Icons.Outlined.VideoLibrary, "Otvoriť kanál", size = 44.dp, tint = Color.White.copy(alpha = if (channel != null) 1f else 0.5f), onClick = toChannel) }
     }
 }

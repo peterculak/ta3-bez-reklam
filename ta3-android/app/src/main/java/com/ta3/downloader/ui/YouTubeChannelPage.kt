@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,7 +52,7 @@ fun YouTubeChannelPage(page: YtPage, state: UiState, vm: MainViewModel, modifier
                     PageHeader(avatar, ref.name.ifBlank { "YouTube" }, listOfNotNull(ref.at.ifBlank { null }, page.info?.subscribers).joinToString(" · ").ifBlank { "\u200B" })
                     Spacer(Modifier.height(16.dp))
                     if (rules.isEmpty()) PillButton("Sťahovať nové videá", icon = {
-                        Icon(Icons.Outlined.Download, null, tint = Color.Black, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                        Icon(YtIcons.Download, null, tint = Color.Black, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
                     }) { vm.editYtRule(ref) }
                     else {
                         Text("Sťahuje sa", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Yt.Grey, modifier = Modifier.padding(bottom = 8.dp))

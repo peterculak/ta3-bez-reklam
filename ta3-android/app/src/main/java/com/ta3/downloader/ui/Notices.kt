@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -144,7 +143,7 @@ private fun BottomNotice(notice: Notice?) {
                             color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, lineHeight = 19.sp
                         )
                         IconButton(onClick = n.onClose) {
-                            Icon(Icons.Filled.Close, n.close, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(YtIcons.Close, n.close, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Row(Modifier.align(Alignment.End).padding(end = 4.dp)) {

@@ -1,5 +1,6 @@
 package com.ta3.downloader.player
 
+import com.ta3.downloader.ui.YtIcons
 import android.content.Context
 import android.net.Uri
 import android.view.TextureView
@@ -13,7 +14,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -495,7 +495,7 @@ internal fun Modifier.cardGround(video: CardVideo, picture: String?, chosen: Boo
  */
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.CardSigns(cards: PageCards, video: CardVideo) {
-    if (video.opensSound) PictureLabel(Icons.Filled.Headphones, "Iba zvuk", Modifier.align(Alignment.BottomStart))
+    if (video.opensSound) PictureLabel(YtIcons.Sound, "Iba zvuk", Modifier.align(Alignment.BottomStart))
     val there by animateFloatAsState(if (video.marked && video.goes) 1f else 0f, Motion.ground(), label = "speaker")
     val waits by animateFloatAsState(if (video.marked && !video.goes) 1f else 0f, Motion.ground(), label = "waits")
     if (waits > 0f) androidx.compose.material3.Icon(

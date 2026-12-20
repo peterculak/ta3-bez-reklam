@@ -1,6 +1,6 @@
 package com.ta3.downloader.player
 
-import androidx.compose.animation.animateContentSize
+import com.ta3.downloader.ui.YtIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import com.ta3.downloader.ChannelLogos
 import com.ta3.downloader.Subscriptions
@@ -61,50 +61,62 @@ private fun Modifier.fadesOut() = graphicsLayer { compositingStrategy = Composit
     drawRect(Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - 40.dp.toPx(), endX = size.width), blendMode = BlendMode.DstIn)
 }
 
+/** What is said about the video that plays. */
+internal class WatchFacts(val item: MediaItem) {
+    private val extras = item.mediaMetadata.extras
+    val show = extras?.getString(Playback.EXTRA_SHOW).orEmpty()
+    val channel = channelOf(show)
+    private val onYouTube = com.ta3.downloader.ui.youTubeChannel(show)
+    val logo: Any? = channel?.logo ?: onYouTube?.let { com.ta3.downloader.ui.ChannelPicture(it.channelUrl) } ?: ChannelLogos.fixedLogo(show)
+    val title = item.mediaMetadata.title?.toString().orEmpty()
+    val about = extras?.getString(Playback.EXTRA_ABOUT)?.takeIf { it.isNotBlank() }
+    val date = extras?.getString(Playback.EXTRA_WHEN).orEmpty().substringBefore(" ")
+    val time = extras?.getString(Playback.EXTRA_WHEN).orEmpty().substringAfter(" ", "")
+    val seconds = extras?.getInt(Playback.EXTRA_SECONDS) ?: 0
+    val size = extras?.getLong(Playback.EXTRA_SIZE) ?: 0L
+    val name = channel?.label ?: onYouTube?.displayName ?: item.mediaMetadata.subtitle?.toString()?.let(::readable)?.substringBefore(" · ").orEmpty()
+    val showTitle = channel?.show(show)?.displayName?.takeIf { it != name }
+    /** The grey rest of the line under the title. */
+    val line = listOfNotNull(about?.replace("\n", "  ") ?: com.ta3.downloader.ui.formatWhen(date, time).takeIf { date.isNotBlank() }, showTitle).joinToString("  ")
+}
+
 /**
- * What stands right under the picture, as on YouTube: the title, one line about the video ("viac" opens both up), and
- * the channel with what can be done: subscribe, download, share, play on a TV, picture or sound alone.
+ * What stands right under the picture, as on YouTube: the title, one line about the video (a tap on either opens [onAbout]),
+ * and the channel with what can be done: subscribe, download, share, play on a TV, picture or sound alone.
  */
 @Composable
-internal fun WatchHeader(c: MediaController, s: PlayerSnapshot) {
+internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val item = s.queue.getOrNull(s.current) ?: return
-    val extras = item.mediaMetadata.extras
-    val show = extras?.getString(Playback.EXTRA_SHOW).orEmpty()
-    val channel = remember(show) { channelOf(show) }
-    val about = extras?.getString(Playback.EXTRA_ABOUT)?.takeIf { it.isNotBlank() } ?: extras?.getString(Playback.EXTRA_WHEN)?.takeIf { it.isNotBlank() }?.let(::readable)
-    val showTitle = remember(show) { channel?.show(show)?.displayName }
-    val name = channel?.label ?: item.mediaMetadata.subtitle?.toString()?.let(::readable)?.substringBefore(" · ").orEmpty()
-    var whole by remember(item.mediaId) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(bottom = 14.dp).animateContentSize(Motion.move())) {
-        Column(Modifier.fillMaxWidth().clickable { whole = !whole }.padding(horizontal = 12.dp)) {
+    val facts = remember(item) { WatchFacts(item) }
+    val show = facts.show; val name = facts.name
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp)) {
+        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Podrobnosti", onClick = onAbout).padding(horizontal = 12.dp)) {
             Text(
-                item.mediaMetadata.title?.toString().orEmpty(), fontFamily = TitleFace, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, color = Yt.Light,
-                maxLines = if (whole) Int.MAX_VALUE else 1, softWrap = whole, overflow = TextOverflow.Clip,
-                modifier = Modifier.fillMaxWidth().then(if (whole) Modifier else Modifier.fadesOut())
+                facts.title, fontFamily = TitleFace, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, color = Yt.Light,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.fillMaxWidth().fadesOut()
             )
             Row(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1)
                 Spacer(Modifier.width(8.dp))
-                Text(listOfNotNull(about, showTitle?.takeIf { it != name }).joinToString("  "), fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, maxLines = if (whole) 3 else 1,
-                    softWrap = whole, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).then(if (whole) Modifier else Modifier.fadesOut()))
-                Text(if (whole) "menej" else "viac", fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1)
+                Text(facts.line, fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).fadesOut())
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChannelCircle(channel?.logo ?: ChannelLogos.fixedLogo(show), name, null, 32.dp)
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 1.dp, top = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            ChannelCircle(facts.logo, name, null, 32.dp)
             Spacer(Modifier.width(8.dp))
             val changed by Subscriptions.changes.collectAsState()
             val sub = remember(show) { Subscriptions.of(show) }
             val subscribed = remember(sub, changed) { sub != null && Subscriptions.isSubscribed(context, sub) }
             if (sub != null) SubscribePill(subscribed) { Subscriptions.set(context, sub, !subscribed) }
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            // 41 dp from one to the next, up to the right edge
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 VideoAudioButton(s.picture, {}, small = true)
                 PlayerDownloadButton(c, item, {})
                 val online = remember(item.mediaId, item.localConfiguration?.uri?.scheme) { Playback.downloadOf(item) }
-                if (online != null) GlassIcon(Icons.Outlined.Share, "Zdieľať") { scope.launch { shareVideo(context, Playback.episodeOf(item)) } }
-                TvButton(item) {}
+                if (online != null) GlassIcon(YtIcons.Share, "Zdieľať", size = 41.dp) { scope.launch { shareVideo(context, Playback.episodeOf(item)) } }
+                TvButton(item, {}, 41.dp)
             }
         }
     }
