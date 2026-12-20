@@ -1,0 +1,596 @@
+{
+ "contents": {
+  "richGridRenderer": {
+   "contents": [
+    {
+     "richItemRenderer": {
+      "content": {
+       "lockupViewModel": {
+        "contentImage": {
+         "collectionThumbnailViewModel": {
+          "primaryThumbnail": {
+           "thumbnailViewModel": {
+            "image": {
+             "sources": [
+              {
+               "url": "https://i.ytimg.com/vi/example/hq.jpg",
+               "width": 480,
+               "height": 270
+              }
+             ]
+            },
+            "overlays": [
+             {
+              "thumbnailOverlayBadgeViewModel": {
+               "thumbnailBadges": [
+                {
+                 "thumbnailBadgeViewModel": {
+                  "icon": {
+                   "sources": [
+                    {
+                     "clientResource": {
+                      "imageName": "PLAYLISTS"
+                     }
+                    }
+                   ]
+                  },
+                  "text": "478 videos",
+                  "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT",
+                  "backgroundColor": {
+                   "lightTheme": 1446707,
+                   "darkTheme": 1446707
+                  }
+                 }
+                }
+               ],
+               "position": "S43"
+              }
+             }
+            ],
+            "backgroundColor": {
+             "lightTheme": 2498905,
+             "darkTheme": 2498905
+            }
+           }
+          },
+          "stackColor": {
+           "lightTheme": 7302041,
+           "darkTheme": 8354971
+          }
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Watch later"
+          },
+          "metadata": {
+           "contentMetadataViewModel": {
+            "metadataRows": [
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Private"
+                }
+               },
+               {
+                "text": {
+                 "content": "Playlist"
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Updated yesterday"
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "View full playlist",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 18,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "commandMetadata": {
+                      "webCommandMetadata": {
+                       "url": "/playlist#",
+                       "webPageType": "WEB_PAGE_TYPE_PLAYLIST",
+                       "rootVe": 5754,
+                       "apiUrl": "/youtubei/#"
+                      }
+                     },
+                     "browseEndpoint": {
+                      "browseId": "VLWL"
+                     }
+                    }
+                   }
+                  }
+                 ],
+                 "styleRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 18,
+                   "weightLabel": "S18"
+                  }
+                 ]
+                }
+               }
+              ]
+             }
+            ],
+            "delimiter": " • "
+           }
+          }
+         }
+        },
+        "contentId": "WL",
+        "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST"
+       }
+      }
+     }
+    },
+    {
+     "richItemRenderer": {
+      "content": {
+       "lockupViewModel": {
+        "contentImage": {
+         "collectionThumbnailViewModel": {
+          "primaryThumbnail": {
+           "thumbnailViewModel": {
+            "image": {
+             "sources": [
+              {
+               "url": "https://i.ytimg.com/vi/example/hq.jpg",
+               "width": 480,
+               "height": 270
+              }
+             ]
+            },
+            "overlays": [
+             {
+              "thumbnailOverlayBadgeViewModel": {
+               "thumbnailBadges": [
+                {
+                 "thumbnailBadgeViewModel": {
+                  "icon": {
+                   "sources": [
+                    {
+                     "clientResource": {
+                      "imageName": "PLAYLISTS"
+                     }
+                    }
+                   ]
+                  },
+                  "text": "37 videos",
+                  "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT",
+                  "backgroundColor": {
+                   "lightTheme": 2236723,
+                   "darkTheme": 2236723
+                  }
+                 }
+                }
+               ],
+               "position": "S43"
+              }
+             }
+            ],
+            "backgroundColor": {
+             "lightTheme": 2828607,
+             "darkTheme": 2828607
+            }
+           }
+          },
+          "stackColor": {
+           "lightTheme": 7236505,
+           "darkTheme": 8289435
+          }
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Liked videos"
+          },
+          "metadata": {
+           "contentMetadataViewModel": {
+            "metadataRows": [
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Private"
+                }
+               },
+               {
+                "text": {
+                 "content": "Playlist"
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "View full playlist",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 18,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "commandMetadata": {
+                      "webCommandMetadata": {
+                       "url": "/playlist#",
+                       "webPageType": "WEB_PAGE_TYPE_PLAYLIST",
+                       "rootVe": 5754,
+                       "apiUrl": "/youtubei/#"
+                      }
+                     },
+                     "browseEndpoint": {
+                      "browseId": "VLLL"
+                     }
+                    }
+                   }
+                  }
+                 ],
+                 "styleRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 18,
+                   "weightLabel": "S18"
+                  }
+                 ]
+                }
+               }
+              ]
+             }
+            ],
+            "delimiter": " • "
+           }
+          }
+         }
+        },
+        "contentId": "LL",
+        "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST"
+       }
+      }
+     }
+    },
+    {
+     "richItemRenderer": {
+      "content": {
+       "lockupViewModel": {
+        "contentImage": {
+         "collectionThumbnailViewModel": {
+          "primaryThumbnail": {
+           "thumbnailViewModel": {
+            "image": {
+             "sources": [
+              {
+               "url": "https://i.ytimg.com/vi/example/hq.jpg",
+               "width": 480,
+               "height": 270
+              }
+             ]
+            },
+            "overlays": [
+             {
+              "thumbnailOverlayBadgeViewModel": {
+               "thumbnailBadges": [
+                {
+                 "thumbnailBadgeViewModel": {
+                  "icon": {
+                   "sources": [
+                    {
+                     "clientResource": {
+                      "imageName": "PLAYLISTS"
+                     }
+                    }
+                   ]
+                  },
+                  "text": "2 videos",
+                  "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT",
+                  "backgroundColor": {
+                   "lightTheme": 1450534,
+                   "darkTheme": 1450534
+                  }
+                 }
+                }
+               ],
+               "position": "S43"
+              }
+             }
+            ],
+            "backgroundColor": {
+             "lightTheme": 2373951,
+             "darkTheme": 2373951
+            }
+           }
+          },
+          "stackColor": {
+           "lightTheme": 7048857,
+           "darkTheme": 7769235
+          }
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Recepty"
+          },
+          "metadata": {
+           "contentMetadataViewModel": {
+            "metadataRows": [
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Private"
+                }
+               },
+               {
+                "text": {
+                 "content": "Playlist"
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "View full playlist",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 18,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "commandMetadata": {
+                      "webCommandMetadata": {
+                       "url": "/playlist#",
+                       "webPageType": "WEB_PAGE_TYPE_PLAYLIST",
+                       "rootVe": 5754,
+                       "apiUrl": "/youtubei/#"
+                      }
+                     },
+                     "browseEndpoint": {
+                      "browseId": "VLPLown"
+                     }
+                    }
+                   }
+                  }
+                 ],
+                 "styleRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 18,
+                   "weightLabel": "S18"
+                  }
+                 ]
+                }
+               }
+              ]
+             }
+            ],
+            "delimiter": " • "
+           }
+          }
+         }
+        },
+        "contentId": "PLown",
+        "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST"
+       }
+      }
+     }
+    },
+    {
+     "richItemRenderer": {
+      "content": {
+       "lockupViewModel": {
+        "contentImage": {
+         "collectionThumbnailViewModel": {
+          "primaryThumbnail": {
+           "thumbnailViewModel": {
+            "image": {
+             "sources": [
+              {
+               "url": "https://i.ytimg.com/vi/example/hq.jpg",
+               "width": 480,
+               "height": 270
+              }
+             ]
+            },
+            "overlays": [
+             {
+              "thumbnailOverlayBadgeViewModel": {
+               "thumbnailBadges": [
+                {
+                 "thumbnailBadgeViewModel": {
+                  "icon": {
+                   "sources": [
+                    {
+                     "clientResource": {
+                      "imageName": "PLAYLISTS"
+                     }
+                    }
+                   ]
+                  },
+                  "text": "150 videos",
+                  "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT",
+                  "backgroundColor": {
+                   "lightTheme": 3351854,
+                   "darkTheme": 3351854
+                  }
+                 }
+                }
+               ],
+               "position": "S43"
+              }
+             }
+            ],
+            "backgroundColor": {
+             "lightTheme": 4140858,
+             "darkTheme": 4140858
+            }
+           }
+          },
+          "stackColor": {
+           "lightTheme": 10056075,
+           "darkTheme": 9664138
+          }
+         }
+        },
+        "metadata": {
+         "lockupMetadataViewModel": {
+          "title": {
+           "content": "Koncerty"
+          },
+          "metadata": {
+           "contentMetadataViewModel": {
+            "metadataRows": [
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Filharmónia",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 22,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "commandMetadata": {
+                      "webCommandMetadata": {
+                       "url": "/@filharmonia",
+                       "webPageType": "WEB_PAGE_TYPE_CHANNEL",
+                       "rootVe": 3611,
+                       "apiUrl": "/youtubei/#"
+                      }
+                     },
+                     "browseEndpoint": {
+                      "browseId": "UCfilharmonia",
+                      "canonicalBaseUrl": "/@filharmonia"
+                     }
+                    }
+                   }
+                  }
+                 ],
+                 "styleRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 22,
+                   "weightLabel": "S18"
+                  }
+                 ]
+                }
+               },
+               {
+                "text": {
+                 "content": "Playlist",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 8,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "commandMetadata": {
+                      "webCommandMetadata": {
+                       "url": "/@filharmonia",
+                       "webPageType": "WEB_PAGE_TYPE_CHANNEL",
+                       "rootVe": 3611,
+                       "apiUrl": "/youtubei/#"
+                      }
+                     },
+                     "browseEndpoint": {
+                      "browseId": "UCfilharmonia",
+                      "canonicalBaseUrl": "/@filharmonia"
+                     }
+                    }
+                   }
+                  }
+                 ],
+                 "styleRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 8,
+                   "weightLabel": "S18"
+                  }
+                 ]
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "Updated today"
+                }
+               }
+              ]
+             },
+             {
+              "metadataParts": [
+               {
+                "text": {
+                 "content": "View full playlist",
+                 "commandRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 18,
+                   "onTap": {
+                    "innertubeCommand": {
+                     "commandMetadata": {
+                      "webCommandMetadata": {
+                       "url": "/playlist#",
+                       "webPageType": "WEB_PAGE_TYPE_PLAYLIST",
+                       "rootVe": 5754,
+                       "apiUrl": "/youtubei/#"
+                      }
+                     },
+                     "browseEndpoint": {
+                      "browseId": "VLPLsaved"
+                     }
+                    }
+                   }
+                  }
+                 ],
+                 "styleRuns": [
+                  {
+                   "startIndex": 0,
+                   "length": 18,
+                   "weightLabel": "S18"
+                  }
+                 ]
+                }
+               }
+              ]
+             }
+            ],
+            "delimiter": " • "
+           }
+          }
+         }
+        },
+        "contentId": "PLsaved",
+        "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST"
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}

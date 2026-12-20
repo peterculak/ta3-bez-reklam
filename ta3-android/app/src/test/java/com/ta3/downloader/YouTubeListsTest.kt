@@ -87,6 +87,85 @@ class YouTubeListsTest {
         assertNull(AutoDownloadWorker.firstOf(emptyList(), days))
     }
 
+    // account, history, playlists, playlist_*: the shapes of real answers (2026-12-20), everything personal replaced
+
+    @Test fun accountSaysWhoIsSignedIn() {
+        assertEquals(YtAccount("Jana Nováková", "@jana", "https://yt3.ggpht.com/example=s256-c-k-c0x00ffffff-no-rj"), YouTubeLists.accountIn(saved("account")))
+        assertNull(YouTubeLists.accountIn(saved("signed_out")))
+        assertEquals("https://yt3/a", YouTubeLists.larger("https://yt3/a"))
+    }
+
+    @Test fun historyIsReadByDays() {
+        val sunday = java.time.LocalDate.parse("2026-12-20")
+        val days = YouTubeLists.daysIn(saved("history"), sunday)
+        // the last heading there has no videos yet: they come with the next page
+        assertEquals(listOf(sunday, sunday.minusDays(1)), days.map { it.day })
+        assertEquals(listOf(2, 2), days.map { it.videos.size })
+        assertEquals("each day's Shorts stay with it", listOf(2, 2), days.map { it.shorts.size })
+        assertTrue(days.all { d -> d.shorts.all { it.short } && d.videos.all { it.shorts.isEmpty() } })
+        val first = days[0].videos[0]
+        assertEquals("Kanál 1", first.channel)
+        assertEquals("Kanál 1", first.episode.showName)
+        assertNull("the history has no link to the channel", first.from)
+        assertNotNull(first.avatar)
+        assertTrue(first.episode.durationSeconds > 0)
+        assertTrue(days.flatMap { it.videos }.mapNotNull { it.seen }.run { isNotEmpty() && all { it in 10..100 } })
+        assertEquals("NEXT", YouTubeLists.continuationIn(saved("history")))
+    }
+
+    @Test fun headingOfTheHistoryIsADay() {
+        val sunday = java.time.LocalDate.parse("2026-12-20")
+        fun day(heading: String, today: java.time.LocalDate = sunday) = YouTubeLists.dayOf(heading, today)?.toString()
+        assertEquals("2026-12-18", day("Friday"))
+        assertEquals("2026-12-14", day("Monday"))
+        assertEquals("a week ago, never today", "2026-12-13", day("Sunday"))
+        assertEquals("2026-12-13", day("Dec 13"))
+        assertEquals("2025-12-31", day("Dec 31"))
+        assertEquals("2024-03-05", day("Mar 5, 2024"))
+        assertEquals("2024-02-29", day("Feb 29"))
+        assertNull(day("Something else"))
+        assertNull(YouTubeLists.dayOf(null, sunday))
+    }
+
+    @Test fun libraryGivesOwnAndSavedPlaylists() {
+        val all = YouTubeLists.playlistsIn(saved("playlists"))
+        assertEquals(listOf("WL", "LL", "PLown", "PLsaved"), all.map { it.id })
+        assertEquals(listOf("Pozrieť neskôr", "Páči sa mi to", "Recepty", "Koncerty"), all.map { it.title })
+        assertEquals(listOf(478, 37, 2, 150), all.map { it.count })
+        assertEquals(listOf(null, null, null, YtChannelRef("UCfilharmonia", "Filharmónia", "@filharmonia")), all.map { it.owner })
+        assertTrue(all.all { it.picture!!.startsWith("https://") })
+        assertTrue("a playlist isn't a video", YouTubeLists.videosIn(saved("playlists")).isEmpty())
+    }
+
+    @Test fun playlistGivesItsVideos() {
+        val videos = YouTubeLists.videosIn(saved("playlist_long"))
+        assertEquals(listOf("Pozreté", "Nepozreté", "Bez kanála"), videos.map { it.episode.title })
+        assertEquals(YtChannelRef("UCkanal", "Kanál", "@kanal"), videos[0].from)
+        assertNotNull(videos[0].seen); assertNull(videos[1].seen)
+        assertNull(videos[2].from)
+        assertTrue(videos.all { it.episode.durationSeconds > 0 && it.published!!.endsWith("ago") && !it.live && !it.short })
+        assertEquals("NEXT", YouTubeLists.playlistContinuationIn(saved("playlist_long")))
+    }
+
+    /** The newer shape of a playlist: cards, and two continuations, of which the second brings recommendations. */
+    @Test fun playlistOfCardsGoesOnWithItsOwnVideos() {
+        fun card(id: String, type: String) = """{"lockupViewModel":{"contentId":"$id","contentType":"LOCKUP_CONTENT_TYPE_$type","metadata":{"lockupMetadataViewModel":{"title":{"content":"$id"}}}}}"""
+        fun next(token: String) = """{"continuationItemViewModel":{"trigger":"x","continuationCommand":{"innertubeCommand":{"commandMetadata":{},"continuationCommand":{"token":"$token","request":"CONTINUATION_REQUEST_TYPE_BROWSE"}}}}}"""
+        val first = JsonParser.parseString("""{"contents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[${card("a", "VIDEO")},${card("b", "SHORT")},${next("OWN")}]}},${next("RECOMMENDED")}]}}}""").asJsonObject
+        assertEquals("OWN", YouTubeLists.playlistContinuationIn(first))
+        assertEquals(listOf("a" to false, "b" to true), YouTubeLists.videosIn(first, allShorts = true).map { it.episode.title to it.short })
+        assertEquals("elsewhere as before", listOf("a"), YouTubeLists.videosIn(first).map { it.episode.title })
+        fun later(more: String) = JsonParser.parseString("""{"contents":{},"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[${card("c", "VIDEO")}$more]}}]}""").asJsonObject
+        assertEquals("THIRD", YouTubeLists.playlistContinuationIn(later("," + next("THIRD"))))
+        assertNull(YouTubeLists.playlistContinuationIn(later("")))
+    }
+
+    /** Under a whole playlist YouTube has a continuation that brings recommendations. */
+    @Test fun shortPlaylistHasNoNextPage() {
+        assertEquals("EMPTY", YouTubeLists.continuationIn(saved("playlist_short")))
+        assertNull(YouTubeLists.playlistContinuationIn(saved("playlist_short")))
+    }
+
     @Test fun signedOutAnswerHasNothing() {
         assertTrue(YouTubeLists.videosIn(saved("signed_out")).isEmpty())
         assertNull(YouTubeLists.continuationIn(saved("signed_out")))

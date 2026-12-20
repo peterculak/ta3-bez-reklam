@@ -11,7 +11,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 1 | Read YouTube account data | Opus | – | done | feat/vy 6124222 |
 | 2 | Vy page | Sonnet | 1 | done | feat/vy 68adbe3 |
 | 3 | Bottom bar with the avatar | Sonnet | 2 | done | feat/vy (commit below) |
-| – | *Release 1: tasks 1–3* | | 3 | todo | |
+| – | *Release 1: tasks 1–3* | | 3 | done | main bb466cb |
 | 4 | Live stream check | Opus | – | done | feat/nazivo c4b9343 |
 | 5 | What's on now | Sonnet | 4 | done | feat/nazivo 519bc5d |
 | 6 | Live in the player | Opus | 4 | done | feat/nazivo b5ba969 |

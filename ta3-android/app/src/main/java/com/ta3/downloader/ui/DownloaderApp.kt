@@ -288,6 +288,7 @@ private fun screenOf(st: UiState): Screen {
         // which show is open, so opening another one is a new screen (not a switch back to the old page)
         page = when {
             st.dest == Dest.SEARCH -> if (st.searchOnYouTube) "youtube" else null
+            st.dest == Dest.VY -> st.vyPage
             channel == Tab.JOJ -> st.jojSelectedShow?.id?.toString()
             channel == Tab.TA3_ARCHIVE -> st.ta3SelectedShow?.slug
             !st.showOpen -> if (channel == Tab.YOUTUBE) st.ytPage?.key else null
@@ -462,7 +463,7 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                     saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }
                 }
                 // dark band behind the status bar so scrolled content never runs under the clock (channels' and shows' pages have a picture there)
-                if (layer.screen.channel == null && layer.screen.dest != Dest.HOME) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
+                if (layer.screen.channel == null && layer.screen.dest != Dest.HOME && !(layer.screen.dest == Dest.VY && layer.screen.page == null)) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
             }
             layer.flight?.let { f -> key(f) { FlightHost(f, Modifier.zIndex(layer.z + 0.5f), way = { layer.shown }, fade = { layer.alpha }) } }
         }
@@ -527,6 +528,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             )
         }
         Dest.NAZIVO -> NazivoScreen(state, viewModel, pad)
+        Dest.VY -> VyScreen(state, viewModel, pad)
         Dest.SEARCH -> SearchScreen(state, viewModel, pad, onYouTube = state.searchOnYouTube)
         Dest.SETTINGS -> Column(pad) {
             LibraryTitle("Nastavenia")
@@ -581,8 +583,10 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
         Triple(Dest.CHANNELS, "Kanály", YtIcons.Tv to YtIcons.TvOn),
         Triple(Dest.NAZIVO, "Naživo", YtIcons.Live to YtIcons.LiveOn),
         Triple(Dest.DOWNLOADED, "Stiahnuté", YtIcons.Download to YtIcons.Download),
-        Triple(Dest.SETTINGS, "Nastavenia", YtIcons.Settings to YtIcons.SettingsOn)
+        Triple(Dest.VY, "Vy", YtIcons.Person to YtIcons.PersonOn)
     )
+    val signedIn by YouTubeAccount.isSignedIn.collectAsState()
+    val profile by YouTubeAccount.profile.collectAsState()
     val ground = MaterialTheme.colorScheme.background
     // one source per tab, shared by what is tapped (over the whole bar) and the pill behind the icon that shows it
     val sources = remember { items.map { androidx.compose.foundation.interaction.MutableInteractionSource() } }
@@ -603,8 +607,10 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
                     Modifier.weight(1f).fillMaxHeight(),
                     contentAlignment = Alignment.Center
                 ) {
+                    val picture = if (dest == Dest.VY) profile?.picture?.takeIf { signedIn }?.let { android.net.Uri.fromFile(it).toString() } else null
                     val icon = @Composable { m: Modifier ->
-                        androidx.compose.animation.Crossfade(selected, animationSpec = Motion.change(), label = "tab") { on -> Icon(if (on) icons.second else icons.first, null, tint = if (on) Yt.Light else Yt.Grey, modifier = m.size(27.dp)) }
+                        if (picture != null) AvatarTab(picture, selected, m)
+                        else androidx.compose.animation.Crossfade(selected, animationSpec = Motion.change(), label = "tab") { on -> Icon(if (on) icons.second else icons.first, null, tint = if (on) Yt.Light else Yt.Grey, modifier = m.size(27.dp)) }
                     }
                     // measured on YouTube's: icons 27 dp, their centre 31.6 dp under the bar's top line (not 24)
                     // as the bar goes down they go half as far, so they stay in the middle of what is left of it, and shrink
@@ -628,6 +634,20 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
                 .clickable(enabled = BottomTabs.down.value < 0.5f, interactionSource = sources[items.indexOfFirst { it.first == dest }], indication = null) { onGo(dest) })
         }
     }
+    }
+}
+
+/**
+ * Vy as the signed-in user's round picture, as in YouTube's bar (measured on the phone 2026-12-20, 460 dpi): 24 dp across, the
+ * picture alone when not current; current, a white ring of 2 dp, a 1 dp gap and the picture shrunk to 18 dp inside it.
+ */
+@Composable
+private fun AvatarTab(picture: String, selected: Boolean, modifier: Modifier = Modifier) {
+    val ring by androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0f, Motion.change(), label = "avatarRing")
+    Box(modifier.size(24.dp).drawBehind {
+        if (ring > 0f) drawCircle(Yt.Light.copy(alpha = ring), radius = size.minDimension / 2 - 1.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+    }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size((24 - 6 * ring).dp).clip(CircleShape).background(Yt.Glass)) { Picture(picture, Modifier.fillMaxSize()) }
     }
 }
 

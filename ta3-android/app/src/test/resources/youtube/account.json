@@ -1,0 +1,31 @@
+{
+ "actions": [
+  {
+   "openPopupAction": {
+    "popup": {
+     "multiPageMenuRenderer": {
+      "header": {
+       "activeAccountHeaderRenderer": {
+        "accountName": {
+         "simpleText": "Jana Nováková"
+        },
+        "accountPhoto": {
+         "thumbnails": [
+          {
+           "url": "https://yt3.ggpht.com/example=s108-c-k-c0x00ffffff-no-rj",
+           "width": 108,
+           "height": 108
+          }
+         ]
+        },
+        "channelHandle": {
+         "simpleText": "@jana"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}

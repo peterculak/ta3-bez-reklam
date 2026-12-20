@@ -1,0 +1,662 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "itemSectionRenderer": {
+           "contents": [
+            {
+             "reelShelfRenderer": {
+              "items": [
+               {
+                "shortsLockupViewModel": {
+                 "onTap": {
+                  "innertubeCommand": {
+                   "reelWatchEndpoint": {
+                    "videoId": "video000001",
+                    "thumbnail": {
+                     "thumbnails": [
+                      {
+                       "url": "https://i.ytimg.com/vi/example/tall.jpg",
+                       "width": 1080,
+                       "height": 1920
+                      }
+                     ]
+                    }
+                   }
+                  }
+                 },
+                 "overlayMetadata": {
+                  "primaryText": {
+                   "content": "Krátke 1"
+                  }
+                 }
+                }
+               },
+               {
+                "shortsLockupViewModel": {
+                 "onTap": {
+                  "innertubeCommand": {
+                   "reelWatchEndpoint": {
+                    "videoId": "video000002",
+                    "thumbnail": {
+                     "thumbnails": [
+                      {
+                       "url": "https://i.ytimg.com/vi/example/tall.jpg",
+                       "width": 1080,
+                       "height": 1920
+                      }
+                     ]
+                    }
+                   }
+                  }
+                 },
+                 "overlayMetadata": {
+                  "primaryText": {
+                   "content": "Krátke 2"
+                  }
+                 }
+                }
+               }
+              ]
+             }
+            },
+            {
+             "lockupViewModel": {
+              "contentImage": {
+               "thumbnailViewModel": {
+                "image": {
+                 "sources": [
+                  {
+                   "url": "https://i.ytimg.com/vi/example/hq.jpg",
+                   "width": 336,
+                   "height": 188
+                  }
+                 ]
+                },
+                "overlays": [
+                 {
+                  "thumbnailBottomOverlayViewModel": {
+                   "progressBar": {
+                    "thumbnailOverlayProgressBarViewModel": {
+                     "startPercent": 100
+                    }
+                   },
+                   "badges": [
+                    {
+                     "thumbnailBadgeViewModel": {
+                      "text": "1:27",
+                      "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+                     }
+                    }
+                   ]
+                  }
+                 }
+                ]
+               }
+              },
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "metadata": {
+               "lockupMetadataViewModel": {
+                "title": {
+                 "content": "Video 1"
+                },
+                "image": {
+                 "decoratedAvatarViewModel": {
+                  "avatar": {
+                   "avatarViewModel": {
+                    "image": {
+                     "sources": [
+                      {
+                       "url": "https://yt3.ggpht.com/example=s68-c-k",
+                       "width": 68,
+                       "height": 68
+                      }
+                     ]
+                    },
+                    "avatarImageSize": "S13"
+                   }
+                  }
+                 }
+                },
+                "metadata": {
+                 "contentMetadataViewModel": {
+                  "metadataRows": [
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "content": "Kanál 1"
+                      }
+                     },
+                     {
+                      "text": {
+                       "content": "130K views"
+                      }
+                     }
+                    ],
+                    "lockupContentMetadataRowExtension": {
+                     "contentType": "METADATA_ROW_CONTENT_TYPE_BYLINE"
+                    }
+                   }
+                  ],
+                  "delimiter": " • "
+                 }
+                }
+               }
+              },
+              "contentId": "video000003"
+             }
+            },
+            {
+             "lockupViewModel": {
+              "contentImage": {
+               "thumbnailViewModel": {
+                "image": {
+                 "sources": [
+                  {
+                   "url": "https://i.ytimg.com/vi/example/hq.jpg",
+                   "width": 336,
+                   "height": 188
+                  }
+                 ]
+                },
+                "overlays": [
+                 {
+                  "thumbnailBottomOverlayViewModel": {
+                   "progressBar": {
+                    "thumbnailOverlayProgressBarViewModel": {
+                     "startPercent": 86
+                    }
+                   },
+                   "badges": [
+                    {
+                     "thumbnailBadgeViewModel": {
+                      "text": "26:37",
+                      "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+                     }
+                    }
+                   ]
+                  }
+                 }
+                ]
+               }
+              },
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "metadata": {
+               "lockupMetadataViewModel": {
+                "title": {
+                 "content": "Video 2"
+                },
+                "image": {
+                 "decoratedAvatarViewModel": {
+                  "avatar": {
+                   "avatarViewModel": {
+                    "image": {
+                     "sources": [
+                      {
+                       "url": "https://yt3.ggpht.com/example=s68-c-k",
+                       "width": 68,
+                       "height": 68
+                      }
+                     ]
+                    },
+                    "avatarImageSize": "S13"
+                   }
+                  }
+                 }
+                },
+                "metadata": {
+                 "contentMetadataViewModel": {
+                  "metadataRows": [
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "content": "Kanál 2",
+                       "styleRuns": [
+                        {
+                         "startIndex": 17,
+                         "styleRunExtensions": {
+                          "styleRunColorMapExtension": {
+                           "colorMap": [
+                            {
+                             "key": "S25",
+                             "value": 4289374890
+                            },
+                            {
+                             "key": "S26",
+                             "value": 4284506208
+                            }
+                           ]
+                          }
+                         }
+                        }
+                       ],
+                       "attachmentRuns": [
+                        {
+                         "startIndex": 17,
+                         "length": 0,
+                         "element": {
+                          "type": {
+                           "imageType": {
+                            "image": {
+                             "sources": [
+                              {
+                               "clientResource": {
+                                "imageName": "CHECK_CIRCLE_FILLED"
+                               },
+                               "width": 14,
+                               "height": 14
+                              }
+                             ]
+                            }
+                           }
+                          },
+                          "properties": {
+                           "layoutProperties": {
+                            "height": {
+                             "value": 14,
+                             "unit": "S20"
+                            },
+                            "width": {
+                             "value": 14,
+                             "unit": "S20"
+                            },
+                            "margin": {
+                             "left": {
+                              "value": 4,
+                              "unit": "S20"
+                             }
+                            }
+                           }
+                          }
+                         },
+                         "alignment": "S25"
+                        }
+                       ]
+                      }
+                     },
+                     {
+                      "text": {
+                       "content": "512K views"
+                      }
+                     }
+                    ],
+                    "lockupContentMetadataRowExtension": {
+                     "contentType": "METADATA_ROW_CONTENT_TYPE_BYLINE"
+                    }
+                   }
+                  ],
+                  "delimiter": " • "
+                 }
+                }
+               }
+              },
+              "contentId": "video000004"
+             }
+            }
+           ],
+           "header": {
+            "itemSectionHeaderRenderer": {
+             "title": {
+              "runs": [
+               {
+                "text": "Today"
+               }
+              ]
+             }
+            }
+           }
+          }
+         },
+         {
+          "itemSectionRenderer": {
+           "contents": [
+            {
+             "reelShelfRenderer": {
+              "items": [
+               {
+                "shortsLockupViewModel": {
+                 "onTap": {
+                  "innertubeCommand": {
+                   "reelWatchEndpoint": {
+                    "videoId": "video000005",
+                    "thumbnail": {
+                     "thumbnails": [
+                      {
+                       "url": "https://i.ytimg.com/vi/example/tall.jpg",
+                       "width": 1080,
+                       "height": 1920
+                      }
+                     ]
+                    }
+                   }
+                  }
+                 },
+                 "overlayMetadata": {
+                  "primaryText": {
+                   "content": "Krátke 5"
+                  }
+                 }
+                }
+               },
+               {
+                "shortsLockupViewModel": {
+                 "onTap": {
+                  "innertubeCommand": {
+                   "reelWatchEndpoint": {
+                    "videoId": "video000006",
+                    "thumbnail": {
+                     "thumbnails": [
+                      {
+                       "url": "https://i.ytimg.com/vi/example/tall.jpg",
+                       "width": 1080,
+                       "height": 1920
+                      }
+                     ]
+                    }
+                   }
+                  }
+                 },
+                 "overlayMetadata": {
+                  "primaryText": {
+                   "content": "Krátke 6"
+                  }
+                 }
+                }
+               }
+              ]
+             }
+            },
+            {
+             "lockupViewModel": {
+              "contentImage": {
+               "thumbnailViewModel": {
+                "image": {
+                 "sources": [
+                  {
+                   "url": "https://i.ytimg.com/vi/example/hq.jpg",
+                   "width": 336,
+                   "height": 188
+                  }
+                 ]
+                },
+                "overlays": [
+                 {
+                  "thumbnailBottomOverlayViewModel": {
+                   "progressBar": {
+                    "thumbnailOverlayProgressBarViewModel": {
+                     "startPercent": 100
+                    }
+                   },
+                   "badges": [
+                    {
+                     "thumbnailBadgeViewModel": {
+                      "text": "1:30:54",
+                      "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+                     }
+                    }
+                   ]
+                  }
+                 }
+                ]
+               }
+              },
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "metadata": {
+               "lockupMetadataViewModel": {
+                "title": {
+                 "content": "Video 1"
+                },
+                "image": {
+                 "decoratedAvatarViewModel": {
+                  "avatar": {
+                   "avatarViewModel": {
+                    "image": {
+                     "sources": [
+                      {
+                       "url": "https://yt3.ggpht.com/example=s68-c-k",
+                       "width": 68,
+                       "height": 68
+                      }
+                     ]
+                    },
+                    "avatarImageSize": "S13"
+                   }
+                  }
+                 }
+                },
+                "metadata": {
+                 "contentMetadataViewModel": {
+                  "metadataRows": [
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "content": "Kanál 1"
+                      }
+                     },
+                     {
+                      "text": {
+                       "content": "28K views"
+                      }
+                     }
+                    ],
+                    "lockupContentMetadataRowExtension": {
+                     "contentType": "METADATA_ROW_CONTENT_TYPE_BYLINE"
+                    }
+                   }
+                  ],
+                  "delimiter": " • "
+                 }
+                }
+               }
+              },
+              "contentId": "video000007"
+             }
+            },
+            {
+             "lockupViewModel": {
+              "contentImage": {
+               "thumbnailViewModel": {
+                "image": {
+                 "sources": [
+                  {
+                   "url": "https://i.ytimg.com/vi/example/hq.jpg",
+                   "width": 336,
+                   "height": 188
+                  }
+                 ]
+                },
+                "overlays": [
+                 {
+                  "thumbnailBottomOverlayViewModel": {
+                   "progressBar": {
+                    "thumbnailOverlayProgressBarViewModel": {
+                     "startPercent": 42
+                    }
+                   },
+                   "badges": [
+                    {
+                     "thumbnailBadgeViewModel": {
+                      "text": "44:54",
+                      "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT"
+                     }
+                    }
+                   ]
+                  }
+                 }
+                ]
+               }
+              },
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "metadata": {
+               "lockupMetadataViewModel": {
+                "title": {
+                 "content": "Video 2"
+                },
+                "image": {
+                 "decoratedAvatarViewModel": {
+                  "avatar": {
+                   "avatarViewModel": {
+                    "image": {
+                     "sources": [
+                      {
+                       "url": "https://yt3.ggpht.com/example=s68-c-k",
+                       "width": 68,
+                       "height": 68
+                      }
+                     ]
+                    },
+                    "avatarImageSize": "S13"
+                   }
+                  }
+                 }
+                },
+                "metadata": {
+                 "contentMetadataViewModel": {
+                  "metadataRows": [
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "content": "Kanál 2",
+                       "styleRuns": [
+                        {
+                         "startIndex": 17,
+                         "styleRunExtensions": {
+                          "styleRunColorMapExtension": {
+                           "colorMap": [
+                            {
+                             "key": "S25",
+                             "value": 4289374890
+                            },
+                            {
+                             "key": "S26",
+                             "value": 4284506208
+                            }
+                           ]
+                          }
+                         }
+                        }
+                       ],
+                       "attachmentRuns": [
+                        {
+                         "startIndex": 17,
+                         "length": 0,
+                         "element": {
+                          "type": {
+                           "imageType": {
+                            "image": {
+                             "sources": [
+                              {
+                               "clientResource": {
+                                "imageName": "CHECK_CIRCLE_FILLED"
+                               },
+                               "width": 14,
+                               "height": 14
+                              }
+                             ]
+                            }
+                           }
+                          },
+                          "properties": {
+                           "layoutProperties": {
+                            "height": {
+                             "value": 14,
+                             "unit": "S20"
+                            },
+                            "width": {
+                             "value": 14,
+                             "unit": "S20"
+                            },
+                            "margin": {
+                             "left": {
+                              "value": 4,
+                              "unit": "S20"
+                             }
+                            }
+                           }
+                          }
+                         },
+                         "alignment": "S25"
+                        }
+                       ]
+                      }
+                     },
+                     {
+                      "text": {
+                       "content": "34K views"
+                      }
+                     }
+                    ],
+                    "lockupContentMetadataRowExtension": {
+                     "contentType": "METADATA_ROW_CONTENT_TYPE_BYLINE"
+                    }
+                   }
+                  ],
+                  "delimiter": " • "
+                 }
+                }
+               }
+              },
+              "contentId": "video000008"
+             }
+            }
+           ],
+           "header": {
+            "itemSectionHeaderRenderer": {
+             "title": {
+              "runs": [
+               {
+                "text": "Yesterday"
+               }
+              ]
+             }
+            }
+           }
+          }
+         },
+         {
+          "itemSectionRenderer": {
+           "header": {
+            "itemSectionHeaderRenderer": {
+             "title": {
+              "simpleText": "Dec 13"
+             }
+            }
+           }
+          }
+         },
+         {
+          "continuationItemRenderer": {
+           "trigger": "S34",
+           "continuationEndpoint": {
+            "commandMetadata": {
+             "webCommandMetadata": {
+              "sendPost": true,
+              "apiUrl": "/youtubei/#"
+             }
+            },
+            "continuationCommand": {
+             "token": "NEXT",
+             "request": "CONTINUATION_REQUEST_TYPE_BROWSE"
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}
