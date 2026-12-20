@@ -12,8 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -38,10 +36,9 @@ import com.ta3.downloader.player.Playback
 import com.ta3.downloader.player.cardsPage
 import kotlinx.coroutines.launch
 
-/** YouTube's pills: the user's own two lists, the channels they follow, and what the app downloads by itself. */
-private enum class YtView(val label: String, val feed: YtFeed? = null) {
-    HOME(YtFeed.HOME.label, YtFeed.HOME), SUBSCRIPTIONS(YtFeed.SUBSCRIPTIONS.label, YtFeed.SUBSCRIPTIONS),
-    FOLLOWED("Odoberané kanály"), DOWNLOADING("Sťahované")
+/** YouTube's pills: the user's own two lists. The followed channels and what is downloaded live on Vy. */
+private enum class YtView(val feed: YtFeed) {
+    HOME(YtFeed.HOME), SUBSCRIPTIONS(YtFeed.SUBSCRIPTIONS)
 }
 
 /** The cards' actions for videos of YouTube: the round picture opens the channel, ⋯ also sets up its downloading. */
@@ -75,8 +72,8 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
     LaunchedEffect(signedIn, view) {
         if (!signedIn) return@LaunchedEffect
-        view.feed?.let { vm.loadYtFeed(it) }
-        if (view != YtView.DOWNLOADING) vm.loadYtSubscriptions()
+        vm.loadYtFeed(view.feed)
+        vm.loadYtSubscriptions()
     }
     val lists = YtView.entries.associateWith { LocalScroll.current.list("youtube:${it.name}") }
     val list = lists.getValue(view)
@@ -91,31 +88,28 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
     val top = with(density) { statusTop.toDp() } + HEADER
     val backdrop = rememberBackdrop()
     val cards = com.ta3.downloader.player.rememberPageCards(list).also { it.counts = view != YtView.HOME }
-    val found = view.feed?.let { state.ytFeeds[it] } ?: FoundResults(loading = true)
+    val found = state.ytFeeds[view.feed] ?: FoundResults(loading = true)
     val actions = youTubeActions(vm, found.videos)
-    var filter by rememberSaveable { mutableStateOf("") }
-    val refreshing = if (view == YtView.FOLLOWED) state.ytFollowedLoading && state.ytFollowed.isNotEmpty() else found.loading && found.videos.isNotEmpty() && state.ytRefreshing
+    val refreshing = found.loading && found.videos.isNotEmpty() && state.ytRefreshing
     RefreshBox(
-        refreshing && view != YtView.DOWNLOADING, { view.feed?.let { vm.loadYtFeed(it, again = true) } ?: vm.loadYtSubscriptions(again = true) }, top, modifier.fillMaxSize(),
-        enabled = signedIn && view != YtView.DOWNLOADING, list = {
+        refreshing, { vm.loadYtFeed(view.feed, again = true) }, top, modifier.fillMaxSize(),
+        enabled = signedIn, list = {
         LazyColumn(
             Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(lift.moves).cardsPage(cards), state = list,
             contentPadding = PaddingValues(top = top, bottom = 24.dp)
         ) {
             when {
-                view == YtView.DOWNLOADING -> downloading(state, vm, context, onFind = { vm.goTo(Dest.SEARCH, onYouTube = true) })
                 !signedIn -> item(key = "signin") { SignInCard { context.startActivity(Intent(context, YouTubeLoginActivity::class.java)) } }
-                view == YtView.FOLLOWED -> followed(state, vm, filter) { filter = it }
                 else -> {
                     if (view == YtView.SUBSCRIPTIONS && state.ytFollowed.isNotEmpty()) item(key = "channels") {
-                        FollowedRow(state.ytFollowed, onAll = { view = YtView.FOLLOWED }, onOpen = vm::openYtPage)
+                        FollowedRow(state.ytFollowed, onAll = { vm.openVyPage(VyPage.FOLLOWED) }, onOpen = vm::openYtPage)
                     }
                     if (found.videos.isEmpty() && found.loading) items(3, key = { "ghost:$it" }) { GhostCard() }
                     else foundList(
                         // a refresh leaves the cards as they are until the new ones are here
                         found.copy(loading = false), cards, actions, state, found.query, "YouTube", nothing = "YouTube tu teraz nič nemá",
-                        onRetry = { vm.loadYtFeed(view.feed!!, again = true) }, onMore = { vm.moreYtFeed(view.feed!!) },
-                        onShort = { com.ta3.downloader.player.ShortsPage.show(it, view.feed!!) }
+                        onRetry = { vm.loadYtFeed(view.feed, again = true) }, onMore = { vm.moreYtFeed(view.feed) },
+                        onShort = { com.ta3.downloader.player.ShortsPage.show(it, view.feed) }
                     ) { Playback.playFound(context, it, found.videos, state.downloadedFiles) }
                 }
             }
@@ -127,14 +121,9 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
             Spacer(Modifier.width(8.dp))
             Text("YouTube", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
             GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
-            if (signedIn) Box {
-                var menu by remember { mutableStateOf(false) }
-                GlassIcon(Icons.Outlined.AccountCircle, "Účet YouTube", size = 48.dp) { menu = true }
-                GlassMenu(menu, { menu = false }, listOf(MenuAction(Icons.AutoMirrored.Outlined.Logout, "Odhlásiť sa z YouTube") { vm.signOutOfYouTube() }))
-            }
         }) { row ->
             items(YtView.entries, key = { it.name }) { v ->
-                Pill(v.label, view == v, { if (view == v) scope.launch { list.runToTop() } else view = v }, row, glass = true)
+                Pill(v.feed.label, view == v, { if (view == v) scope.launch { list.runToTop() } else view = v }, row, glass = true)
             }
         }
     }

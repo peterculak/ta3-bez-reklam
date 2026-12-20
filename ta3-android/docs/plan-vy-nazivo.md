@@ -10,7 +10,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 |---|---|---|---|---|---|
 | 1 | Read YouTube account data | Opus | – | done | feat/vy 6124222 |
 | 2 | Vy page | Sonnet | 1 | done | feat/vy 68adbe3 |
-| 3 | Bottom bar with the avatar | Sonnet | 2 | todo | |
+| 3 | Bottom bar with the avatar | Sonnet | 2 | done | feat/vy (commit below) |
 | – | *Release 1: tasks 1–3* | | 3 | todo | |
 | 4 | Live stream check | Opus | – | todo | |
 | 5 | What's on now | Sonnet | 4 | todo | |
@@ -54,6 +54,19 @@ The Naživo tab appears only with task 7, never empty.
 ## Results
 
 (newest first: date, task, what was found or decided)
+
+**2026-12-20, task 3.** Done, phone-verified (release APK, signed in). /flicker-check was started and stopped at the user's request:
+not run, so the tab change Vy <-> others is unchecked for flicker (run `tabs fast back` before release 1).
+- Bar: Vy shows the round avatar (`AvatarTab` in DownloaderApp.kt), measured on YouTube's own bar (460 dpi): 24 dp across, picture
+  alone when not current; current = white ring 2 dp, 1 dp gap, picture 18 dp, same centre as the other icons. The ring fades in with
+  `Motion.change()`. Signed out or no picture file: the person icon as before. The press shrink and tab animation are untouched.
+- YouTube in Kanály: pills only Odporúčané and Odbery, no account icon or menu. `YtView` is now just those two (`feed` not null);
+  its "Všetky" in the Odbery row opens `VyPage.FOLLOWED` (switches to the Vy tab). `followed()`, `downloading()`, `FollowedRow`,
+  `SignInCard` stay, used by Vy.
+- Gear on Vy -> Nastavenia -> back returns to Vy. In Nastavenia no tab is selected (Vy not highlighted).
+- Not tried: signed out (person icon), "Všetky" from Odbery, pressing the Vy tab while on a Vy sub-page.
+- For later tasks: the bar has four tabs now; Naživo (task 7) goes between Kanály and Stiahnuté. Makefile `install` expects an
+  arm64 split APK that the build no longer makes; the file is `app/build/outputs/apk/release/app-release.apk`.
 
 **2026-12-20, task 2 (later the same day).** The user said Vy looked nothing like YouTube's You tab, so it was rebuilt from
 screenshots of the real app (phone, 460 dpi): the picture's glow from the top-left corner (`PictureTint` hue, ellipse 400 x 520 dp,
