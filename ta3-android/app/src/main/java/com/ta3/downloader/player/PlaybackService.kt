@@ -49,9 +49,19 @@ class PlaybackService : MediaSessionService() {
         private val _playing = kotlinx.coroutines.flow.MutableStateFlow(false)
         /** Something plays (or is about to), here or on the TV. Can be read from any thread. */
         val playing: kotlinx.coroutines.flow.StateFlow<Boolean> = _playing
+        private val _buffered = kotlinx.coroutines.flow.MutableStateFlow<Pair<String?, Long>>(null to 0L)
+        /** How far the player has buffered, and of which item: a controller only hears of it now and then, the seek bars want it often. */
+        val buffered: kotlinx.coroutines.flow.StateFlow<Pair<String?, Long>> = _buffered
         /** When it last stopped or was paused. */
         @Volatile var stoppedMs = 0L
             private set
+    }
+
+    private val bufferTick = object : Runnable {
+        override fun run() {
+            session?.player?.let { _buffered.value = it.currentMediaItem?.mediaId to it.bufferedPosition }
+            handler.postDelayed(this, 500)
+        }
     }
 
     private val saver = object : Runnable {
@@ -83,6 +93,7 @@ class PlaybackService : MediaSessionService() {
         )
         session = MediaSession.Builder(this, player).setSessionActivity(open).build()
         handler.post(saver)
+        handler.post(bufferTick)
         phone = player
         Tv.connect(this, tvSessions)
     }

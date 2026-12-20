@@ -707,7 +707,8 @@ internal fun PortraitPlayer(
                     fraction = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
                     active = seeking != null,
                     onDrag = { touch(); seeking = it },
-                    onDragEnd = { seeking?.let { c.seekTo((it * duration).toLong()) }; seeking = null }
+                    onDragEnd = { seeking?.let { c.seekTo((it * duration).toLong()) }; seeking = null },
+                    buffered = rememberBuffered(c, c.currentMediaItem, duration)
                 )
             }
             seeking?.let { s ->

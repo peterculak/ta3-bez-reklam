@@ -416,7 +416,8 @@ private fun CardPanel(c: MediaController, position: Long, duration: Long, onFull
         val at = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
         Row(sides, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
-                SeekBar(at, seeking != null, onDrag = { seeking = it }, onDragEnd = { seeking?.let { c.seekTo((it * duration).toLong()) }; seeking = null })
+                SeekBar(at, seeking != null, onDrag = { seeking = it }, onDragEnd = { seeking?.let { c.seekTo((it * duration).toLong()) }; seeking = null },
+                    buffered = rememberBuffered(c, c.currentMediaItem, duration))
             }
             if (duration > 0) Text(formatTime(((1f - at) * duration).toLong()), color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp))
         }

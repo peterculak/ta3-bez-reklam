@@ -56,6 +56,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -450,7 +452,8 @@ private fun VideoArea(
                         fraction = dragging ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
                         active = dragging != null,
                         onDrag = { touch(); dragging = it },
-                        onDragEnd = { dragging?.let { c.seekTo((it * duration).toLong()) }; dragging = null }
+                        onDragEnd = { dragging?.let { c.seekTo((it * duration).toLong()) }; dragging = null },
+                        buffered = rememberBuffered(c, c.currentMediaItem, duration)
                     )
                 }
             }
@@ -616,9 +619,24 @@ private fun PanelCard(item: MediaItem, playing: Boolean, liveFraction: Float?, t
     }
 }
 
-/** Thin Prime-style seek bar: white played part on a grey 3 dp line, a dot while dragging; tap or drag to seek. */
+/**
+ * How much of the playing item is already on the phone, 0..1, as the card line of the feed shows it: what the player has
+ * buffered, what watching has saved so far, or all of it once the file is local.
+ */
 @Composable
-internal fun SeekBar(fraction: Float, active: Boolean, onDrag: (Float) -> Unit, onDragEnd: () -> Unit) {
+internal fun rememberBuffered(c: androidx.media3.common.Player, item: MediaItem?, duration: Long): Float {
+    val saving = com.ta3.downloader.DownloadStateTracker.activeDownloads.collectAsState().value
+    val url = remember(item?.mediaId) { Playback.downloadOf(item)?.url }
+    val prefetch = url?.let { saving[it] }?.takeIf { it.source == com.ta3.downloader.SCROLL_SOURCE }?.progress ?: 0f
+    val local = item?.localConfiguration?.uri?.scheme == "file"
+    val (of, to) = PlaybackService.buffered.collectAsState().value
+    val ahead = if (duration > 0 && of == item?.mediaId) (to.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    return maxOf(ahead, prefetch, if (local) 1f else 0f)
+}
+
+/** Thin Prime-style seek bar: white played part on a lighter stretch of what is on the phone, a dot while dragging; tap or drag to seek. */
+@Composable
+internal fun SeekBar(fraction: Float, active: Boolean, onDrag: (Float) -> Unit, onDragEnd: () -> Unit, buffered: Float = 0f) {
     // the gesture handlers live across recompositions: always call the latest callbacks (current duration)
     val drag by androidx.compose.runtime.rememberUpdatedState(onDrag)
     val end by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
@@ -642,6 +660,7 @@ internal fun SeekBar(fraction: Float, active: Boolean, onDrag: (Float) -> Unit, 
         contentAlignment = Alignment.CenterStart
     ) {
         Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.3f)))
+        if (buffered > 0f) Box(Modifier.fillMaxWidth(buffered.coerceIn(0f, 1f)).height(3.dp).background(Color.White.copy(alpha = 0.45f)))
         Box(Modifier.fillMaxWidth(fraction).height(3.dp).background(com.ta3.downloader.ui.Yt.Red))
         val dot = if (active) 18.dp else 12.dp
         Box(Modifier.padding(start = (maxWidth - dot) * fraction).size(dot).clip(CircleShape).background(com.ta3.downloader.ui.Yt.Red))
