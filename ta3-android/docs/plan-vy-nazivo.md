@@ -15,7 +15,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 4 | Live stream check | Opus | – | done | feat/nazivo c4b9343 |
 | 5 | What's on now | Sonnet | 4 | done | feat/nazivo 519bc5d |
 | 6 | Live in the player | Opus | 4 | done | feat/nazivo b5ba969 |
-| 7 | Naživo page and tab | Sonnet | 5, 6 | todo | |
+| 7 | Naživo page and tab | Sonnet | 5, 6 | done | feat/nazivo fbe5616 |
 | 8 | Swipe between channels | Opus | 7 | todo | |
 | 9 | Final check on the phone | Sonnet | 3, 8 | todo | |
 | – | *Release 2: tasks 4–9* | | 9 | todo | |
@@ -54,6 +54,31 @@ The Naživo tab appears only with task 7, never empty.
 ## Results
 
 (newest first: date, task, what was found or decided)
+
+**2026-12-20, task 7.** Done, phone-verified (release 2.1.226, Wi-Fi, Slovakia). feat/nazivo now contains origin/main (Vy, main bb466cb; the
+"Nové" pill is not in it). The bar is Domov, Kanály, Naživo, Stiahnuté, Vy. Unit tests pass; /flicker-check `tabs`, `fast` and the new
+`nazivo` pass with 0 blank; `back` is NO RESULT (its steps end on another tab since the bar has five; not a flicker finding).
+New: `ui/NazivoScreen.kt` (`NazivoScreen`, `LiveCard`, `LiveButton`), `Dest.NAZIVO`, `YtIcons.Live/LiveOn`, `liveChannelOf(tab)` in
+LiveChannels.kt, `drawCardLine` in Feed.kt (the progress line shared with `CardLine`), `loadYtFeed(..., freshMs)`.
+- Page: draws from `TvGuide.cached()`, reads `TvGuide.onAir()` and again after `changesAt`, ticks every minute, `LiveTv.warm` for all 12
+  when it shows. Card = picture (logo in a circle where none), red NAŽIVO badge (ČOSKORO + next programme when `now` is null), line along
+  the foot, title on Home's panel, channel + times, "Ďalej" line; STVR `internetOff` shows "Nevysielame na internete". A tap = `Playback.playLive`.
+- Followed live YouTube: `state.ytFeeds[SUBSCRIPTIONS]` filtered by `FoundVideo.live`, Home's `FeedCard` via `foundList`, read again
+  when the page opens if older than 2 min. Hidden when signed out or none live.
+- "Naživo" white pill with a red dot beside "Prehrať všetko" on STVR / Markíza / JOJ24 / TA3 pages (`ChannelPage`) and as the trailing
+  button of JOJ's and TA3 archive's `ChannelWithBar`.
+- Watch page under a live stream: that channel's newest episodes first, then the rest (chip with the channel's name). A channel with no
+  episodes of its own just shows the rest.
+- Phone: TA3 from the button 0.5 s to picture (address warmed), Dvojka on its no-internet programme plays the slate and says so; Wi-Fi and
+  data off: the page still draws from the kept copy and a tap opens the player with the programme picture, not black.
+
+What task 8 can call and watch for:
+- Order: `LIVE_CHANNELS`; the current one is `LiveTv.channelOf(Playback item mediaId)`. Switch = `Playback.playLive(context, next, open = false)`.
+- `LiveTv.warm(neighbour)` before the swipe; the page already warmed all 12 if it was opened, not if the channel was started from Kanály.
+- The watch page's list is rebuilt from the media id, so it follows a switch by itself.
+- Not tried: signed out (the section is only hidden by `signedIn && live.isNotEmpty()`; signing out would have ended the user's session), a followed
+  channel live now (none was), mobile data, JOJ's page button, the cast.
+- Flicker scenarios: helpers `H K L D S N` now match five tabs (`N` is Vy); `L` = Naživo.
 
 **2026-12-20, task 6.** Done, phone-verified (release APK, Wi-Fi, in Slovakia) with a temporary intent trigger (removed): all 12
 played, Wi-Fi and data off for 30 s mid-stream and back, 40 s with the screen off, a 15 s pause, a normal episode afterwards.
