@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.ta3.downloader.Dest
+import com.ta3.downloader.Episode
 import com.ta3.downloader.FoundResults
 import com.ta3.downloader.LIVE_CHANNELS
 import com.ta3.downloader.LiveChannel
@@ -56,7 +57,15 @@ import com.ta3.downloader.UiState
 import com.ta3.downloader.YouTubeAccount
 import com.ta3.downloader.YtFeed
 import com.ta3.downloader.player.Playback
+import com.ta3.downloader.player.CardVideoView
+import com.ta3.downloader.player.LiveSnapshots
+import com.ta3.downloader.player.LiveStills
+import com.ta3.downloader.player.STILL_EVERY_MS
+import com.ta3.downloader.player.PageCards
+import com.ta3.downloader.player.cardPicture
 import com.ta3.downloader.player.cardsPage
+import com.ta3.downloader.player.rememberCardVideo
+import com.ta3.downloader.player.underFinger
 import com.ta3.downloader.player.rememberPageCards
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -114,14 +123,23 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     LaunchedEffect(shown, signedIn) { if (shown && signedIn) vm.loadYtFeed(YtFeed.SUBSCRIPTIONS, freshMs = FOLLOWED_FRESH_MS) }
 
     val list = LocalScroll.current.list("nazivo")
-    val cards = rememberPageCards(list)
+    val cards = rememberPageCards(list).also { it.counts = false }   // nothing live is downloaded by watching
     val live = remember(state.ytFeeds) { state.ytFeeds[YtFeed.SUBSCRIPTIONS]?.videos.orEmpty().filter { it.live } }
     val found = remember(live) { FoundResults(videos = live) }
     val actions = youTubeActions(vm, live)
+    val stills = remember { androidx.compose.runtime.mutableStateMapOf<String, String>().apply { LIVE_CHANNELS.forEach { c -> LiveStills.of(context, c)?.let { put(c.key, it) } } } }
+    // the channels that are not playing in a card get their frames from one muted player that goes round them
+    if (shown) LiveSnapshots(stills) { key, address -> stills[key] = address }
     Column(pad) {
-        LibraryTitle("Naživo")
+        LibraryTitle("Naživo", grid = state.gridView, onGrid = vm::setGridView)
         LazyColumn(Modifier.fillMaxSize().cardsPage(cards), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(onAir, key = { it.channel.key }) { LiveCard(it, now) { Playback.playLive(context, it.channel) } }
+            val onStill = { key: String, address: String -> stills[key] = address }
+            if (state.gridView) items(onAir.chunked(2), key = { row -> row.first().channel.key }) { row ->
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (c in row) Box(Modifier.weight(1f)) { LiveCard(c, now, cards, stills, onStill, compact = true) { Playback.playLive(context, c.channel) } }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            } else items(onAir, key = { it.channel.key }) { LiveCard(it, now, cards, stills, onStill) { Playback.playLive(context, it.channel) } }
             if (signedIn && live.isNotEmpty()) {
                 item(key = "followed") {
                     Text(
@@ -142,7 +160,7 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
  * it has got along its foot, under it the title on the same panel, then the channel with the times and what comes next.
  */
 @Composable
-private fun LiveCard(onAir: OnAir, nowMs: Long, onPlay: () -> Unit) {
+private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, onPlay: () -> Unit) {
     val channel = onAir.channel
     val now = onAir.now
     val next = onAir.next
@@ -152,16 +170,34 @@ private fun LiveCard(onAir: OnAir, nowMs: Long, onPlay: () -> Unit) {
         after = if (now != null) next?.let { "Ďalej  ${clock(it.start)}  ${it.title}" } else null,
         off = now?.internetOff == true
     )
-    val picture = (now ?: next)?.picture
+    val context = LocalContext.current
+    // the live picture of the channel (a frame of its video, new every 30 s); until there is one the programme's, then the logo
+    val picture = stills[channel.key] ?: (now ?: next)?.picture
+    var before by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(picture) { delay(600); before = picture }
     val played by animateFloatAsState(now?.progress(nowMs) ?: 0f, Motion.change(), label = "progress")
     val touch = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth().padding(bottom = FEED_GAP).clickable(touch, GlassPress, onClick = onPlay)) {
-        Box(Modifier.zIndex(1f).fillMaxWidth().aspectRatio(16f / 9f).background(Yt.Panel)) {
-            if (picture != null) Picture(picture, Modifier.fillMaxSize())
+    // plays by itself when its turn comes, as Home's cards do; the stand-in episode is named by the channel's player id
+    val episode = remember(channel) { Episode(channel.label, "", url = LiveTv.idOf(channel), showName = channel.key) }
+    val video = rememberCardVideo(cards, episode, null)
+    val ids = remember(episode) { listOf(episode.url) }
+    // while its own video plays, its frame is taken from it
+    LaunchedEffect(video.showing) {
+        if (!video.showing) return@LaunchedEffect
+        delay(2_500)
+        while (true) {
+            LiveStills.keep(context, channel, video.view)?.let { onStill(channel.key, it) }
+            delay(STILL_EVERY_MS)
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else FEED_GAP).clickable(touch, GlassPress, onClick = onPlay).underFinger(cards, episode.url)) {
+        Box(Modifier.zIndex(1f).fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).background(Yt.Panel)) {
+            if (picture != null) Picture(picture, Modifier.fillMaxSize(), standIn = before)
             Crossfade(picture == null, Modifier.fillMaxSize(), Motion.change(), label = "logo") { bare ->
-                if (bare) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ChannelCircle(channel.logo, channel.label, null, 96.dp) }
+                if (bare) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ChannelCircle(channel.logo, channel.label, null, if (compact) 56.dp else 96.dp) }
             }
-            Box(
+            CardVideoView(video)
+            if (!compact || now == null) Box(
                 Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(4.dp))
                     .background(if (now != null) Yt.Red else Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp)
             ) { Text(if (now != null) "NAŽIVO" else "ČOSKORO", fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1) }
@@ -170,7 +206,17 @@ private fun LiveCard(onAir: OnAir, nowMs: Long, onPlay: () -> Unit) {
             })
         }
         Crossfade(face, Modifier.fillMaxWidth().feedPanel(picture), Motion.change(), label = "programme") { f ->
-            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = 15.3.dp)) {
+            if (compact) Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)) {
+                Text(f.title, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChannelCircle(channel.logo, channel.label, null, 28.dp)
+                    Text(
+                        if (f.off) "Nevysielame na internete" else f.meta.removePrefix(channel.label).trim(), Modifier.padding(start = 8.dp),
+                        fontSize = 12.sp, lineHeight = 15.sp, color = if (f.off) Yt.Light else Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = 15.3.dp)) {
                 Text(f.title, fontSize = 18.sp, lineHeight = 19.8.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
                 Spacer(Modifier.height(6.2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

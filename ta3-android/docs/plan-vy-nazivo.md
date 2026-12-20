@@ -67,6 +67,11 @@ LiveChannels.kt, `drawCardLine` in Feed.kt (the progress line shared with `CardL
   when the page opens if older than 2 min. Hidden when signed out or none live.
 - "Naživo" white pill with a red dot beside "Prehrať všetko" on STVR / Markíza / JOJ24 / TA3 pages (`ChannelPage`) and as the trailing
   button of JOJ's and TA3 archive's `ChannelWithBar`.
+- Added after the first look (user): the cards play by themselves like Home's (`rememberCardVideo` takes a stand-in episode whose url is
+  `LiveTv.idOf(channel)`; live starts at the edge); every card has a live picture: `player/LiveStills.kt` keeps a frame per channel
+  (card's own video while it plays, otherwise `LiveSnapshots`, one muted lowest-quality player going round all 12 every 30 s, only where
+  `OnlineVideo.mayShow`); programme picture then logo until a frame exists. Grid view (the shared Kanály switch): two columns, logo + title + times,
+  no NAŽIVO tag. An STVR programme the stream blocks (slate) shows the slate as its picture, also when not marked `internetOff`.
 - Watch page under a live stream: that channel's newest episodes first, then the rest (chip with the channel's name). A channel with no
   episodes of its own just shows the rest.
 - Phone: TA3 from the button 0.5 s to picture (address warmed), Dvojka on its no-internet programme plays the slate and says so; Wi-Fi and

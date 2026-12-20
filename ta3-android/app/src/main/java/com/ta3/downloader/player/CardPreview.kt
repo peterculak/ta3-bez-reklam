@@ -328,13 +328,15 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val now by Playback.nowPlaying.collectAsState()
+    // a TV channel's card of Naživo: its stand-in episode is named by the channel's player id ([com.ta3.downloader.LiveTv.idOf])
+    val tv = remember(episode.url) { com.ta3.downloader.LiveTv.channelOf(episode.url) }
     val ids = remember(episode, file) { Playback.idsOf(episode, file) }
     val inFront by remember(cards, episode.url) { derivedStateOf { cards.front == episode.url } }
     val beside by remember(cards, episode.url) { derivedStateOf { episode.url in cards.beside } }
     val calm = LocalScreenShown.current && lifecycle.isAtLeast(Lifecycle.State.STARTED) &&
         !PlayerStage.pageShown && !PlayerPage.covers && CardPreview.takeover == null && Tv.device == null &&
         !PlayerStage.floats && now?.id !in ids
-    if (!video.soundOnly && isPodcast(episode)) video.soundOnly = true
+    if (tv == null && !video.soundOnly && isPodcast(episode)) video.soundOnly = true
     // online only on the networks the user lets it, and for a download of the sound only if its video is wanted at all
     val local = remember(file) { file?.takeIf { it.isVideo() } }
     val may = calm && OnlineVideo.mayShow(file) && !video.over && !video.soundOnly
@@ -381,8 +383,8 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         }
     }
     // watched for a while, it is downloaded: counted here while the card's own player plays, then by [ScrollWatcher]
-    LaunchedEffect(episode.url, cards.counts) { if (cards.counts) ScrollDownload.name(episode) }
-    val watching = cards.counts && file == null && on && video.showing
+    LaunchedEffect(episode.url, cards.counts) { if (cards.counts && tv == null) ScrollDownload.name(episode) }
+    val watching = cards.counts && tv == null && file == null && on && video.showing
     LaunchedEffect(video, watching, player) {
         val p = player ?: return@LaunchedEffect
         if (!watching) return@LaunchedEffect
@@ -403,7 +405,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         delay(PASSING_MS)
         val address = local?.let { Uri.fromFile(File(it.localPath)).toString() }
             ?: try {
-                withContext(Dispatchers.IO) { PlayResolver.resolveShared(episode) }
+                if (tv != null) com.ta3.downloader.LiveTv.address(tv) else withContext(Dispatchers.IO) { PlayResolver.resolveShared(episode) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -412,7 +414,8 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
                 return@LaunchedEffect
             }
         video.address = address
-        val from = maxOf(video.heldAt ?: 0, ids.maxOf { PlaybackPositions.resumeAt(context, it) })
+        // live: at its edge, not at the start of what is kept
+        val from = if (tv != null) androidx.media3.common.C.TIME_UNSET else maxOf(video.heldAt ?: 0, ids.maxOf { PlaybackPositions.resumeAt(context, it) })
         val p = silentPlayer(context, address, from, card = true)
         p.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() { if (video.player === p) { video.drawn = true; if (video.plays) video.showing = true } }
@@ -430,7 +433,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
             }
             override fun onPlayerError(error: PlaybackException) {
                 AppLogger.e(TAG, "Card's video failed: ${error.message}")
-                PlayResolver.forget(episode)
+                if (tv != null) com.ta3.downloader.LiveTv.forget(tv) else PlayResolver.forget(episode)
                 if (video.player === p) { video.showing = false; video.over = true }
             }
         })
