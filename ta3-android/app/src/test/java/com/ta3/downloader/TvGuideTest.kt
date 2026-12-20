@@ -112,6 +112,12 @@ class TvGuideTest {
         assertEquals(setOf("JOJ", "PLUS", "JOJ24", "JOJSPORT"), ids.keys)
     }
 
+    @Test fun jojLiveStreamIdsComeFromTheSameList() {
+        val streams = JojGuide.parseStreams(res("joj_program.html"))
+        assertEquals("LYyAwEjjqmj8kMY23Lqw", streams["JOJ"])
+        assertEquals("7tl6We5FhLyCfZcmSG6F", streams["JOJ24"])
+    }
+
     @Test fun jojDetailsAreByChannelNumber() {
         val d = JojGuide.parseDetails(res("joj_details.json"))
         assertEquals(setOf("1", "16"), d.keys)

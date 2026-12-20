@@ -14,7 +14,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | – | *Release 1: tasks 1–3* | | 3 | todo | |
 | 4 | Live stream check | Opus | – | done | feat/nazivo c4b9343 |
 | 5 | What's on now | Sonnet | 4 | done | feat/nazivo 519bc5d |
-| 6 | Live in the player | Opus | 4 | todo | |
+| 6 | Live in the player | Opus | 4 | done | feat/nazivo (commit below) |
 | 7 | Naživo page and tab | Sonnet | 5, 6 | todo | |
 | 8 | Swipe between channels | Opus | 7 | todo | |
 | 9 | Final check on the phone | Sonnet | 3, 8 | todo | |
@@ -54,6 +54,42 @@ The Naživo tab appears only with task 7, never empty.
 ## Results
 
 (newest first: date, task, what was found or decided)
+
+**2026-12-20, task 6.** Done, phone-verified (release APK, Wi-Fi, in Slovakia) with a temporary intent trigger (removed): all 12
+played, Wi-Fi and data off for 30 s mid-stream and back, 40 s with the screen off, a 15 s pause, a normal episode afterwards.
+New: `LiveTv.kt` (address lookup per channel, kept while good), `player/LiveKeeper.kt` (`LiveFace` + `LiveKeeper`). Tests:
+`LiveTvTest` on trimmed real answers (`src/test/resources/live`), plus JOJ's stream ids in `TvGuideTest`.
+
+What task 7 and 8 can call:
+- `Playback.playLive(context, channel, open = true)`: plays a `LIVE_CHANNELS` entry live. `open = false` keeps the page where it is.
+- `Playback.isLiveTv(item)`: a TV channel's stream (player id `live:<key>`); `LiveTv.channelOf(mediaId)` gives the channel back.
+- `LiveTv.warm(channel)` (suspend, never throws): looks the address up ahead. Call it for every channel when Naživo opens and for
+  the neighbours in task 8: a kept address starts in 0.7-1.0 s, a cold one in 1.0-1.7 s (JOJ 2.8-3.6 s).
+- `LiveChannel.stream` is the address source, next to `guide` (no parallel list). JOJ's Tivio id comes from `JojGuide.streamOf`
+  (joj.sk/program, kept in the guide's ids as `live:JOJ`), the call is `JojScraper.resolveTivioChannel` (same token as the archive).
+
+How it behaves:
+- The player's title is the programme on now from `TvGuide.cached()`, the line under it "Naživo 23:00 – 23:27", and on STVR's
+  `internetOff` "Tento program sa na internete nevysiela". `LiveKeeper` updates it every second from the kept guide (same address:
+  no restart) and asks `TvGuide.onAir()` when the current or next programme has run out.
+- No seek bar, time, ±10 s, double tap or speed in the portrait player, full screen and the large card; "Naživo" in place of the
+  time. The session drops its seek commands (lock screen and notification have no scrubber), and seeks are ignored (`LiveFace`).
+  Nothing is downloaded or saved (`isLive` was already honoured by `downloadOf` and the place saving).
+- Recovery: any playback error, no picture within 5 s of the address (10, 15, 20 s on the next tries in a row), or 10 s waiting for
+  data -> the address is looked up afresh and it plays at the live edge. Tries at 0, 1, 2, 4, 8, 15, then every 30 s, and at once
+  when the network comes back. Seen: network off -> it played on 11 s from its buffer, then `UnknownHostException`, tries; network
+  back -> picture 1.5 s later, by itself. While it waits the player shows the programme's picture, not black.
+- With no surface (screen off, page not showing) "ready" counts as the picture, so sound alone never loops through restarts.
+- Played again after a pause of over 10 s it goes to the live edge.
+
+Watch for:
+- Task 8: swiping should call `playLive` for the new channel; the old one is replaced in the queue (one item). `warm` the
+  neighbours first, or each swipe costs a lookup.
+- Under the live player the watch page still lists the last found/shown episodes (seen: Jednotka's archive); task 7 decides
+  what belongs there.
+- Not tried: the address expiring while playing (STVR 2 h; it would be a playback error, so the same recovery), mobile data, an
+  `internetOff` programme live (none was on), the TV (cast), the black Markíza start (did not happen in ~15 starts). The phone's
+  media volume was muted: the sound with the screen off was checked as a started audio track and PLAYING session, not by ear.
 
 **2026-12-20, task 5.** Done, phone-verified (release APK, all 12 channels, Wi-Fi, then Wi-Fi and data off). New: `TvGuide.kt`,
 `LiveChannels.kt`; `MarkizaProgramme` now also keeps `slots` (title, start, end, picture) and `MarkizaScraper.programme()` is the one

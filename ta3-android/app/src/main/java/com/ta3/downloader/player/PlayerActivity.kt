@@ -312,7 +312,9 @@ private fun VideoArea(
     val skip = rememberSkipFeedback()
     var dragging by remember { mutableStateOf<Float?>(null) }
     val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
-    val duration = c.duration.takeIf { it > 0 } ?: 0L
+    // live TV: no seek bar, no time, no skipping, no speed
+    val live = Playback.isLiveTv(c.currentMediaItem)
+    val duration = if (live) 0L else c.duration.takeIf { it > 0 } ?: 0L
 
     // Controls hide after a few seconds of playing untouched
     LaunchedEffect(controlsVisible, lastTouch, playing) {
@@ -363,7 +365,7 @@ private fun VideoArea(
                 detectTapGestures(
                     onTap = { controlsVisible = !controlsVisible; lastTouch = System.currentTimeMillis() },
                     onDoubleTap = { o ->
-                        if (o.x > width / 2f) { c.seekForward(); skip.trigger(1) } else { c.seekBack(); skip.trigger(-1) }
+                        if (!live) { if (o.x > width / 2f) { c.seekForward(); skip.trigger(1) } else { c.seekBack(); skip.trigger(-1) } }
                         controlsVisible = false
                     }
                 )
@@ -395,7 +397,7 @@ private fun VideoArea(
                     Spacer(Modifier.weight(1f))
                     VideoAudioButton(picture, touch)
                     val speed = c.playbackParameters.speed
-                    TextButton(onClick = {
+                    if (!live) TextButton(onClick = {
                         touch()
                         c.setPlaybackSpeed(SPEEDS[(SPEEDS.indexOfFirst { it >= speed - 0.01f }.coerceAtLeast(0) + 1) % SPEEDS.size])
                     }) {
@@ -408,7 +410,7 @@ private fun VideoArea(
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { touch(); c.seekBack() }, modifier = Modifier.size(56.dp)) {
+                    if (!live) IconButton(onClick = { touch(); c.seekBack() }, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Filled.Replay10, "Späť 10 s", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
                     Box(
@@ -418,7 +420,7 @@ private fun VideoArea(
                     ) {
                         Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pauza" else "Prehrať", tint = Color.White, modifier = Modifier.size(40.dp))
                     }
-                    IconButton(onClick = { touch(); c.seekForward() }, modifier = Modifier.size(56.dp)) {
+                    if (!live) IconButton(onClick = { touch(); c.seekForward() }, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Filled.Forward10, "Dopredu 10 s", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
                 }
@@ -427,7 +429,7 @@ private fun VideoArea(
                     // time on the left, full screen on the right, "Epizódy" in the middle of the screen
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         val shown = dragging?.let { (it * duration).toLong() } ?: position
-                        Text("${formatTime(shown)} / ${formatTime(duration)}", color = Color.White, style = MaterialTheme.typography.bodySmall,
+                        Text(if (live) "Naživo" else "${formatTime(shown)} / ${formatTime(duration)}", color = Color.White, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.align(Alignment.CenterStart))
                         if (onPanel != null) {
                             Row(
@@ -448,7 +450,7 @@ private fun VideoArea(
                             }
                         }
                     }
-                    SeekBar(
+                    if (live) Spacer(Modifier.height(16.dp)) else SeekBar(
                         fraction = dragging ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
                         active = dragging != null,
                         onDrag = { touch(); dragging = it },

@@ -67,14 +67,15 @@ internal class WatchFacts(val item: MediaItem) {
     val show = extras?.getString(Playback.EXTRA_SHOW).orEmpty()
     val channel = channelOf(show)
     private val onYouTube = com.ta3.downloader.ui.youTubeChannel(show)
-    val logo: Any? = channel?.logo ?: onYouTube?.let { com.ta3.downloader.ui.ChannelPicture(it.channelUrl) } ?: ChannelLogos.fixedLogo(show)
+    private val liveTv = com.ta3.downloader.LiveTv.channelOf(item.mediaId)
+    val logo: Any? = liveTv?.logo ?: channel?.logo ?: onYouTube?.let { com.ta3.downloader.ui.ChannelPicture(it.channelUrl) } ?: ChannelLogos.fixedLogo(show)
     val title = item.mediaMetadata.title?.toString().orEmpty()
     val about = extras?.getString(Playback.EXTRA_ABOUT)?.takeIf { it.isNotBlank() }
     val date = extras?.getString(Playback.EXTRA_WHEN).orEmpty().substringBefore(" ")
     val time = extras?.getString(Playback.EXTRA_WHEN).orEmpty().substringAfter(" ", "")
     val seconds = extras?.getInt(Playback.EXTRA_SECONDS) ?: 0
     val size = extras?.getLong(Playback.EXTRA_SIZE) ?: 0L
-    val name = channel?.label ?: onYouTube?.displayName ?: item.mediaMetadata.subtitle?.toString()?.let(::readable)?.substringBefore(" · ").orEmpty()
+    val name = liveTv?.label ?: channel?.label ?: onYouTube?.displayName ?: item.mediaMetadata.subtitle?.toString()?.let(::readable)?.substringBefore(" · ").orEmpty()
     val showTitle = channel?.show(show)?.displayName?.takeIf { it != name }
     /** The grey rest of the line under the title. */
     val line = listOfNotNull(about?.replace("\n", "  ") ?: com.ta3.downloader.ui.formatWhen(date, time).takeIf { date.isNotBlank() }, showTitle).joinToString("  ")

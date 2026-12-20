@@ -35,6 +35,7 @@ object PlayResolver {
             ?: if (episode.url.contains("joj.sk")) JojScraper.resolvePlayableUrl(episode.url) else Ta3Channel.resolve(episode.url)
 
     suspend fun resolve(episode: Episode): String {
+        LiveTv.channelOf(episode.url)?.let { return LiveTv.address(it) }
         return when {
             // a Prehraj.to series episode queued after the one picked: its search queries ride along in directUrl
             com.ta3.downloader.player.Playback.isSeriesKey(episode.url) -> PrehrajScraper.resolveEpisode(

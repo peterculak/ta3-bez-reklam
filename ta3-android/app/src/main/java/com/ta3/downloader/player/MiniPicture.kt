@@ -414,7 +414,9 @@ private fun CardPanel(c: MediaController, position: Long, duration: Long, onFull
     Column(Modifier.padding(top = 10.dp, bottom = 4.dp)) {
         val sides = Modifier.padding(horizontal = 16.dp)
         val at = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-        Row(sides, verticalAlignment = Alignment.CenterVertically) {
+        val live = Playback.isLiveTv(c.currentMediaItem)
+        if (live) Text("Naživo", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = sides.padding(bottom = 4.dp))
+        else Row(sides, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SeekBar(at, seeking != null, onDrag = { seeking = it }, onDragEnd = { seeking?.let { c.seekTo((it * duration).toLong()) }; seeking = null },
                     buffered = rememberBuffered(c, c.currentMediaItem, duration))
@@ -428,8 +430,10 @@ private fun CardPanel(c: MediaController, position: Long, duration: Long, onFull
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = sides.padding(top = 2.dp))
         // the signs, not their touch areas, line up with the text
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { c.seekBack() }) { Icon(Icons.Filled.Replay10, "Späť 10 s", tint = Color.White) }
-            IconButton(onClick = { c.seekForward() }) { Icon(Icons.Filled.Forward10, "Dopredu 10 s", tint = Color.White) }
+            if (!live) {
+                IconButton(onClick = { c.seekBack() }) { Icon(Icons.Filled.Replay10, "Späť 10 s", tint = Color.White) }
+                IconButton(onClick = { c.seekForward() }) { Icon(Icons.Filled.Forward10, "Dopredu 10 s", tint = Color.White) }
+            }
             Spacer(Modifier.weight(1f))
             TvButton(c.currentMediaItem, {})
             PlayerDownloadButton(c, c.currentMediaItem) {}

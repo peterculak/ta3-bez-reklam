@@ -1,0 +1,21 @@
+{
+  "clip": {
+    "channelId": "1",
+    "dateTimeStart": "2026-12-20T22:00:00",
+    "dateTimeStop": "2026-12-20T22:56:07",
+    "image": "https://www.stvr.sk/media/a501/image/file/2/1570/srdcia2-1920x1080.jpg",
+    "internet": "N",
+    "sources": [
+      {
+        "src": "https://n15.stv.livebox.sk/stv-tv/_definst_/stv1-mob.smil/playlist.m3u8?auth=b64:X2FueV98MTc5NzgxMDk2NHxkMDg3YTgwNDFmYjQ4ODJhOTJmNGRjZjQyNTM5NWEzMmQ3YjlmOTZm",
+        "type": "application/x-mpegurl"
+      },
+      {
+        "src": "https://n15.stv.livebox.sk/stv-tv/_definst_/stv1-3.stream/manifest.mpd?auth=b64:X2FueV98MTc5NzgxMDk2NHxkMDg3YTgwNDFmYjQ4ODJhOTJmNGRjZjQyNTM5NWEzMmQ3YjlmOTZm",
+        "type": "application/dash+xml"
+      }
+    ],
+    "title": "Srdcia III - od 22:01",
+    "titleorig": "Srdcia III"
+  }
+}

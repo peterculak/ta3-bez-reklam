@@ -281,12 +281,18 @@ object JojScraper {
         return json.get("idToken")?.asString ?: throw Exception("No idToken in anonymous sign-up response")
     }
 
+    /**
+     * A live channel's stream at Tivio ([streamId] is `livestream_id` in joj.sk/program's channel list), for [LiveTv]: the same
+     * call and token as the archive's, as `documentType: "tvChannel"`. The address carries a session (without it: 401).
+     */
+    internal suspend fun resolveTivioChannel(streamId: String): String = withContext(Dispatchers.IO) { resolveTivioUrl(streamId, "tvChannel") }
+
     /** Path B: play.joj.sk/player/<tivioId> pages (Tivio). See docs/joj-archive.md for how this works. */
-    private fun resolveTivioUrl(tivioId: String, retryOnAuthFailure: Boolean = true): String {
+    private fun resolveTivioUrl(tivioId: String, documentType: String = "video", retryOnAuthFailure: Boolean = true): String {
         val token = tivioIdToken ?: fetchAnonymousTivioIdToken().also { tivioIdToken = it }
 
         val requestJson = """
-            {"data":{"id":"$tivioId","documentType":"video","capabilities":[
+            {"data":{"id":"$tivioId","documentType":"$documentType","capabilities":[
                 {"codec":"h264","protocol":"hls","encryption":"none"}
             ]}}
         """.trimIndent()
@@ -296,7 +302,7 @@ object JojScraper {
         } catch (e: Exception) {
             if (retryOnAuthFailure && e.message?.contains("401") == true) {
                 tivioIdToken = null
-                return resolveTivioUrl(tivioId, retryOnAuthFailure = false)
+                return resolveTivioUrl(tivioId, documentType, retryOnAuthFailure = false)
             }
             // fetchEpisodes() already filters out subscription-only episodes, but a direct
             // resolvePlayableUrl() call (or stale list data) could still hit one — give a clear

@@ -86,6 +86,12 @@ object TvGuide {
         }.onFailure { AppLogger.w(TAG, "Not kept: ${it.message}") }
     }
 
+    /** What [source] looked up on the way and keeps ([Guide.ids]). */
+    internal fun idsOf(source: GuideSource): Map<String, String> = guideOf(source).ids
+
+    /** Keeps [ids] with what [source] knows, its programmes untouched. */
+    @Synchronized internal fun keepIds(source: GuideSource, ids: Map<String, String>) = keep(source, guideOf(source).let { it.copy(ids = it.ids + ids) })
+
     /** What the phone knows now, no network: the answer to show at once. */
     fun cached(now: Long = System.currentTimeMillis()): List<OnAir> = LIVE_CHANNELS.map { ch ->
         val (cur, next) = pick(guideOf(ch.guide).programmes[ch.key], now)
@@ -286,14 +292,31 @@ internal object JojGuide : GuideSource {
     private const val BASE = "https://www.joj.sk"
 
     /** Channel name → number from the page's `<joj-program :data='{...,"channels":[{"id":"1","name":"JOJ",...}]}'>`. */
-    internal fun parseChannels(html: String): Map<String, String> {
+    internal fun parseChannels(html: String): Map<String, String> = channelField(html, "id")
+
+    /** Channel name → its live stream's id at Tivio (`livestream_id` in the same list), for [LiveTv]. */
+    internal fun parseStreams(html: String): Map<String, String> = channelField(html, "livestream_id")
+
+    private fun channelField(html: String, field: String): Map<String, String> {
         val data = Jsoup.parse(html).selectFirst("joj-program")?.attr(":data").orEmpty()
         val channels = runCatching { Gson().fromJson(data, JsonObject::class.java).getAsJsonArray("channels") }.getOrNull() ?: return emptyMap()
         return channels.mapNotNull { it.asJsonObject }.mapNotNull { c ->
-            val id = c.get("id")?.takeIf { it.isJsonPrimitive }?.asString
+            val value = c.get(field)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
             val name = c.get("name")?.takeIf { it.isJsonPrimitive }?.asString
-            if (id == null || name == null) null else name to id
+            if (value == null || name == null) null else name to value
         }.toMap()
+    }
+
+    /** The channel numbers and, under `live:<name>`, the live stream ids of the page: what [Guide.ids] keeps. */
+    private fun idsOf(html: String) = parseChannels(html) + parseStreams(html).mapKeys { STREAM + it.key }
+    private const val STREAM = "live:"
+
+    /** The Tivio live stream id of the channel called [name] ("JOJ", "JOJ24"): kept with the programme, else read from `/program`. */
+    internal fun streamOf(name: String): String {
+        TvGuide.idsOf(this)[STREAM + name]?.let { return it }
+        val ids = idsOf(TvGuide.get("$BASE/program"))
+        TvGuide.keepIds(this, ids)
+        return ids[STREAM + name] ?: throw java.io.IOException("No live stream for $name on joj.sk/program")
     }
 
     /** A day's answer: an object by channel number with the programmes (`title`, `start_at`, `end_at`, `image`) of each. */
@@ -313,7 +336,7 @@ internal object JojGuide : GuideSource {
 
     override suspend fun read(channels: List<LiveChannel>, now: Long, kept: Guide): Guide {
         var ids = kept.ids
-        if (channels.any { it.guideId !in ids }) ids = parseChannels(TvGuide.get("$BASE/program")).also {
+        if (channels.any { it.guideId !in ids || STREAM + it.guideId !in ids }) ids = idsOf(TvGuide.get("$BASE/program")).also {
             if (channels.none { c -> c.guideId in it }) throw java.io.IOException("No channels on joj.sk/program")
         }
         val local = Instant.ofEpochMilli(now).atZone(TvGuide.zone)

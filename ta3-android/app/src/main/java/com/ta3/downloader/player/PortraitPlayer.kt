@@ -288,7 +288,9 @@ internal fun PortraitPlayer(
     val skip = rememberSkipFeedback()
     var seeking by remember { mutableStateOf<Float?>(null) }
     val playing = c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)
-    val duration = c.duration.takeIf { it > 0 } ?: 0L
+    // live TV: no seek bar, no time, no skipping, no speed
+    val live = Playback.isLiveTv(c.currentMediaItem)
+    val duration = if (live) 0L else c.duration.takeIf { it > 0 } ?: 0L
     // floating over other apps: the page stays as it is, but nothing lies on the picture
     val pip = androidx.compose.ui.platform.LocalContext.current as? PipActivity
     val floating = mini != null && pip?.floating == true
@@ -592,7 +594,7 @@ internal fun PortraitPlayer(
                             detectTapGestures(
                                 onTap = { controlsVisible = !controlsVisible; lastTouch = System.currentTimeMillis() },
                                 onDoubleTap = { o ->
-                                    if (o.x > half) { c.seekForward(); skip.trigger(1) } else { c.seekBack(); skip.trigger(-1) }
+                                    if (!live) { if (o.x > half) { c.seekForward(); skip.trigger(1) } else { c.seekBack(); skip.trigger(-1) } }
                                     controlsVisible = false
                                 }
                             )
@@ -633,7 +635,7 @@ internal fun PortraitPlayer(
                 Spacer(Modifier.weight(1f))
                 if (!acts) VideoAudioButton(picture, touch)
                 val speed = c.playbackParameters.speed
-                TextButton(onClick = {
+                if (!live) TextButton(onClick = {
                     touch()
                     c.setPlaybackSpeed(SPEEDS[(SPEEDS.indexOfFirst { it >= speed - 0.01f }.coerceAtLeast(0) + 1) % SPEEDS.size])
                 }) {
@@ -658,7 +660,7 @@ internal fun PortraitPlayer(
 
         }
         val barShown = maxOf(controls, skip.bar.value)
-        if (barShown > 0f && loaded && controlsOnPage && !floating) {
+        if (barShown > 0f && loaded && controlsOnPage && !floating && !live) {
             // seek bar: Prime's measured path and fade (see SEEK_*); a double tap shows it on its own
             val barHalf = with(density) { 14.dp.toPx() }
             val barY = { videoTop() + videoH + curve(p.value, SEEK_AT, SEEK_OFFSET) * scale - barHalf }
@@ -692,7 +694,7 @@ internal fun PortraitPlayer(
                     .then(pictureDrag),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (duration > 0) Text("${formatTime(position)} / ${formatTime(duration)}", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+                if (duration > 0 || live) Text(if (live) "Naživo" else "${formatTime(position)} / ${formatTime(duration)}", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 8.dp, vertical = 4.dp))
                 Spacer(Modifier.weight(1f))
                 if (!acts) {

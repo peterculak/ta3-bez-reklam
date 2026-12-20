@@ -261,6 +261,59 @@ object Playback {
     }
 
     /**
+     * Plays [channel]'s live TV ([com.ta3.downloader.LIVE_CHANNELS]) at what is on air now: no seeking, no download, no place kept.
+     * Its address is looked up as it starts ([com.ta3.downloader.LiveTv]) and again whenever the stream fails or stalls
+     * ([LiveKeeper]). The player shows the programme on now from [com.ta3.downloader.TvGuide]'s kept copy. [open]: its page opens.
+     */
+    fun playLive(context: Context, channel: com.ta3.downloader.LiveChannel, open: Boolean = true) {
+        liveAskedAt = android.os.SystemClock.elapsedRealtime()
+        val onAir = com.ta3.downloader.TvGuide.cached().find { it.channel === channel }
+        start(context, listOf(liveItem(channel, onAir?.now)), 0, open = open)
+    }
+
+    /** The player's item for [channel] with [now] (the programme on air) as what it says; a stream not looked up yet. */
+    internal fun liveItem(channel: com.ta3.downloader.LiveChannel, now: com.ta3.downloader.Programme?): MediaItem {
+        val id = com.ta3.downloader.LiveTv.idOf(channel)
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setUri(Uri.Builder().scheme(PENDING_SCHEME).opaquePart(id).build())
+            .setMediaMetadata(liveMetadata(channel, now))
+            .build()
+    }
+
+    /** What the player says about [channel]'s live stream while [now] is on: its title, times, and STVR's no-internet notice. */
+    internal fun liveMetadata(channel: com.ta3.downloader.LiveChannel, now: com.ta3.downloader.Programme?): MediaMetadata {
+        val hm = java.time.format.DateTimeFormatter.ofPattern("H:mm")
+        fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(hm)
+        val times = now?.let { if (it.end > it.start) "${at(it.start)} – ${at(it.end)}" else at(it.start) }
+        val about = listOfNotNull("Naživo", times, if (now?.internetOff == true) "Tento program sa na internete nevysiela" else null)
+        return MediaMetadata.Builder()
+            .setTitle(now?.title ?: channel.label)
+            .setArtist(channel.label)
+            .setSubtitle(channel.label)
+            .setArtworkUri(now?.picture?.let(Uri::parse))
+            .setExtras(android.os.Bundle().apply {
+                putString(EXTRA_ABOUT, about.joinToString("\n"))
+                putBoolean(EXTRA_LIVE, true)
+                putBoolean(EXTRA_PENDING, true)
+                putString(EXTRA_SHOW, "")
+            })
+            .build()
+    }
+
+    /** When [playLive] was last called, for the log of how long the first picture took. */
+    @Volatile internal var liveAskedAt = 0L
+
+    /** A TV channel's live stream ([playLive]): never seeked, never downloaded, its place never kept. */
+    fun isLiveTv(item: MediaItem?) = com.ta3.downloader.LiveTv.channelOf(item?.mediaId) != null
+
+    /** [item] back to a placeholder, so its stream is looked up again ([LiveKeeper]). */
+    internal fun pending(item: MediaItem): MediaItem = item.buildUpon()
+        .setUri(Uri.Builder().scheme(PENDING_SCHEME).opaquePart(item.mediaId).build())
+        .setMimeType(null)
+        .build()
+
+    /**
      * Plays [episodes] (a show, newest first) starting at [index]: downloaded ones from their file, the others online.
      * Online episodes go in as placeholders that [PlaybackService] turns into a stream just before they play, so
      * the queue carries on into older episodes whether or not they were downloaded. [at]: where to start it, and

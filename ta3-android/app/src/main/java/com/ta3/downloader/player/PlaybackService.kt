@@ -30,6 +30,9 @@ class PlaybackService : MediaSessionService() {
     /** The phone's own player, and the TV's while casting. */
     private var phone: ExoPlayer? = null
     private var tv: TvPlayer? = null
+    /** What the session sees of [phone]: live TV without seeking ([LiveFace]). */
+    private var face: LiveFace? = null
+    private var keeper: LiveKeeper? = null
     private val handler = Handler(Looper.getMainLooper())
     private var currentId: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -86,15 +89,17 @@ class PlaybackService : MediaSessionService() {
             .setSeekForwardIncrementMs(10_000)
             .build()
         player.addListener(listenerFor(player))
+        val face = LiveFace(player).also { this.face = it }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, com.ta3.downloader.MainActivity::class.java).setAction(com.ta3.downloader.MainActivity.ACTION_OPEN_PLAYER)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        session = MediaSession.Builder(this, player).setSessionActivity(open).build()
+        session = MediaSession.Builder(this, face).setSessionActivity(open).build()
         handler.post(saver)
         handler.post(bufferTick)
         phone = player
+        keeper = LiveKeeper(this, player, face, scope) { resolve(player, player.currentMediaItemIndex) }
         Tv.connect(this, tvSessions)
     }
 
@@ -156,7 +161,7 @@ class PlaybackService : MediaSessionService() {
             to.setMediaItems(items, index, position)
             to.prepare()
         }
-        session?.player = to
+        session?.player = if (to === phone) face ?: to else to
         notePlaying()
     }
 
@@ -170,7 +175,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun resolve(player: Player, index: Int) {
+        if (index < 0 || index >= player.mediaItemCount) return
         val item = player.getMediaItemAt(index)
+        val live = Playback.isLiveTv(item) && player === phone
+        if (live && keeper?.waiting == true) return // it tries again by itself, when it is time
         if (!Playback.isPending(item) || !resolving.add(item.mediaId)) return
         if (Playback.failure.value?.id == item.mediaId) Playback.failure.value = null
         scope.launch {
@@ -188,6 +196,7 @@ class PlaybackService : MediaSessionService() {
             val at = (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == item.mediaId } ?: return@launch
             val isCurrent = at == player.currentMediaItemIndex
             if (url == null) {
+                if (live) { if (isCurrent) keeper?.lookUpFailed(); return@launch }
                 if (isCurrent) {
                     val reason = failure?.let { if (Playback.isFilmKey(item.mediaId)) com.ta3.downloader.PrehrajScraper.reasonOf(it) else com.ta3.downloader.YouTubeScraper.reasonOf(it) }
                     if (Playback.isFound(item)) {
@@ -208,6 +217,7 @@ class PlaybackService : MediaSessionService() {
                 else player.seekTo(at, PlaybackPositions.resumeAt(this@PlaybackService, item.mediaId))
             }
             if (player.playerError != null || player.playbackState == Player.STATE_IDLE) player.prepare()
+            if (live && isCurrent) keeper?.started()
         }
     }
 
@@ -229,6 +239,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(saver)
+        keeper?.release()
+        keeper = null
         scope.cancel()
         Tv.disconnect(this)
         session?.run {
