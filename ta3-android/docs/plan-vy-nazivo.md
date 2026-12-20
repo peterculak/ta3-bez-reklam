@@ -9,7 +9,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | # | Task | Model | Needs | Status | Branch / commit |
 |---|---|---|---|---|---|
 | 1 | Read YouTube account data | Opus | – | done | feat/vy 6124222 |
-| 2 | Vy page | Sonnet | 1 | check | feat/vy (see git log) |
+| 2 | Vy page | Sonnet | 1 | done | feat/vy 68adbe3 |
 | 3 | Bottom bar with the avatar | Sonnet | 2 | todo | |
 | – | *Release 1: tasks 1–3* | | 3 | todo | |
 | 4 | Live stream check | Opus | – | todo | |
@@ -55,8 +55,15 @@ The Naživo tab appears only with task 7, never empty.
 
 (newest first: date, task, what was found or decided)
 
-**2026-12-20, task 2.** Built, installed on the phone (release APK) and looked at signed in; waiting for the user to try it.
-Not tried: signed out (sign-in card), a second account, an empty playlist, playing a video from the history row.
+**2026-12-20, task 2 (later the same day).** The user said Vy looked nothing like YouTube's You tab, so it was rebuilt from
+screenshots of the real app (phone, 460 dpi): the picture's glow from the top-left corner (`PictureTint` hue, ellipse 400 x 520 dp,
+goes up with the page), a pinned top row (pill "Účet" with sign-out, search, gear), 72 dp avatar with name and handle, pills
+"Zobraziť kanál" (own channel page) and "Sťahované", História with an arrow, Knižnica as a list of playlist rows (second picture
+peeking above, badge), Odoberané kanály row. The history page got a big title, a search field and chips Všetko / Videá / Shorts
+(`FilterField` in YouTubeHome.kt is shared with the followed list). The separate playlists page is gone. Status: done.
+
+Earlier the same day: built, installed on the phone (release APK) and looked at signed in.
+Not tried: /flicker-check, signed out (sign-in card), a second account, an empty playlist, playing a video from the history row.
 
 What is there:
 - `Dest.VY` and `ui/VyScreen.kt`. Pages are `UiState.vyPage` (`VyPage`: history, playlists, `list:<id>`, followed, downloading), so
