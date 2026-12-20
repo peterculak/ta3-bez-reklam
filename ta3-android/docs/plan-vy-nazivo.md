@@ -19,7 +19,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 8 | Swipe between channels | Opus | 7 | done | feat/nazivo 5f6087a |
 | 9 | Final check on the phone | Sonnet | 3, 8 | todo | |
 | – | *Release 2: tasks 4–8* (released before task 9, at the user's request) | | 8 | done | main 5f6087a |
-| 10 | Home's Naživo card as a Material 3 carousel, the next channel peeking at the edge | Opus | 8 | todo | |
+| 10 | Home's Naživo card as a Material 3 carousel, the next channel peeking at the edge | Opus | 8 | check | feat/nazivo (commit below) |
 
 ## Design (proposed 2026-12-20; the user has raised no objection, but has not confirmed each point)
 
@@ -55,6 +55,16 @@ The Naživo tab appears only with task 7, never empty.
 ## Results
 
 (newest first: date, task, what was found or decided)
+
+**2026-12-21, task 10.** Built, phone-verified on 2.1.236 (Wi-Fi), waiting for the user's look. Home's Naživo card is a Material 3
+`HorizontalMultiBrowseCarousel` (material3 1.3.1) of the channels' pictures (`LivePicture`, split out of `LiveCard` with `LiveText` and
+`rememberLiveVideo`), round, one channel per swipe (`singleAdvanceFlingBehavior`); under it the text of the channel in front, which cross-fades.
+- 16 dp margin on the left only, the next channel's 40 dp slice runs to the screen's edge (the user found 16 dp both sides + 56 dp too small).
+- 1.3.1 has no "current item": the one in front is the item at its full size (`carouselItemInfo`); an item just composed says 0 of 0, so
+  `maxSize > 0` is required (without it the text named a channel far away). Its `contentPadding` let the first item start at the edge,
+  hence the padding on the carousel itself.
+- Only the item in front and at rest plays its card video; `StayPut` on each item, as with the pager before.
+- Not tried: offline, a programme gap (seen: ČOSKORO on Dvojka shows fine), /flicker-check on Home.
 
 **2026-12-21, task 8.** Done, phone-verified on release 2.1.234 (Wi-Fi, Slovakia), then released with tasks 4–8 at the user's request.
 New: `player/ChannelSwipe.kt` (`ChannelSwipe`, `rememberChannelSwipe`, `Modifier.channelSwipe`, `swipeShift`, `SwipeFaces`, `liveNeighbour`).
