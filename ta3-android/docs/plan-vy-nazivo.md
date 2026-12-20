@@ -19,7 +19,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 8 | Swipe between channels | Opus | 7 | done | feat/nazivo 5f6087a |
 | 9 | Final check on the phone | Sonnet | 3, 8 | todo | |
 | – | *Release 2: tasks 4–8* (released before task 9, at the user's request) | | 8 | done | main 5f6087a |
-| 10 | Home's Naživo card as a Material 3 carousel, the next channel peeking at the edge | Opus | 8 | check | feat/nazivo 399eaaf |
+| 10 | Home's Naživo card: show that it swipes (carousel tried, dropped: too small; now a one-time slide) | Opus | 8 | check | feat/nazivo 399eaaf |
 
 ## Design (proposed 2026-12-20; the user has raised no objection, but has not confirmed each point)
 
@@ -55,6 +55,11 @@ The Naživo tab appears only with task 7, never empty.
 ## Results
 
 (newest first: date, task, what was found or decided)
+
+**2026-12-21, task 10, later.** The user: even with the peek at the edge the carousel's card is too small to watch, the full-width card
+was comfortable. So back to the full-width `HorizontalPager` of `LiveCard`; the hint is now a slide: 3 s after Home shows (once per app
+start, `LastLive.nudged`) the card slides 72 dp left, showing the next channel's edge, and springs back. The card's video plays on through
+it (stopping it while scrolling left a blank frame). Phone-verified on 2.1.237. The carousel notes below stay for the record.
 
 **2026-12-21, task 10.** Built, phone-verified on 2.1.236 (Wi-Fi), waiting for the user's look. Home's Naživo card is a Material 3
 `HorizontalMultiBrowseCarousel` (material3 1.3.1) of the channels' pictures (`LivePicture`, split out of `LiveCard` with `LiveText` and

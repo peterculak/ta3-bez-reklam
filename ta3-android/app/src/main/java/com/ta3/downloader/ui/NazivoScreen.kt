@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.relocation.bringIntoViewResponder
+import androidx.compose.foundation.gestures.animateScrollBy
 import com.ta3.downloader.Dest
 import com.ta3.downloader.Episode
 import com.ta3.downloader.FoundResults
@@ -167,19 +168,18 @@ internal fun rememberOnAir(shown: Boolean, warmAll: Boolean = false): OnAirNow {
     return OnAirNow(onAir, now)
 }
 
-/** So many items either way that the round of channels never ends under the finger. */
+/** So many pages either way that the round of channels never ends under the finger. */
 private const val ROUND = 1_000
-/** The next channel's slice at the edge of Home's carousel. */
-private val PEEK = 40.dp   // Material's smallest
-private val PEEK_GAP = 8.dp
+/** How far Home's card slides over once, to show that the next channel lies beside it. */
+private val NUDGE = 72.dp
 
 /**
- * Home's Naživo card: a Material 3 carousel of the channels' pictures (Naživo's [LivePicture]), the next channel peeking at the right
- * edge; swiped left for the next of [LIVE_CHANNELS], right for the one before, round from the last to the first, one at a time. Under
- * it what the channel in front has on ([LiveText]). It starts on the channel last played live, and looks up the address of the one in
- * front and its neighbours ahead, so that a tap plays at once.
+ * Home's Naživo card: Naživo's own card ([LiveCard]) at Home's full width, swiped left for the next of [LIVE_CHANNELS] and right for the
+ * one before, round from the last to the first. Once after the app starts it slides a little to the left and back, showing the next
+ * channel beside it, so that one sees it can be swiped. It starts on the channel last played live, and looks up the address of the
+ * one shown and its neighbours ahead, so that a tap plays at once.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeLiveCard(cards: PageCards, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -187,48 +187,35 @@ internal fun HomeLiveCard(cards: PageCards, modifier: Modifier = Modifier) {
     val (onAir, now) = rememberOnAir(shown)
     if (onAir.isEmpty()) return
     val n = onAir.size
-    val first = remember {
+    val start = remember {
         val last = Playback.nowPlaying.value?.id?.let { LiveTv.channelOf(it) } ?: LastLive.channel
-        ROUND * n + onAir.indexOfFirst { it.channel === last }.coerceAtLeast(0)
+        onAir.indexOfFirst { it.channel === last }.coerceAtLeast(0)
     }
-    val carousel = androidx.compose.material3.carousel.rememberCarouselState(first) { 2 * ROUND * n }
-    // the item in front: the one at its full size (the carousel doesn't say)
-    var front by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(first) }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = ROUND * n + start) { 2 * ROUND * n }
     val stills = remember { androidx.compose.runtime.mutableStateMapOf<String, String>().apply { LIVE_CHANNELS.forEach { c -> LiveStills.of(context, c)?.let { put(c.key, it) } } } }
-    val onStill = { key: String, address: String -> stills[key] = address }
-    LaunchedEffect(front, shown) {
+    LaunchedEffect(pager.settledPage, shown) {
         if (!shown) return@LaunchedEffect
-        coroutineScope { for (d in -1..1) async { LiveTv.warm(onAir[((front + d) % n + n) % n].channel) } }
+        val i = pager.settledPage % n
+        coroutineScope { for (d in -1..1) async { LiveTv.warm(onAir[(i + d + n) % n].channel) } }
     }
-    val inFront = onAir[front % n]
-    Column(modifier.fillMaxWidth().padding(bottom = FEED_GAP)) {
-        // the margin on the carousel itself (this version lets the first item start at the very edge despite contentPadding); the
-        // peek runs to the screen's edge, so the card in front is as large as can be
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp)) {
-            val large = maxWidth - PEEK - PEEK_GAP
-            androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel(
-                carousel, preferredItemWidth = large, modifier = Modifier.fillMaxWidth().height(large * 9f / 16f),
-                itemSpacing = PEEK_GAP, flingBehavior = androidx.compose.material3.carousel.CarouselDefaults.singleAdvanceFlingBehavior(carousel),
-                minSmallItemWidth = PEEK, maxSmallItemWidth = PEEK
-            ) { i ->
-                val c = onAir[i % n]
-                val info = carouselItemInfo
-                val full by remember { androidx.compose.runtime.derivedStateOf { info.maxSize > 0f && info.size >= info.maxSize - 1f } }   // (one just made says 0 of 0)
-                LaunchedEffect(full) { if (full) front = i }
-                // only the one in front and at rest plays its video
-                val video = rememberLiveVideo(c.channel, cards, plays = i == front && !carousel.isScrollInProgress, onStill)
-                val touch = remember { MutableInteractionSource() }
-                LivePicture(
-                    c, now, cards, video, pictureOf(c, stills), compact = false,
-                    // a card's video view asks to be shown when it starts, and the carousel answers that by moving on: not here
-                    Modifier.fillMaxSize().maskClip(RoundedCornerShape(12.dp)).bringIntoViewResponder(StayPut)
-                        .clickable(touch, GlassPress) { Playback.playLive(context, c.channel) }
-                        .then(if (video != null) Modifier.underFinger(cards, LiveTv.idOf(c.channel)) else Modifier)
-                )
+    val nudge = with(androidx.compose.ui.platform.LocalDensity.current) { NUDGE.toPx() }
+    LaunchedEffect(shown) {
+        if (!shown || LastLive.nudged) return@LaunchedEffect
+        delay(3_000)   // once the card shows its picture, not while it still loads
+        if (pager.isScrollInProgress || pager.currentPageOffsetFraction != 0f) return@LaunchedEffect
+        LastLive.nudged = true
+        pager.animateScrollBy(nudge, androidx.compose.animation.core.tween(450, easing = Motion.Standard))
+        delay(250)
+        pager.animateScrollBy(-nudge, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 300f))
+    }
+    androidx.compose.foundation.pager.HorizontalPager(pager, modifier.fillMaxWidth(), key = { it }) { page ->
+        val c = onAir[page % n]
+        // a card's video view asks to be shown when it starts, and a pager answers that by moving a page on: not here
+        Box(Modifier.bringIntoViewResponder(StayPut)) {
+            LiveCard(c, now, cards, stills, { key, address -> stills[key] = address }, plays = page == pager.settledPage) {
+                Playback.playLive(context, c.channel)
             }
         }
-        LiveText(inFront, pictureOf(inFront, stills), compact = false, panel = false,
-            modifier = Modifier.clickable(remember { MutableInteractionSource() }, null) { Playback.playLive(context, inFront.channel) })
     }
 }
 
@@ -242,6 +229,8 @@ private object StayPut : androidx.compose.foundation.relocation.BringIntoViewRes
 /** The live channel played last, so that Home's card shows it again. */
 internal object LastLive {
     var channel: LiveChannel? = null
+    /** Home's card has shown once that it slides. */
+    var nudged = false
 }
 
 /** The live picture of the channel (a frame of its video, new every 30 s); until there is one the programme's; null: its logo. */
@@ -272,8 +261,9 @@ private fun rememberLiveVideo(channel: LiveChannel, cards: PageCards, plays: Boo
  * it has got along its foot, under it the title on the same panel, then the channel with the times and what comes next.
  */
 @Composable
-private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, onPlay: () -> Unit) {
-    val video = rememberLiveVideo(onAir.channel, cards, plays = true, onStill)
+private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, plays: Boolean = true, onPlay: () -> Unit) {
+    // ([plays] false: a page of Home's card that is only passing by, which shows its picture)
+    val video = rememberLiveVideo(onAir.channel, cards, plays, onStill)
     val picture = pictureOf(onAir, stills)
     val touch = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else FEED_GAP).clickable(touch, GlassPress, onClick = onPlay)
