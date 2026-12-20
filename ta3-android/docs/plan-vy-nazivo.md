@@ -14,7 +14,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | – | *Release 1: tasks 1–3* | | 3 | todo | |
 | 4 | Live stream check | Opus | – | done | feat/nazivo c4b9343 |
 | 5 | What's on now | Sonnet | 4 | done | feat/nazivo 519bc5d |
-| 6 | Live in the player | Opus | 4 | done | feat/nazivo (commit below) |
+| 6 | Live in the player | Opus | 4 | done | feat/nazivo b5ba969 |
 | 7 | Naživo page and tab | Sonnet | 5, 6 | todo | |
 | 8 | Swipe between channels | Opus | 7 | todo | |
 | 9 | Final check on the phone | Sonnet | 3, 8 | todo | |
