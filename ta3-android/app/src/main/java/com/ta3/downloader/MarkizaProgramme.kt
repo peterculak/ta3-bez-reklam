@@ -10,9 +10,16 @@ import java.time.OffsetDateTime
  * was on, and when. The page is big (1 MB on the way), so what it says is kept on the phone and it is read again only
  * after [FRESH_MS]. An episode that came since is put where its show was.
  */
-class MarkizaProgramme(private val aired: Map<String, List<Airing>>) {
+class MarkizaProgramme(
+    private val aired: Map<String, List<Airing>>,
+    /** What each channel shows when, for the days the page lists (yesterday to tomorrow); only a programme just read from the site has it ([TvGuide] keeps it). */
+    val slots: List<Slot> = emptyList()
+) {
     /** [start] as the site writes it: "2026-12-12T19:00:00+01:00", Slovak time. */
     data class Airing(val channel: String, val start: String)
+
+    /** One programme of a channel: [start] and [end] in epoch milliseconds, [image] as the site gives it (small), or null. */
+    data class Slot(val channel: String, val title: String, val start: Long, val end: Long, val image: String?)
 
     /**
      * [episodes] (with the bare titles of their shows) with their channels and times. One that was on two channels is
@@ -100,7 +107,78 @@ class MarkizaProgramme(private val aired: Map<String, List<Airing>>) {
                     }
                 }
             }
-            return MarkizaProgramme(aired)
+            return MarkizaProgramme(aired, parseSlots(html))
+        }
+
+        /**
+         * The programme of every channel of [MARKIZA_CHANNELS] by the clock: the page's `program` list is days, each with
+         * channels, each with segments of items (`title`, `image`, `start_at`, `end_at`). Streamed, so the page's size
+         * costs nothing but time; the other channels of the page (Nova Sport and the like) are skipped.
+         */
+        internal fun parseSlots(html: String): List<Slot> {
+            val open = "\"program\":[{\"id\":\""
+            val at = html.indexOf(open)
+            if (at < 0) return emptyList()
+            val out = LinkedHashMap<Pair<String, Long>, Slot>()
+            try {
+                val r = com.google.gson.stream.JsonReader(java.io.StringReader(html.substring(at + "\"program\":".length)))
+                r.beginArray()
+                while (r.hasNext()) {
+                    r.beginObject()
+                    while (r.hasNext()) {
+                        if (r.nextName() != "channels") { r.skipValue(); continue }
+                        r.beginArray()
+                        while (r.hasNext()) {
+                            r.beginObject()
+                            var channel = ""
+                            while (r.hasNext()) {
+                                when (r.nextName()) {
+                                    "id" -> channel = r.nextString()
+                                    "segments" -> if (MARKIZA_CHANNELS.none { it.key == channel }) r.skipValue() else {
+                                        r.beginArray()
+                                        while (r.hasNext()) {
+                                            r.beginObject()
+                                            while (r.hasNext()) {
+                                                if (r.nextName() != "items") { r.skipValue(); continue }
+                                                r.beginArray()
+                                                while (r.hasNext()) slotOf(r, channel)?.let { out[it.channel to it.start] = it }
+                                                r.endArray()
+                                            }
+                                            r.endObject()
+                                        }
+                                        r.endArray()
+                                    }
+                                    else -> r.skipValue()
+                                }
+                            }
+                            r.endObject()
+                        }
+                        r.endArray()
+                    }
+                    r.endObject()
+                }
+            } catch (e: java.io.IOException) {
+                // a page cut short still gives what came before the cut
+            } catch (e: IllegalStateException) {
+            }
+            return out.values.sortedWith(compareBy({ it.channel }, { it.start }))
+        }
+
+        private fun slotOf(r: com.google.gson.stream.JsonReader, channel: String): Slot? {
+            var title = ""; var image: String? = null; var start: Long? = null; var end: Long? = null
+            fun time(s: String) = runCatching { OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrNull()
+            r.beginObject()
+            while (r.hasNext()) when (r.nextName()) {
+                "title" -> title = r.nextString()
+                "image" -> if (r.peek() == com.google.gson.stream.JsonToken.NULL) r.nextNull() else image = r.nextString()
+                "start_at" -> start = time(r.nextString())
+                "end_at" -> end = time(r.nextString())
+                else -> r.skipValue()
+            }
+            r.endObject()
+            val s = start ?: return null
+            val e = end ?: return null
+            return if (title.isBlank() || e <= s) null else Slot(channel, title.trim(), s, e, image?.takeIf { it.isNotBlank() })
         }
 
         internal fun fromText(text: String) = MarkizaProgramme(text.lines().filter { it.isNotBlank() }.associate { line ->

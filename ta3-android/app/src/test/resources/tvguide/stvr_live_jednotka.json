@@ -1,0 +1,34 @@
+{
+   "clip" : {
+      "backend" : "n14",
+      "channelId" : "1",
+      "dateTimeStart" : "2026-12-20T22:00:00",
+      "dateTimeStop" : "2026-12-20T22:56:07",
+      "description" : "Taliansky dobový seriál, ktorý sa odohráva v 60. – 70. rokoch v nemocnici Le Molinette, v Turíne.",
+      "duration" : "3367",
+      "episodeNumber" : "",
+      "image" : "https://www.stvr.sk/media/a501/image/file/2/1570/srdcia2-1920x1080.jpg",
+      "internet" : "N",
+      "mediaid" : "stv1",
+      "premiereDate" : "20261220",
+      "programid" : "635605",
+      "ratingKids" : "N",
+      "request" : "p2bBBesA",
+      "series" : "Srdcia",
+      "seriesId" : "14067523269",
+      "sources" : [
+         {
+            "src" : "https://n14.stv.livebox.sk/stv-tv/_definst_/stv1-mob.smil/playlist.m3u8?auth=b64:X2FueV98MTc5NzgwOTU2N3w0ZDJjYzY2NDQyMDRjNmUwMTY4MTdhNjU0MWI4MjFlODg2YjAyMjc2",
+            "type" : "application/x-mpegurl"
+         },
+         {
+            "src" : "https://n14.stv.livebox.sk/stv-tv/_definst_/stv1-3.stream/manifest.mpd?auth=b64:X2FueV98MTc5NzgwOTU2N3w0ZDJjYzY2NDQyMDRjNmUwMTY4MTdhNjU0MWI4MjFlODg2YjAyMjc2",
+            "type" : "application/dash+xml"
+         }
+      ],
+      "timestart" : "1797800490000",
+      "timestop" : "1797803857000",
+      "title" : "Srdcia III - od 22:01",
+      "titleorig" : "Srdcia III"
+   }
+}

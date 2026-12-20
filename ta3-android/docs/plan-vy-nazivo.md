@@ -13,7 +13,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 3 | Bottom bar with the avatar | Sonnet | 2 | done | feat/vy (commit below) |
 | – | *Release 1: tasks 1–3* | | 3 | todo | |
 | 4 | Live stream check | Opus | – | done | feat/nazivo c4b9343 |
-| 5 | What's on now | Sonnet | 4 | todo | |
+| 5 | What's on now | Sonnet | 4 | done | feat/nazivo CODE_HASH |
 | 6 | Live in the player | Opus | 4 | todo | |
 | 7 | Naživo page and tab | Sonnet | 5, 6 | todo | |
 | 8 | Swipe between channels | Opus | 7 | todo | |
@@ -54,6 +54,38 @@ The Naživo tab appears only with task 7, never empty.
 ## Results
 
 (newest first: date, task, what was found or decided)
+
+**2026-12-20, task 5.** Done, phone-verified (release APK, all 12 channels, Wi-Fi, then Wi-Fi and data off). New: `TvGuide.kt`,
+`LiveChannels.kt`; `MarkizaProgramme` now also keeps `slots` (title, start, end, picture) and `MarkizaScraper.programme()` is the one
+reader of markiza.sk/program. Tests: `TvGuideTest` on trimmed real answers (`src/test/resources/tvguide`).
+
+What task 7 can call:
+- `LIVE_CHANNELS`: the 12 channels in the Naživo order (`key`, `label`, `logo`), built from `Ta3Channel`, `STVR_CHANNELS`, `MARKIZA_CHANNELS` + JOJ, JOJ24.
+- `TvGuide.cached()`: the answer from memory/disk at once, no network. Use it to draw the page, and every minute for the progress line.
+- `TvGuide.onAir()` (suspend): reads what is stale, then answers: `List<OnAir>` in that order, one per channel. Never throws on a network error.
+- `OnAir(channel, now, next)`; `Programme(title, start, end, picture, internetOff)` with start/end in epoch ms and `progress(nowMs)`.
+- `TvGuide.changesAt(list)`: when the earliest current programme ends. Call `cached()` then (the roll to the next one needs no network) and `onAir()` to refill.
+- `TvGuide.init(context)` is called in `TA3App`.
+
+Where it comes from and how it is kept (one file per source in `filesDir/tv_guide/`): a source is read again only when some channel has no
+current or no next programme in the kept copy (programme ended, day changed), and at most every 5 min. Warm calls take 1-3 ms. Cold, all
+12 took 5.2 s. Offline, the kept copy answers and a programme that ended rolls to the next one (tried: JOJ at 22:50).
+- TA3: ta3.com/program, a week in one page, start and end given. No pictures.
+- STVR: `live5f.json?c=<siteId>` for the current (the exact end, picture, `internet`), the day list for what follows; one page serves
+  four channels. Lists run from the evening before to 23:xx, so the day is counted back from the end.
+- Markíza channels: MarkizaProgramme slots; the picture is asked in 959x532 (the page gives 200 px).
+- JOJ: channel numbers from the channels list of joj.sk/program by name (JOJ, JOJ24), then `program/details?date=&channels=1,16`
+  (80 kB instead of 1 MB; undocumented parameter, if dropped the answer is just bigger).
+
+Watch for:
+- `internetOff` is true only on STVR's programme that is on now (from `live5f`). The day list does not say, so a next one is never marked.
+  Seen: Jednotka's Srdcia III had `internet:N`. The day list calls the same programme "Onedlho v archíve", so don't use its status text.
+- A programme can have no end yet: the day's last on STVR (end = start) until the next day's list is read; the read does it when it can.
+  Show no end time if `end <= start`.
+- `now` can be null in a gap (STVR: between the stream's end of a programme and the list's next start, a few minutes). Draw the logo and the next.
+- Titles: STVR's live title is more exact than its list ("HC Záhoráci - ŠKP Bratislava" vs "Hádzaná - Handball Extraliga"); after the
+  roll the card may change wording. TA3 has no picture, and some Markíza / JOJ programmes have none: use the channel logo.
+- Not tried: Markíza when Cloudflare blocks the plain read (the WebView fallback is the existing one), mobile data, a day change.
 
 **2026-12-20, task 4.** Done. All 12 channels play live in our player (`Playback.playStream`, Media3 HLS), proven on the phone
 (release APK, Wi-Fi, in Slovakia) with a temporary probe (removed): the address was fetched on the phone, then played, each twice, with a

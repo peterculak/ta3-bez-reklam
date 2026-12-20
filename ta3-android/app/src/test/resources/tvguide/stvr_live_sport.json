@@ -1,0 +1,35 @@
+{
+   "clip" : {
+      "backend" : "n14",
+      "channelId" : "15",
+      "dateTimeStart" : "2026-12-20T22:10:00",
+      "dateTimeStop" : "2026-12-20T23:38:44",
+      "description" : "Záznam zo zápasu najvyššej slovenskej hádzanárskej súťaže mužov.\n90 min.",
+      "duration" : "5324",
+      "episodeNumber" : "",
+      "image" : "https://www.stvr.sk/media/a501/image/file/2/1592/handball-extraliga.png",
+      "internet" : "Y",
+      "mediaid" : "stv4",
+      "premiereDate" : "20261220",
+      "programid" : "635349",
+      "ratingKids" : "N",
+      "request" : "rle57Lxo",
+      "series" : "Hádzaná - Handball Extraliga mužov 2026/2027",
+      "seriesId" : "14845295908",
+      "sources" : [
+         {
+            "src" : "https://n14.stv.livebox.sk/stv-tv/_definst_/stv4-lq.smil/playlist.m3u8?auth=b64:X2FueV98MTc5NzgwOTU3MXw1ZmQ1YzkyZjY3N2RiMzNlYTQ5Y2Q2NmI0MWE2Mjg2OTA5ZWIxYWE5",
+            "type" : "application/x-mpegurl"
+         },
+         {
+            "src" : "https://n14.stv.livebox.sk/stv-tv/_definst_/stv4-lq.smil/manifest.mpd?auth=b64:X2FueV98MTc5NzgwOTU3MXw1ZmQ1YzkyZjY3N2RiMzNlYTQ5Y2Q2NmI0MWE2Mjg2OTA5ZWIxYWE5",
+            "type" : "application/dash+xml"
+         }
+      ],
+      "subtitle" : "HC Záhoráci - ŠKP Bratislava (16. kolo)",
+      "timestart" : "1797801203000",
+      "timestop" : "1797806527000",
+      "title" : "HC Záhoráci - ŠKP Bratislava (16. kolo) - od 22:13",
+      "titleorig" : "Hádzaná - Handball Extraliga mužov 2026/2027"
+   }
+}

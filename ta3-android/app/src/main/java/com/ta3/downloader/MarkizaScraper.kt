@@ -242,6 +242,10 @@ object MarkizaScraper {
         return out.distinctBy { it.url }
     }
 
+    /** The TV programme page, kept on the phone and read again when old (or [force]d); falls back to the WebView when Cloudflare blocks it. */
+    internal suspend fun programme(force: Boolean = false): MarkizaProgramme =
+        MarkizaProgramme.get({ get(PROGRAM).also(::logProgramme) }, force)
+
     /**
      * Each episode's channel and broadcast time from the TV programme. Never throws the list away: when the
      * programme can't be read, the episodes keep the channel their tile named (Markíza when it named none).
@@ -249,7 +253,7 @@ object MarkizaScraper {
     private suspend fun enrich(episodes: List<Episode>, forceProgramme: Boolean = false): List<Episode> {
         if (episodes.isEmpty()) return episodes
         return try {
-            val programme = MarkizaProgramme.get({ get(PROGRAM).also(::logProgramme) }, forceProgramme)
+            val programme = programme(forceProgramme)
             programme.sort(episodes).also {
                 val byChannel = it.groupBy { e -> e.showName.substringBefore(':') }.mapValues { (_, v) -> v.size }
                 AppLogger.i(TAG, "enrich: ${episodes.size} -> ${it.size}, $byChannel")

@@ -22,6 +22,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         MarkizaShows.init(this)
         MarkizaProgramme.init(this)
         MarkizaScraper.init(this)
+        TvGuide.init(this)
         StvScraper.init(this)
         CloudflareFetcher.init(this)
         CoroutineScope(Dispatchers.IO).launch { Cfsolve.init(this@TA3App) }
