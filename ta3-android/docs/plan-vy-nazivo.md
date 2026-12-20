@@ -12,7 +12,7 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 2 | Vy page | Sonnet | 1 | done | feat/vy 68adbe3 |
 | 3 | Bottom bar with the avatar | Sonnet | 2 | done | feat/vy (commit below) |
 | – | *Release 1: tasks 1–3* | | 3 | todo | |
-| 4 | Live stream check | Opus | – | done | feat/nazivo (commit below) |
+| 4 | Live stream check | Opus | – | done | feat/nazivo c4b9343 |
 | 5 | What's on now | Sonnet | 4 | todo | |
 | 6 | Live in the player | Opus | 4 | todo | |
 | 7 | Naživo page and tab | Sonnet | 5, 6 | todo | |
