@@ -35,6 +35,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -147,11 +154,11 @@ internal fun FeedCard(
             )
             .underFinger(cards, episode.url)
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).background(Yt.Panel)) {
+        // over the panel: the dot of its line hangs over the picture's edge
+        Box(Modifier.zIndex(1f).fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).background(Yt.Panel)) {
             Picture(picture.address, Modifier.fillMaxSize(), standIn = picture.before)
             CardVideoView(video)
-            if (episode.durationSeconds > 0) LengthBadge(formatTime(episode.durationSeconds * 1000L), Modifier.align(Alignment.BottomEnd))
-            CardLine(video, episode, file, watched)
+            CardLine(cards, video, episode, file, ids, watched)
             CardSigns(cards, video)
         }
         Column(Modifier.fillMaxWidth().feedPanel(episode.thumbnailUrl ?: picture.address).padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 14.dp)) {
@@ -168,7 +175,7 @@ internal fun FeedCard(
                     val waits = active?.takeIf { it.status == com.ta3.downloader.DownloadStatus.WAITING }?.let(::progressText)
                     MetaLine(if (playing) "Prehráva sa" else waits ?: meta ?: formatWhen(episode.date, episode.time), if (playing) Yt.Light else Yt.Grey)
                 }
-                DownloadState(file != null && !file.isCached(), active, { actions.onDownload(episode) }, { actions.onCancel(episode) }, cached = file.isCached())
+                DownloadState(file != null && !file.isCached(), active, { actions.onDownload(episode) }, { actions.onCancel(episode) })
                 Box {
                     GlassIcon(Icons.Filled.MoreHoriz, "Ďalšie možnosti") { menu = true }
                     if (menu) GlassMenu(true, { menu = false }, menuOf(episode, file, active, actions))
@@ -290,22 +297,33 @@ internal fun GhostCard() = Column(Modifier.fillMaxWidth().padding(bottom = FEED_
 }
 
 
+/** The touch strip of a card's line reaches this far into the picture, and this far below it (to the title). */
+private val STRIP_ABOVE = 28.dp
+private val STRIP_BELOW = 12.dp
+
 /**
- * The line along the foot of a card's picture, as YouTube's: it follows the preview while it plays and else shows how far one
- * got; a lighter stretch is what is already on the phone (buffered, saved while watching, or a download). With a preview
- * playing it can be dragged to seek it; the touch strip is far taller than the line, and takes the finger from the list.
+ * The line along the foot of a card's picture, as YouTube's, and the length in the corner above it. The card whose turn it is
+ * has the dot on its line from the start, so it can be taken and drawn sideways at once, also before its video plays or when
+ * it waits for a tap; the corner then counts down what is left, and under a finger says where it would go. Other cards only
+ * show how far one got. A lighter stretch is what is already on the phone (buffered, saved while watching, or a download).
+ * The touch strip is far taller than the line; a finger that moves up or down in it still scrolls the list.
  */
 @Composable
-private fun BoxScope.CardLine(video: com.ta3.downloader.player.CardVideo, episode: Episode, file: DownloadedFile?, watched: Float) {
+private fun BoxScope.CardLine(cards: PageCards, video: com.ta3.downloader.player.CardVideo, episode: Episode, file: DownloadedFile?, ids: List<String>, watched: Float) {
+    val context = LocalContext.current
     val tracker = com.ta3.downloader.DownloadStateTracker.activeDownloads.collectAsState()
     val saving by remember(episode.url) { derivedStateOf { tracker.value[episode.url]?.takeIf { it.source == com.ta3.downloader.SCROLL_SOURCE }?.progress ?: 0f } }
     val p = video.player?.takeIf { video.showing }
-    var live by remember { mutableFloatStateOf(0f) }
+    var live by remember { mutableFloatStateOf(watched) }
     var ahead by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(p) {
+    val known = remember(episode, ids, watched) { episode.durationSeconds.takeIf { it > 0 }?.let { it * 1000L } ?: ids.maxOf { PlaybackPositions.lengthOf(context, it) } }
+    var total by remember(known) { mutableLongStateOf(known) }
+    var onAir by remember { mutableStateOf(false) }
+    LaunchedEffect(p, known) {
         while (p != null) {
-            val total = p.duration.takeIf { it > 0 } ?: (episode.durationSeconds * 1000L)
+            onAir = p.isCurrentMediaItemLive
+            p.duration.takeIf { it > 0 }?.let { total = it }
             if (total > 0) {
                 live = (p.currentPosition.toFloat() / total).coerceIn(0f, 1f)
                 ahead = (p.bufferedPosition.toFloat() / total).coerceIn(0f, 1f)
@@ -313,32 +331,49 @@ private fun BoxScope.CardLine(video: com.ta3.downloader.player.CardVideo, episod
             kotlinx.coroutines.delay(250)
         }
     }
-    val kept = file != null
-    if (p == null && watched <= 0f && !file.isCached() && saving <= 0f) return
+    val takes = (p != null || video.marked) && total > 0 && !onAir
     val played = drag ?: if (p != null) live else watched
-    val grown = drag != null
+    val dot by animateFloatAsState(if (!takes) 0f else if (video.scrubbed) 9f else 6.25f, Motion.touched(), label = "dot")
+    val badge = when {
+        onAir -> null
+        drag != null -> formatTime((played * total).toLong())
+        p != null && total > 0 -> formatTime(((1f - played) * total).toLong())
+        episode.durationSeconds > 0 -> formatTime(episode.durationSeconds * 1000L)
+        else -> null
+    }
+    if (badge != null) LengthBadge(badge, Modifier.align(Alignment.BottomEnd))
+    if (!takes && dot == 0f && watched <= 0f && !file.isCached() && saving <= 0f) return
+    val seek by rememberUpdatedState { f: Float ->
+        live = f
+        com.ta3.downloader.player.seekCard(context, cards, video, ids, (f * total).toLong(), total)
+    }
+    val have = maxOf(if (p != null) ahead else 0f, if (file != null) 1f else 0f, saving).coerceIn(0f, 1f)
     Box(
-        Modifier.align(Alignment.BottomStart).fillMaxWidth().height(36.dp)
-            .then(if (p == null) Modifier else Modifier.pointerInput(p) {
+        Modifier.align(Alignment.BottomStart).offset(y = STRIP_BELOW).fillMaxWidth().height(STRIP_ABOVE + STRIP_BELOW)
+            // the dot starts at the screen's edge, where the system would take the finger for Back
+            .then(if (!takes) Modifier else Modifier.systemGestureExclusion().pointerInput(video) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown()   // one that stops the list is the list's
                     down.consume()
-                    drag = (down.position.x / size.width).coerceIn(0f, 1f)
-                    do {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (change.pressed) { drag = (change.position.x / size.width).coerceIn(0f, 1f); change.consume() }
-                    } while (change.pressed)
-                    drag?.let { f -> p.duration.takeIf { it > 0 }?.let { total -> p.seekTo((f * total).toLong()); live = f } }
-                    drag = null
+                    video.scrubbed = true
+                    try {
+                        val at = { x: Float -> (x / size.width).coerceIn(0f, 1f) }
+                        val drawn = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume(); drag = at(change.position.x) }
+                        if (drawn != null) {
+                            if (horizontalDrag(drawn.id) { it.consume(); drag = at(it.position.x) }) drag?.let { seek(it) }
+                        } else currentEvent.changes.firstOrNull { it.id == down.id }?.takeIf { !it.pressed && !it.isConsumed }?.let { it.consume(); seek(at(it.position.x)) }
+                    } finally { video.scrubbed = false; drag = null }
                 }
             })
-    ) {
-        androidx.compose.foundation.Canvas(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(if (grown) 5.dp else 3.dp)) {
-            val have = maxOf(ahead.takeIf { p != null } ?: 0f, if (kept) 1f else 0f, saving)
-            drawRect(Color.Black.copy(alpha = 0.55f))
-            drawRect(Color.White.copy(alpha = 0.45f), size = androidx.compose.ui.geometry.Size(size.width * have.coerceIn(0f, 1f), size.height))
-            drawRect(Yt.Red, size = androidx.compose.ui.geometry.Size(size.width * played.coerceIn(0f, 1f), size.height))
-            if (grown) drawCircle(Yt.Red, radius = 8.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * played, size.height / 2))
-        }
-    }
+            .drawBehind {
+                val thick = (if (video.scrubbed) 5.dp else 3.dp).toPx()
+                val foot = size.height - STRIP_BELOW.toPx()
+                val line = { color: Color, part: Float -> drawRect(color, androidx.compose.ui.geometry.Offset(0f, foot - thick), androidx.compose.ui.geometry.Size(size.width * part, thick)) }
+                line(Color.Black.copy(alpha = 0.55f), 1f)
+                line(Color.White.copy(alpha = 0.45f), have)
+                line(Yt.Red, played.coerceIn(0f, 1f))
+                val r = dot.dp.toPx()
+                if (r > 0f) drawCircle(Yt.Red, r, androidx.compose.ui.geometry.Offset((size.width * played).coerceIn(r, size.width - r), foot - thick / 2))
+            }
+    )
 }

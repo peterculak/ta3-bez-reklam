@@ -112,3 +112,11 @@ Measured on the same phone (2026-12-18), not built yet.
 **⋯ menu**: 342 dp wide popup, rows 48 dp, icon 24 dp, text 52 dp from the left. (Built: `GlassMenu`.)
 
 **Stiahnuté**: nothing measured; YouTube's own Downloads or a channel's rows are the model.
+
+## The line on a feed card (measured 2026-12-20)
+
+- The card whose turn it is has a red dot on its line at all times, 12.5 dp across, its centre on the picture's lower edge; at the
+  start it stands fully inside the screen. The length badge counts down what is left. Cards that wait their turn have no dot.
+- A drag that began 25 px or more from the line didn't move it. Ours takes a finger from 28 dp above to 12 dp below.
+
+Ours: `CardLine` (Feed.kt) and `seekCard` (CardPreview.kt), the same on every page with picture cards. A card that waits for a tap has the dot too.

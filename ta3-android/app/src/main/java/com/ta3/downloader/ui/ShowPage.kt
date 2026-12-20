@@ -590,7 +590,7 @@ private fun ShowEpisodeRow(
                     ProgressLine(progress, Modifier.fillMaxWidth(0.5f))
                 }
             }
-            DownloadState(file != null && !file.isCached(), active, onDownload, onCancel, kind = kind, cached = file.isCached())
+            DownloadState(file != null && !file.isCached(), active, onDownload, onCancel, kind = kind)
         }
     }
 }
@@ -612,9 +612,7 @@ internal fun DownloadState(
     downloaded: Boolean, active: ActiveDownload?, onDownload: (() -> Unit)?, onCancel: () -> Unit,
     onPicture: Boolean = false,
     /** Said under the tick. */
-    kind: String? = null,
-    /** Saved by watching: not downloaded yet, but the button keeps it at once. */
-    cached: Boolean = false
+    kind: String? = null
 ) {
     Box(Modifier.defaultMinSize(44.dp, 44.dp), contentAlignment = Alignment.Center) {
         when {
@@ -635,13 +633,9 @@ internal fun DownloadState(
                     if (kind != null) Text(kind, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.primary)
                 }
             onDownload != null ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TapTarget(onDownload, size = if (cached) 36.dp else 44.dp) {
-                        Icon(Icons.Outlined.FileDownload, "Stiahnuť", modifier = Modifier.size(24.dp),
-                            tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else Yt.Light)
-                    }
-                    // saved while watching: the button keeps it at once
-                    if (cached) Text("pripravené", fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false, color = Yt.Grey)
+                TapTarget(onDownload, size = 44.dp) {
+                    Icon(Icons.Outlined.FileDownload, "Stiahnuť", modifier = Modifier.size(24.dp),
+                        tint = if (active?.status == DownloadStatus.FAILED) MaterialTheme.colorScheme.error else Yt.Light)
                 }
         }
     }

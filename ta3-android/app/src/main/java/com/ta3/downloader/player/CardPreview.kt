@@ -202,6 +202,8 @@ internal class CardVideo {
     var marked by mutableStateOf(false)
     /** A tap gives only the sound: there is nothing else, or the video isn't wanted on this network ([OnlineVideo]). */
     var opensSound by mutableStateOf(false)
+    /** A finger is on its line. */
+    var scrubbed by mutableStateOf(false)
 
     fun letGo() {
         player?.let { heldAt = if (over) 0 else it.currentPosition; it.release() }
@@ -241,6 +243,9 @@ internal class PageCards(private val list: LazyListState) {
     fun video(url: String) = videos.getOrPut(url) { CardVideo() }
 
     fun hush() { quiet = front }
+
+    /** The card in view was touched on purpose: it may play again. */
+    fun wake() { quiet = null }
 
     /** The card a finger landed on, until it lifts and the list it may have pushed stands. */
     var touched by mutableStateOf<String?>(null)
@@ -504,6 +509,18 @@ internal fun androidx.compose.foundation.layout.BoxScope.CardSigns(cards: PageCa
     ) { cards.sound = !cards.sound }
 }
 
+/**
+ * The card's line was let go at [to] of [total] ms. A video that plays goes on from there. One that doesn't (the small player
+ * was just closed, it had played to its end, or it only plays after a tap) keeps the place for the tap, and plays if it may.
+ */
+internal fun seekCard(context: Context, cards: PageCards, video: CardVideo, ids: List<String>, to: Long, total: Long) {
+    if (!video.showing) ids.forEach { PlaybackPositions.save(context, it, to, total) }
+    video.heldAt = to
+    video.player?.let { if (it.playerError != null) it.prepare(); it.seekTo(to) }
+    video.over = false
+    cards.wake()
+}
+
 /** Tells [cards] where the picture of [video]'s card is, and hides the picture while it flies. */
 internal fun Modifier.cardPicture(cards: PageCards, video: CardVideo, ids: List<String>): Modifier =
     onGloballyPositioned { video.at = it; cards.choose() }
@@ -560,7 +577,7 @@ internal fun openCard(context: Context, video: CardVideo, episode: Episode, file
 internal fun LiftsAfterAWhile(cards: PageCards, video: CardVideo, episode: Episode, file: DownloadedFile?, held: Boolean, play: (at: Long, address: String, sound: Boolean) -> Unit) {
     val context = LocalContext.current
     val act by androidx.compose.runtime.rememberUpdatedState(play)
-    val goes = video.showing && video.marked && video.goes && !held && (file == null || file.isVideo())
+    val goes = video.showing && video.marked && video.goes && !held && !video.scrubbed && (file == null || file.isVideo())
     LaunchedEffect(video, goes) {
         if (!goes) return@LaunchedEffect
         delay(LIFT_AFTER_MS)

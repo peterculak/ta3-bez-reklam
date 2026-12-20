@@ -50,17 +50,14 @@ internal fun PlayerDownloadButton(c: MediaController, item: MediaItem?, touch: (
     val active = DownloadStateTracker.activeDownloads.collectAsState().value[target.url]?.takeIf { it.source != com.ta3.downloader.SCROLL_SOURCE }
     val finished = active?.status == DownloadStatus.DONE
     var downloaded by remember(target.url) { mutableStateOf(false) }
-    var cached by remember(target.url) { mutableStateOf(false) }
     var kept by remember(target.url) { mutableIntStateOf(0) }
     LaunchedEffect(target.url, finished, kept) {
         val entry = DownloadManager(context).loadRegistry().firstOrNull { it.episodeUrl == target.url }
-        cached = entry.isCached()
-        downloaded = entry != null && !cached
+        downloaded = entry != null && !entry.isCached()
     }
     val scope = rememberCoroutineScope()
     DownloadState(
         downloaded = downloaded,
-        cached = cached,
         active = active,
         onDownload = {
             touch()
@@ -122,7 +119,7 @@ private fun CachedKeep(path: String, touch: () -> Unit) {
     }
     val e = entry ?: return
     DownloadState(
-        downloaded = false, active = null, cached = true, onPicture = true, onCancel = {},
+        downloaded = false, active = null, onPicture = true, onCancel = {},
         onDownload = { touch(); scope.launch { ScrollDownload.keepSaved(DownloadManager(context.applicationContext), e.episodeUrl) } }
     )
 }
