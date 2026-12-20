@@ -415,7 +415,7 @@ private fun CardPanel(c: MediaController, position: Long, duration: Long, onFull
         val sides = Modifier.padding(horizontal = 16.dp)
         val at = seeking ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
         val live = Playback.isLiveTv(c.currentMediaItem)
-        if (live) Text("Naživo", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = sides.padding(bottom = 4.dp))
+        if (live) com.ta3.downloader.ui.LiveTag(sides.padding(bottom = 4.dp))
         else Row(sides, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SeekBar(at, seeking != null, onDrag = { seeking = it }, onDragEnd = { seeking?.let { c.seekTo((it * duration).toLong()) }; seeking = null },

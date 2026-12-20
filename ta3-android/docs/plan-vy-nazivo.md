@@ -16,9 +16,10 @@ Statuses: `todo`, `doing`, `check` (built, waiting for the user to try it), `don
 | 5 | What's on now | Sonnet | 4 | done | feat/nazivo 519bc5d |
 | 6 | Live in the player | Opus | 4 | done | feat/nazivo b5ba969 |
 | 7 | Naživo page and tab | Sonnet | 5, 6 | done | feat/nazivo fbe5616 |
-| 8 | Swipe between channels | Opus | 7 | todo | |
+| 8 | Swipe between channels | Opus | 7 | done | feat/nazivo (commit below) |
 | 9 | Final check on the phone | Sonnet | 3, 8 | todo | |
-| – | *Release 2: tasks 4–9* | | 9 | todo | |
+| – | *Release 2: tasks 4–8* (released before task 9, at the user's request) | | 8 | done | main (commit below) |
+| 10 | Home's Naživo card as a Material 3 carousel, the next channel peeking at the edge | Opus | 8 | todo | |
 
 ## Design (proposed 2026-12-20; the user has raised no objection, but has not confirmed each point)
 
@@ -54,6 +55,35 @@ The Naživo tab appears only with task 7, never empty.
 ## Results
 
 (newest first: date, task, what was found or decided)
+
+**2026-12-21, task 8.** Done, phone-verified on release 2.1.234 (Wi-Fi, Slovakia), then released with tasks 4–8 at the user's request.
+New: `player/ChannelSwipe.kt` (`ChannelSwipe`, `rememberChannelSwipe`, `Modifier.channelSwipe`, `swipeShift`, `SwipeFaces`, `liveNeighbour`).
+- Upright player: a sideways swipe on the picture (or on the rows over it); in cinema view anywhere. The picture moves 1:1 with the finger,
+  the neighbour's face beside it: its last frame (`LiveStills`) or programme picture, darkened, logo + programme; on Wi-Fi (not metered,
+  `OnlineVideo.mayShow`) its live video, muted, fades in over that while it is pulled in. Let go past 25 % of the width or flung faster
+  than 1000 px/s: `Playback.playLive(open = false)` at once (old sound stops), the picture slides on with a critically damped spring;
+  else it springs back. The face then stays over the picture until the new stream's first frame (or a video size), then blends (200 ms).
+  The name (logo + label) shows 1.6 s at the top. Previous / next beside play do the same in the upright, cinema and full-screen players.
+- Full screen (landscape): same swipe on the picture; live TV draws on a TextureView there (`moving_picture`), normal videos keep the
+  SurfaceView. `setKeepContentOnPlayerReset` only while live, so the channel sliding away keeps its last frame.
+- Neighbours' addresses are warmed (`LiveTv.warm`) whenever the channel changes. Seen: picture 0.15–0.3 s after letting go on Wi-Fi.
+- Fixed on the way: every switch froze the screen ~0.7 s (simpleperf): the watch page's list called `CustomChannelManager.known()` once
+  per card, each a stat of the file on shared storage plus a merge. `known()` now keeps the merge and looks at the file at most every 2 s.
+- The user's additions the same session: the red NAŽIVO tag (`LiveTag` in NazivoScreen.kt, made smaller) replaces "Naživo" in the
+  players and the corner player; the grid's logos are smaller (24 dp by the times, 48 dp without a picture); Home has a Naživo card under
+  Pokračovať (`HomeLiveCard`): Naživo's `LiveCard` in a `HorizontalPager`, round, starting on the channel played last (`LastLive`). Only
+  the settled page plays its video; each page ignores bring-into-view requests (`StayPut`), else a card's video view starting moved the
+  pager a page on by itself (seen: it walked through the channels). `rememberOnAir` is now shared by Naživo and Home.
+
+What task 9 needs to check (not done here):
+- Landscape full screen on the phone: the swipe there is built and compiles, but adb could not turn the phone; hold it sideways.
+- Offline: swipe with Wi-Fi and data off: the face (logo + programme) should stay, never black, and go once the network is back.
+- Screen off right after a switch: sound only, then on again: the face should go once the picture comes.
+- A normal video: no sideways swipe, the buttons beside play are the episode ones; Home's other cards unchanged.
+- /flicker-check: add a `swipe` scenario (player open on a channel, fling left, fling right, next button) and Home's card swipe.
+- Mobile data: neighbours' video must not play (only on Wi-Fi), only their addresses are looked up.
+- Watch for: while the controls are up during a switch, the face's logo sits behind the play disc for ~0.3 s; the cover waits for the
+  first frame, so on a stream that never draws (blackout slate is fine, it draws) the face stays until LiveKeeper's recovery works.
 
 **2026-12-20, task 7.** Done, phone-verified (release 2.1.226, Wi-Fi, Slovakia). feat/nazivo now contains origin/main (Vy, main bb466cb; the
 "Nové" pill is not in it). The bar is Domov, Kanály, Naživo, Stiahnuté, Vy. Unit tests pass; /flicker-check `tabs`, `fast` and the new

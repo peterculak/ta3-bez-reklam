@@ -724,7 +724,20 @@ object CustomChannelManager {
     fun getAllYouTubeChannels(): List<YouTubeChannel> = known().filter { !it.removed }
 
     /** Also what the user has removed: what was downloaded of it still has its name and its folder. */
-    fun known(): List<YouTubeChannel> = mergeChannels(JOJ24_SHOWS, withStarting(saved()))
+    fun known(): List<YouTubeChannel> {
+        // a list under the player asks once per card: the file is looked at again at most every 2 s, and the merge is kept
+        val now = System.nanoTime()
+        val kept = merged
+        if (kept != null && kept.first === read?.third && now - checkedAt < KNOWN_CHECK_NS) return kept.second
+        val saved = saved()
+        checkedAt = now
+        if (kept != null && kept.first === saved) return kept.second
+        return mergeChannels(JOJ24_SHOWS, withStarting(saved)).also { merged = saved to it }
+    }
+    /** The saved list [known] was made from, and what it made. */
+    @Volatile private var merged: Pair<List<YouTubeChannel>, List<YouTubeChannel>>? = null
+    @Volatile private var checkedAt = 0L
+    private const val KNOWN_CHECK_NS = 2_000_000_000L
 
     /**
      * Channels the app used to ship (or users added by hand) that are now covered by the JOJ24 site. A copy of one of

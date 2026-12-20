@@ -88,6 +88,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.ta3.downloader.ui.theme.TA3Theme
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.delay
 
 /**
@@ -322,32 +324,44 @@ private fun VideoArea(
     }
     LaunchedEffect(panelOpen) { if (panelOpen) controlsVisible = false }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    // live TV: a swipe across the picture changes the channel
+    val channels = rememberChannelSwipe(c, live)
+    val playingChannel = { com.ta3.downloader.LiveTv.channelOf(c.currentMediaItem?.mediaId) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)
+        .then(if (channels != null) Modifier.clipToBounds().onSizeChanged { channels.width = it.width.toFloat() } else Modifier)) {
         val width = constraints.maxWidth
         val pip = LocalContext.current as PipActivity
+        val swipe = channels?.takeIf { !pip.floating }
         val floats = canFloat(c, picture)
         val ratio = pictureRatio(c, picture)
         LaunchedEffect(floats, ratio, constraints, pip.floating) {
             pip.float(floats, if (pip.floating) null else fitted(0f, 0f, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), ratio), ratio)
             if (pip.floating) controlsVisible = false
         }
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    setShutterBackgroundColor(AndroidColor.BLACK)
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    player = c
-                }
-            },
-            onRelease = { it.player = null },
-            modifier = Modifier.fillMaxSize()
-        )
+        // live TV draws on a TextureView, which moves with the swipe; a SurfaceView would stay behind
+        androidx.compose.runtime.key(channels != null) {
+            val moves = channels != null
+            AndroidView(
+                factory = { ctx ->
+                    (if (moves) android.view.LayoutInflater.from(ctx).inflate(com.ta3.downloader.R.layout.moving_picture, null) as PlayerView else PlayerView(ctx)).apply {
+                        useController = false
+                        setShutterBackgroundColor(AndroidColor.BLACK)
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        // the channel sliding away keeps its last frame, not a black one
+                        setKeepContentOnPlayerReset(moves)
+                        player = c
+                    }
+                },
+                onRelease = { it.player = null },
+                modifier = Modifier.fillMaxSize().swipeShift(channels)
+            )
+        }
         // Audio, a video still loading, or a film not started yet: the episode picture, edge to edge
         if (Playback.showsPoster(c)) {
-            com.ta3.downloader.ui.Picture(c.mediaMetadata.artworkUri, Modifier.fillMaxSize(), loader = false)
+            com.ta3.downloader.ui.Picture(c.mediaMetadata.artworkUri, Modifier.fillMaxSize().swipeShift(channels), loader = false)
         }
         OnlinePictureView(picture)
+        SwipeFaces(channels, playingChannel(), big = true)
         TvLabel(Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
         // Tap shows/hides the controls; double tap on the right/left half skips 10 s forward/back; swipe up opens
         // the episodes (full screen)
@@ -359,7 +373,7 @@ private fun VideoArea(
                     onDragStart = { pulled = 0f },
                     onDragEnd = { if (pulled < -48.dp.toPx()) swipeUp?.invoke() }
                 ) { _, dy -> pulled += dy }
-            }.pointerInput(width) {
+            }.channelSwipe(swipe, playingChannel).pointerInput(width) {
                 // Prime: a double tap never flashes the controls (a single tap waits for a possible second one)
                 // and hides them if they were up
                 detectTapGestures(
@@ -413,6 +427,10 @@ private fun VideoArea(
                     if (!live) IconButton(onClick = { touch(); c.seekBack() }, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Filled.Replay10, "Späť 10 s", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
+                    // live TV: the channel before and the next, as a swipe does
+                    if (swipe != null) IconButton(onClick = { touch(); liveStep(swipe, c, -1) }, modifier = Modifier.size(56.dp)) {
+                        Icon(YtIcons.Previous, "Predchádzajúci kanál", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
                     Box(
                         Modifier.size(68.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
                             .clickable { touch(); if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_ENDED) c.seekTo(0); c.play() } },
@@ -423,13 +441,17 @@ private fun VideoArea(
                     if (!live) IconButton(onClick = { touch(); c.seekForward() }, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Filled.Forward10, "Dopredu 10 s", tint = Color.White, modifier = Modifier.size(36.dp))
                     }
+                    if (swipe != null) IconButton(onClick = { touch(); liveStep(swipe, c, 1) }, modifier = Modifier.size(56.dp)) {
+                        Icon(YtIcons.Next, "Ďalší kanál", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
                 }
                 // Bottom: time · full screen, then the seek bar
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp)) {
                     // time on the left, full screen on the right, "Epizódy" in the middle of the screen
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         val shown = dragging?.let { (it * duration).toLong() } ?: position
-                        Text(if (live) "Naživo" else "${formatTime(shown)} / ${formatTime(duration)}", color = Color.White, style = MaterialTheme.typography.bodySmall,
+                        if (live) com.ta3.downloader.ui.LiveTag(Modifier.align(Alignment.CenterStart))
+                        else Text("${formatTime(shown)} / ${formatTime(duration)}", color = Color.White, style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.align(Alignment.CenterStart))
                         if (onPanel != null) {
                             Row(

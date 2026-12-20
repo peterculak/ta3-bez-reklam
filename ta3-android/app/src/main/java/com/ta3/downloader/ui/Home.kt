@@ -258,6 +258,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
             }
         }
         if (tab == null && inProgress.isNotEmpty()) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
+        // what is on TV now, first of the cards; swiped across for the other channels
+        if (tab == null) item(key = "live") { HomeLiveCard(cards, Modifier.animateItem(placementSpec = Motion.move())) }
         val first = videos?.stay()
         if (first != null) items(first, key = { "v:${it.url}" }) { feedCard(it) }
         else if (tab == null && FEEDS.any { f -> f.channels.any { it.tab in channels } } || channelAt(tab)?.feed != null) items(3, key = { "ghost:$it" }) { GhostCard() }

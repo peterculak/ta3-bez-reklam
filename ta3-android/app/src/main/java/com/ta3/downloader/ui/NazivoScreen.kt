@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import com.ta3.downloader.Dest
 import com.ta3.downloader.Episode
 import com.ta3.downloader.FoundResults
@@ -94,32 +95,7 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     val context = LocalContext.current
     val shown = LocalScreenShown.current
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
-    var onAir by remember { mutableStateOf(TvGuide.cached()) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    // while the page is up: addresses ahead, the guide read again when a programme has run out
-    LaunchedEffect(shown) {
-        if (!shown) return@LaunchedEffect
-        coroutineScope {
-            for (channel in LIVE_CHANNELS) async { LiveTv.warm(channel) }
-            while (true) {
-                val read = TvGuide.onAir()
-                onAir = read
-                now = System.currentTimeMillis()
-                val changes = TvGuide.changesAt(read)
-                delay(((changes ?: (now + 5 * MINUTE_MS)) - now + 1_000).coerceIn(15_000L, 5 * MINUTE_MS))
-            }
-        }
-    }
-    // the lines move by the minute; a programme that ended rolls to the next one without the network
-    LaunchedEffect(shown) {
-        if (!shown) return@LaunchedEffect
-        while (true) {
-            now = System.currentTimeMillis()
-            onAir = TvGuide.cached(now)
-            delay(MINUTE_MS - now % MINUTE_MS)
-        }
-    }
+    val (onAir, now) = rememberOnAir(shown, warmAll = true)
     LaunchedEffect(shown, signedIn) { if (shown && signedIn) vm.loadYtFeed(YtFeed.SUBSCRIPTIONS, freshMs = FOLLOWED_FRESH_MS) }
 
     val list = LocalScroll.current.list("nazivo")
@@ -155,12 +131,96 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     }
 }
 
+/** What is on each channel now, and the time it was worked out for. */
+internal data class OnAirNow(val onAir: List<OnAir>, val now: Long)
+
+/**
+ * What is on air, from the kept guide at once; while [shown], read again when a programme has run out, and rolled on every minute
+ * without the network. [warmAll]: every channel's address is looked up ahead too.
+ */
+@Composable
+internal fun rememberOnAir(shown: Boolean, warmAll: Boolean = false): OnAirNow {
+    var onAir by remember { mutableStateOf(TvGuide.cached()) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(shown) {
+        if (!shown) return@LaunchedEffect
+        coroutineScope {
+            if (warmAll) for (channel in LIVE_CHANNELS) async { LiveTv.warm(channel) }
+            while (true) {
+                val read = TvGuide.onAir()
+                onAir = read
+                now = System.currentTimeMillis()
+                val changes = TvGuide.changesAt(read)
+                delay(((changes ?: (now + 5 * MINUTE_MS)) - now + 1_000).coerceIn(15_000L, 5 * MINUTE_MS))
+            }
+        }
+    }
+    // the lines move by the minute; a programme that ended rolls to the next one without the network
+    LaunchedEffect(shown) {
+        if (!shown) return@LaunchedEffect
+        while (true) {
+            now = System.currentTimeMillis()
+            onAir = TvGuide.cached(now)
+            delay(MINUTE_MS - now % MINUTE_MS)
+        }
+    }
+    return OnAirNow(onAir, now)
+}
+
+/** So many pages either way that the round of channels never ends under the finger. */
+private const val ROUND = 1_000
+
+/**
+ * Home's Naživo card: Naživo's own card ([LiveCard]) for one channel, swiped left for the next of [LIVE_CHANNELS] and right for the
+ * one before, round from the last to the first. It starts on the channel last played live, and looks up the address of the one
+ * shown and its neighbours ahead, so that a tap plays at once.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+internal fun HomeLiveCard(cards: PageCards, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val shown = LocalScreenShown.current
+    val (onAir, now) = rememberOnAir(shown)
+    if (onAir.isEmpty()) return
+    val n = onAir.size
+    val start = remember {
+        val last = Playback.nowPlaying.value?.id?.let { LiveTv.channelOf(it) } ?: LastLive.channel
+        (onAir.indexOfFirst { it.channel === last }).coerceAtLeast(0)
+    }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = ROUND * n + start) { 2 * ROUND * n }
+    val stills = remember { androidx.compose.runtime.mutableStateMapOf<String, String>().apply { LIVE_CHANNELS.forEach { c -> LiveStills.of(context, c)?.let { put(c.key, it) } } } }
+    LaunchedEffect(pager.settledPage, shown) {
+        if (!shown) return@LaunchedEffect
+        val i = pager.settledPage % n
+        coroutineScope { for (d in -1..1) async { LiveTv.warm(onAir[(i + d + n) % n].channel) } }
+    }
+    androidx.compose.foundation.pager.HorizontalPager(pager, modifier.fillMaxWidth(), key = { it }) { page ->
+        val c = onAir[page % n]
+        // a card's video view asks to be shown when it starts, and a pager answers that by moving a page on: not here
+        Box(Modifier.bringIntoViewResponder(StayPut)) {
+            LiveCard(c, now, cards, stills, { key, address -> stills[key] = address }, plays = page == pager.settledPage) { Playback.playLive(context, c.channel) }
+        }
+    }
+}
+
+/** Takes in a child's wish to be scrolled into view and passes nothing on. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private object StayPut : androidx.compose.foundation.relocation.BringIntoViewResponder {
+    override fun calculateRectForParent(localRect: androidx.compose.ui.geometry.Rect) = androidx.compose.ui.geometry.Rect.Zero
+    override suspend fun bringChildIntoView(localRect: () -> androidx.compose.ui.geometry.Rect?) {}
+}
+
+/** The live channel played last, so that Home's card shows it again. */
+internal object LastLive {
+    var channel: LiveChannel? = null
+}
+
 /**
  * A channel as a card of Home's make: the programme's picture (the channel's logo where it has none) with the line of how far
  * it has got along its foot, under it the title on the same panel, then the channel with the times and what comes next.
  */
 @Composable
-private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, onPlay: () -> Unit) {
+private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, plays: Boolean = true, onPlay: () -> Unit) {
     val channel = onAir.channel
     val now = onAir.now
     val next = onAir.next
@@ -179,28 +239,26 @@ private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<St
     val touch = remember { MutableInteractionSource() }
     // plays by itself when its turn comes, as Home's cards do; the stand-in episode is named by the channel's player id
     val episode = remember(channel) { Episode(channel.label, "", url = LiveTv.idOf(channel), showName = channel.key) }
-    val video = rememberCardVideo(cards, episode, null)
+    // ([plays] false: a page of Home's card that is only passing by, which shows its picture)
+    val video = if (plays) rememberCardVideo(cards, episode, null) else null
     val ids = remember(episode) { listOf(episode.url) }
     // while its own video plays, its frame is taken from it
-    LaunchedEffect(video.showing) {
-        if (!video.showing) return@LaunchedEffect
+    LaunchedEffect(video?.showing) {
+        if (video?.showing != true) return@LaunchedEffect
         delay(2_500)
         while (true) {
             LiveStills.keep(context, channel, video.view)?.let { onStill(channel.key, it) }
             delay(STILL_EVERY_MS)
         }
     }
-    Column(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else FEED_GAP).clickable(touch, GlassPress, onClick = onPlay).underFinger(cards, episode.url)) {
-        Box(Modifier.zIndex(1f).fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).background(Yt.Panel)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else FEED_GAP).clickable(touch, GlassPress, onClick = onPlay).then(if (video != null) Modifier.underFinger(cards, episode.url) else Modifier)) {
+        Box(Modifier.zIndex(1f).fillMaxWidth().aspectRatio(16f / 9f).then(if (video != null) Modifier.cardPicture(cards, video, ids) else Modifier).background(Yt.Panel)) {
             if (picture != null) Picture(picture, Modifier.fillMaxSize(), standIn = before)
             Crossfade(picture == null, Modifier.fillMaxSize(), Motion.change(), label = "logo") { bare ->
-                if (bare) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ChannelCircle(channel.logo, channel.label, null, if (compact) 56.dp else 96.dp) }
+                if (bare) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ChannelCircle(channel.logo, channel.label, null, if (compact) 48.dp else 96.dp) }
             }
-            CardVideoView(video)
-            if (!compact || now == null) Box(
-                Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(4.dp))
-                    .background(if (now != null) Yt.Red else Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 2.dp)
-            ) { Text(if (now != null) "NAŽIVO" else "ČOSKORO", fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1) }
+            if (video != null) CardVideoView(video)
+            if (!compact || now == null) LiveTag(Modifier.align(Alignment.TopStart).padding(8.dp), on = now != null)
             if (now != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(12.dp).drawBehind {
                 drawCardLine(3.dp, size.height, 0f, played, 0.dp)
             })
@@ -210,7 +268,7 @@ private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<St
                 Text(f.title, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChannelCircle(channel.logo, channel.label, null, 28.dp)
+                    ChannelCircle(channel.logo, channel.label, null, 24.dp)
                     Text(
                         if (f.off) "Nevysielame na internete" else f.meta.removePrefix(channel.label).trim(), Modifier.padding(start = 8.dp),
                         fontSize = 12.sp, lineHeight = 15.sp, color = if (f.off) Yt.Light else Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -231,6 +289,12 @@ private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<St
         }
     }
 }
+
+/** The red NAŽIVO tag of a live card and the live player ([on] false: the dark ČOSKORO one, nothing on yet). */
+@Composable
+fun LiveTag(modifier: Modifier = Modifier, on: Boolean = true) = Box(
+    modifier.clip(RoundedCornerShape(3.dp)).background(if (on) Yt.Red else Color.Black.copy(alpha = 0.6f)).padding(horizontal = 4.dp, vertical = 1.dp)
+) { Text(if (on) "NAŽIVO" else "ČOSKORO", fontSize = 9.sp, lineHeight = 11.sp, letterSpacing = 0.3.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1) }
 
 /** What a live card says. */
 private data class Face(val title: String, val meta: String, val after: String?, val off: Boolean)

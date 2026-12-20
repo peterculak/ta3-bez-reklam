@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
@@ -413,12 +414,16 @@ internal fun PortraitPlayer(
     // (nothing to make small, on a TV say: cinema mode from everywhere)
     val pictureDragNow by rememberUpdatedState(if (mini?.allowed == true) cornerDrag else drag)
     val onPage = mini?.open != false   // else nothing but the small picture takes touches
+    // live TV: a swipe across the picture changes the channel (not in the corner, nor floating over other apps)
+    val channels = rememberChannelSwipe(c, live)
+    val swipe = channels?.takeIf { onPage && !floating }
+    val playingChannel = { com.ta3.downloader.LiveTv.channelOf(c.currentMediaItem?.mediaId) }
     // the page was left with nothing to float: it fades out whole, its controls with it
     val fadingOut by remember(mini) { derivedStateOf { mini != null && !mini.open && mini.m.value == 0f } }
     val controlsOnPage = onPage || fadingOut
     // the swipe for the rows of controls lying over the picture (top row, play row): a swipe starting on them, even
     // between their buttons, moves the picture as one starting on the picture does (buttons only take taps)
-    val pictureDrag = if (!focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { pictureDragNow } } else Modifier
+    val pictureDrag = if (!focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { pictureDragNow } }.channelSwipe(swipe, playingChannel) else Modifier
     // the sheet: a swipe down on it pulls the player too (its list only from the top, see [pullsPlayer])
     val sheetPull: () -> FocusDrag = remember { { dragNow } }
     // cinema mode: a swipe anywhere moves the picture, even one starting on a button (buttons only take taps)
@@ -426,7 +431,7 @@ internal fun PortraitPlayer(
         Modifier.fillMaxSize().drawBehind { drawRect(PLAYER_BG, alpha = if (mini == null) 1f else mini.alpha() * mini.darkAlpha(focused)) }
             // an open page takes every touch, so none reaches the tab underneath
             .then(if (mini != null && onPage) Modifier.pointerInput(Unit) {} else Modifier)
-            .then(if (focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { dragNow } } else Modifier)
+            .then(if (focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { dragNow } }.channelSwipe(swipe, playingChannel) else Modifier)
     ) {
         val screenH = constraints.maxHeight.toFloat()
         // (on its side, for the moment it takes to turn upright, the small picture is laid out as upright)
@@ -514,6 +519,7 @@ internal fun PortraitPlayer(
                 .offset { IntOffset(0, if (small() > 0f) 0 else videoTop().toInt()) }
                 // a swipe on the picture, wherever it starts (on a button too); the root takes it in cinema mode
                 .then(if (!focused && onPage) Modifier.pointerInput(Unit) { trackVerticalDrag { pictureDragNow } } else Modifier)
+                .channelSwipe(swipe, playingChannel)
                 .then(if (mini == null) Modifier else Modifier.graphicsLayer {
                     val m = small()
                     alpha = mini.alpha() * (1f - mini.ending())
@@ -531,6 +537,7 @@ internal fun PortraitPlayer(
                         shadowElevation = if (mini.panelOpen.value > 0f) 0f else 8.dp.toPx() * m / k
                     }
                 })
+                .then(if (channels != null) Modifier.clipToBounds().onSizeChanged { channels.width = it.width.toFloat() } else Modifier)
                 .background(Color.Black)
         ) {
             // One player, possibly on two screens (a page and the full-screen player): whichever screen comes back
@@ -554,6 +561,8 @@ internal fun PortraitPlayer(
                     }
                 },
                 update = { view ->
+                    // live TV: the channel sliding away keeps its last frame, not a black one
+                    view.setKeepContentOnPlayerReset(channels != null)
                     val key = if (here) started else -1
                     if (view.tag != key) {
                         view.tag = key
@@ -562,14 +571,15 @@ internal fun PortraitPlayer(
                     }
                 },
                 onRelease = { it.player = null },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().swipeShift(channels)
             )
             if (coming != null || Playback.showsPoster(c)) com.ta3.downloader.ui.Picture(
                 // the item's own, not the player's metadata, which follows a moment later
                 coming ?: if (loaded) c.currentMediaItem?.mediaMetadata?.artworkUri else emptyPicture,
-                Modifier.fillMaxSize(), loader = !loaded   // the play button is in the middle
+                Modifier.fillMaxSize().swipeShift(channels), loader = !loaded   // the play button is in the middle
             )
             OnlinePictureView(picture, mini, playing) { online = it }
+            SwipeFaces(channels, playingChannel())
             if (mini != null) card?.let { if (it.landed) TakeoverPicture(it) else Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (small() > 0f) 0f else 1f }.background(Color.Black)) }   // still on its way
             TvLabel(Modifier.align(Alignment.BottomStart))
             // a still picture says why it is one; not in the corner, where it couldn't be read
@@ -694,7 +704,8 @@ internal fun PortraitPlayer(
                     .then(pictureDrag),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (duration > 0 || live) Text(if (live) "Naživo" else "${formatTime(position)} / ${formatTime(duration)}", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+                if (live) com.ta3.downloader.ui.LiveTag(Modifier.padding(start = 4.dp))
+                else if (duration > 0) Text("${formatTime(position)} / ${formatTime(duration)}", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 8.dp, vertical = 4.dp))
                 Spacer(Modifier.weight(1f))
                 if (!acts) {
@@ -722,7 +733,7 @@ internal fun PortraitPlayer(
                     .graphicsLayer { alpha = overlay() * curve(p.value, PLAY_AT, PLAY_ALPHA) }
                     .then(pictureDrag),
                 contentAlignment = Alignment.TopCenter
-            ) { PlayRow(c, playing, current, queue.size, touch) }
+            ) { PlayRow(c, playing, current, queue.size, touch, swipe) }
 
             // bottom strip (cinema): ^, the next episode, the pill; tap or swipe up brings the sheet back
             val strip = overlay() * stripAlpha * ramp(0.5f, 0.5f)
@@ -801,17 +812,20 @@ internal fun PlayerSubscribeButton(item: MediaItem?, touch: () -> Unit) {
  * and the next on 40 dp discs, 88 dp to its sides; pale where there is none. The 10 s either way are a double tap.
  */
 @Composable
-private fun PlayRow(c: MediaController, playing: Boolean, current: Int, count: Int, touch: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlayRow(c: MediaController, playing: Boolean, current: Int, count: Int, touch: () -> Unit, swipe: ChannelSwipe? = null, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Box(modifier.height(60.dp), contentAlignment = Alignment.Center) {
         @Composable fun Disc(icon: androidx.compose.ui.graphics.vector.ImageVector, said: String, across: Dp, glyph: Dp, x: Dp = 0.dp, there: Boolean = true, onClick: () -> Unit) = Box(
             Modifier.offset(x = x).size(across).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).clickable(enabled = there) { touch(); onClick() },
             contentAlignment = Alignment.Center
         ) { Icon(icon, said, tint = Color.White.copy(alpha = if (there) 1f else 0.4f), modifier = Modifier.size(glyph)) }
-        if (count > 1) Disc(YtIcons.Previous, "Predchádzajúce", 40.dp, 22.dp, (-88).dp, current > 0) { Playback.jumpTo(context, c, current - 1) }
+        // live TV: the channel before and the next, as a swipe does
+        if (swipe != null) Disc(YtIcons.Previous, "Predchádzajúci kanál", 40.dp, 22.dp, (-88).dp) { liveStep(swipe, c, -1) }
+        else if (count > 1) Disc(YtIcons.Previous, "Predchádzajúce", 40.dp, 22.dp, (-88).dp, current > 0) { Playback.jumpTo(context, c, current - 1) }
         Disc(if (playing) YtIcons.Pause else YtIcons.Play, if (playing) "Pauza" else "Prehrať", 56.dp, 36.dp) {
             if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_ENDED) c.seekTo(0); c.play() }
         }
-        if (count > 1) Disc(YtIcons.Next, "Ďalšie", 40.dp, 22.dp, 88.dp, current < count - 1) { Playback.jumpTo(context, c, current + 1) }
+        if (swipe != null) Disc(YtIcons.Next, "Ďalší kanál", 40.dp, 22.dp, 88.dp) { liveStep(swipe, c, 1) }
+        else if (count > 1) Disc(YtIcons.Next, "Ďalšie", 40.dp, 22.dp, 88.dp, current < count - 1) { Playback.jumpTo(context, c, current + 1) }
     }
 }

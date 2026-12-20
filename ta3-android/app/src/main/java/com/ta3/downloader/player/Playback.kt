@@ -267,6 +267,7 @@ object Playback {
      */
     fun playLive(context: Context, channel: com.ta3.downloader.LiveChannel, open: Boolean = true) {
         liveAskedAt = android.os.SystemClock.elapsedRealtime()
+        com.ta3.downloader.ui.LastLive.channel = channel
         val onAir = com.ta3.downloader.TvGuide.cached().find { it.channel === channel }
         start(context, listOf(liveItem(channel, onAir?.now)), 0, open = open)
     }
