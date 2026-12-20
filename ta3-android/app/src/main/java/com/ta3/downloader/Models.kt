@@ -54,7 +54,11 @@ data class FoundVideo(
     /** It is a Short, also one found by a search. */
     val short: Boolean = false,
     /** The Shorts that YouTube's list has right under it. */
-    val shorts: List<FoundVideo> = emptyList()
+    val shorts: List<FoundVideo> = emptyList(),
+    /** How much of it the user has seen on YouTube, in percent (it never says less than 10); null when not started or not known. */
+    val seen: Int? = null,
+    /** The channel's picture where the list doesn't say which channel it is ([from] is null): YouTube's history. */
+    val avatar: String? = null
 )
 
 /** Where Hľadať looks for videos online. */

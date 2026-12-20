@@ -1,0 +1,125 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "itemSectionRenderer": {
+           "contents": [
+            {
+             "playlistVideoListRenderer": {
+              "contents": [
+               {
+                "playlistVideoRenderer": {
+                 "thumbnail": {
+                  "thumbnails": [
+                   {
+                    "url": "https://i.ytimg.com/vi/example/hq.jpg",
+                    "width": 336,
+                    "height": 188
+                   }
+                  ]
+                 },
+                 "index": {
+                  "simpleText": "5"
+                 },
+                 "lengthText": {
+                  "simpleText": "54:58"
+                 },
+                 "lengthSeconds": "3298",
+                 "isPlayable": true,
+                 "videoInfo": {
+                  "runs": [
+                   {
+                    "text": "4.9M views"
+                   },
+                   {
+                    "text": " • "
+                   },
+                   {
+                    "text": "3 years ago"
+                   }
+                  ]
+                 },
+                 "videoId": "video000020",
+                 "title": {
+                  "runs": [
+                   {
+                    "text": "Jediné"
+                   }
+                  ]
+                 },
+                 "navigationEndpoint": {
+                  "commandMetadata": {
+                   "webCommandMetadata": {
+                    "url": "/watch?v=video000020"
+                   }
+                  }
+                 },
+                 "thumbnailOverlays": [
+                  {
+                   "thumbnailOverlayTimeStatusRenderer": {
+                    "text": {
+                     "simpleText": "54:58"
+                    },
+                    "style": "DEFAULT"
+                   }
+                  }
+                 ],
+                 "shortBylineText": {
+                  "runs": [
+                   {
+                    "text": "Kanál",
+                    "navigationEndpoint": {
+                     "commandMetadata": {
+                      "webCommandMetadata": {
+                       "url": "/@kanal",
+                       "webPageType": "WEB_PAGE_TYPE_CHANNEL",
+                       "rootVe": 3611,
+                       "apiUrl": "/youtubei/#"
+                      }
+                     },
+                     "browseEndpoint": {
+                      "browseId": "UCkanal",
+                      "canonicalBaseUrl": "/@kanal"
+                     }
+                    }
+                   }
+                  ]
+                 }
+                }
+               }
+              ]
+             }
+            }
+           ]
+          }
+         },
+         {
+          "continuationItemRenderer": {
+           "continuationEndpoint": {
+            "commandMetadata": {
+             "webCommandMetadata": {
+              "sendPost": true
+             }
+            },
+            "continuationCommand": {
+             "token": "EMPTY",
+             "request": "CONTINUATION_REQUEST_TYPE_BROWSE"
+            }
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ }
+}

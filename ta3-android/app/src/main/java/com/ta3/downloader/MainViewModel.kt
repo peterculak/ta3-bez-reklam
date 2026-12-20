@@ -346,7 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 quickCheckAll()
             }
         }
-        viewModelScope.launch { YouTubeAccount.isSignedIn.collect { if (!it) forgetYtLists() } }
+        viewModelScope.launch { YouTubeAccount.isSignedIn.collect { if (it) launch(Dispatchers.IO) { YouTubeAccount.refreshProfile() } else forgetYtLists() } }
         viewModelScope.launch { PrehrajLogin.state.collect { s -> _state.update { it.copy(prehrajLogin = s) } } }
         // at the start, so the first film needn't wait for it; should it fail, the first search tries again
         viewModelScope.launch { PrehrajLogin.ensure() }

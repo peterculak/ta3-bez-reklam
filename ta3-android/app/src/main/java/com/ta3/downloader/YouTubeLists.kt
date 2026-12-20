@@ -11,6 +11,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** A channel on YouTube. [id] ("UC…") is empty for one known only by its [address] until its page is opened. */
@@ -32,6 +38,23 @@ data class YtChannelInfo(val ref: YtChannelRef, val banner: String?, val subscri
 /** The user's own lists of videos; both need the sign-in. */
 enum class YtFeed(val label: String, internal val browseId: String) {
     HOME("Odporúčané", "FEwhat_to_watch"), SUBSCRIPTIONS("Odbery", "FEsubscriptions")
+}
+
+/** Who is signed in. */
+data class YtAccount(val name: String, val handle: String, val avatar: String?)
+
+/** One day of what was watched on YouTube; [day] is null when its heading can't be read. The next page may go on with the same day. */
+data class YtDay(val day: LocalDate?, val videos: List<FoundVideo>, val shorts: List<FoundVideo>)
+
+/** What was watched on YouTube, newest first; [more] brings the next page, null at the end. */
+class YtHistoryPage(val days: List<YtDay>, val more: (suspend () -> YtHistoryPage)?)
+
+/** A playlist in the user's library. [owner]: whose it is when they only saved it; null for their own. */
+data class YtPlaylist(val id: String, val title: String, val count: Int?, val picture: String?, val owner: YtChannelRef? = null) {
+    companion object {
+        const val WATCH_LATER = "WL"
+        const val LIKED = "LL"
+    }
 }
 
 /** Which of a channel's videos: [tab] is [YouTubeChannel.tab]. */
@@ -70,6 +93,48 @@ object YouTubeLists {
             answer = ask("browse", mapOf("continuation" to (continuationIn(answer) ?: return all.values.toList())), own = true)
         }
         return all.values.toList()
+    }
+
+    suspend fun account(): YtAccount =
+        accountIn(ask("account/account_menu", emptyMap(), own = true)) ?: throw java.io.IOException("YouTube didn't say who is signed in")
+
+    /** What the user watched on YouTube itself. What this app plays isn't there: it plays signed out. */
+    suspend fun history(): YtHistoryPage = historyPage(ask("browse", mapOf("browseId" to "FEhistory"), own = true))
+
+    private fun historyPage(answer: JsonObject): YtHistoryPage {
+        val next = continuationIn(answer)
+        return YtHistoryPage(daysIn(answer, LocalDate.now()), if (next == null) null else suspend {
+            historyPage(ask("browse", mapOf("continuation" to next), own = true))
+        })
+    }
+
+    /** The user's playlists and those they saved, with Pozrieť neskôr and Páči sa mi to among them. */
+    suspend fun playlists(): List<YtPlaylist> {
+        val all = LinkedHashMap<String, YtPlaylist>()
+        var answer = ask("browse", mapOf("browseId" to "FEplaylist_aggregation"), own = true)
+        repeat(MAX_PAGES) {
+            for (p in playlistsIn(answer)) all.putIfAbsent(p.id, p)
+            answer = ask("browse", mapOf("continuation" to (continuationIn(answer) ?: return all.values.toList())), own = true)
+        }
+        return all.values.toList()
+    }
+
+    /** The videos of the playlist [id], also [YtPlaylist.WATCH_LATER] and [YtPlaylist.LIKED]. */
+    suspend fun playlist(id: String): FoundPage = playlistPage(ask("browse", mapOf("browseId" to "VL$id"), own = true))
+
+    private fun playlistPage(answer: JsonObject): FoundPage {
+        val next = playlistContinuationIn(answer)
+        return FoundPage(videosIn(answer, allShorts = true), if (next == null) null else suspend {
+            playlistPage(ask("browse", mapOf("continuation" to next), own = true))
+        })
+    }
+
+    /** A picture from [address], read without the sign-in. */
+    internal suspend fun picture(address: String): ByteArray = withContext(Dispatchers.IO) {
+        client.newCall(Request.Builder().url(address).build()).execute().use { r ->
+            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code} for a picture")
+            r.body?.bytes()?.takeIf { it.isNotEmpty() } ?: throw java.io.IOException("An empty picture")
+        }
     }
 
     /** [ref]'s page with its newest videos. */
@@ -120,7 +185,7 @@ object YouTubeLists {
 
     private suspend fun ask(what: String, about: Map<String, String>, own: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
         val account = if (own) YouTubeAccount.headers() ?: throw SignedOutException() else emptyMap()
-        val body = mapOf("context" to mapOf("client" to mapOf("clientName" to "WEB", "clientVersion" to CLIENT, "hl" to "en", "gl" to "SK"))) + about
+        val body = mapOf("context" to mapOf("client" to mapOf("clientName" to "WEB", "clientVersion" to CLIENT, "hl" to "en", "gl" to "SK") + (if (own) hereAndNow() else emptyMap()))) + about
         val request = Request.Builder().url("https://www.youtube.com/youtubei/v1/$what?prettyPrint=false")
             .header("Origin", "https://www.youtube.com")
             .header("X-Youtube-Client-Name", "1").header("X-Youtube-Client-Version", CLIENT)
@@ -134,6 +199,11 @@ object YouTubeLists {
             AppLogger.d(TAG, "$what ${about["browseId"] ?: "more"}: ok")
             answer
         }
+    }
+
+    /** So that "Today" in the history is the user's day, not California's. */
+    private fun hereAndNow(): Map<String, Any> = ZoneId.systemDefault().let { zone ->
+        mapOf("timeZone" to zone.id, "utcOffsetMinutes" to zone.rules.getOffset(java.time.Instant.now()).totalSeconds / 60)
     }
 
     // ─── Reading the answers ───────────────────────────────────────────────────
@@ -182,15 +252,21 @@ object YouTubeLists {
     private fun seconds(length: String?): Int = length?.takeIf { LENGTH.matches(it) }?.split(":")?.fold(0) { sum, n -> sum * 60 + n.toInt() } ?: 0
     private val WHEN = Regex("""\bago\b|^Streamed|^Premiered""", RegexOption.IGNORE_CASE)
 
-    internal fun videosIn(answer: JsonElement, channel: YtChannelRef? = null): List<FoundVideo> {
+    /** [allShorts]: also those that are an item of the list like any other, as in a playlist. */
+    internal fun videosIn(answer: JsonElement, channel: YtChannelRef? = null, allShorts: Boolean = false): List<FoundVideo> {
         val videos = mutableListOf<FoundVideo>()
         // by how many videos are before them
         val shorts = sortedMapOf<Int, MutableList<FoundVideo>>()
         walk(answer) { key, v ->
             when (key) {
-                "lockupViewModel" -> { if (v.at("contentType")?.text == "LOCKUP_CONTENT_TYPE_VIDEO") ofLockup(v, channel)?.let(videos::add); true }
+                "lockupViewModel" -> {
+                    val short = v.at("contentType")?.text == "LOCKUP_CONTENT_TYPE_SHORT"
+                    if (short && allShorts || v.at("contentType")?.text == "LOCKUP_CONTENT_TYPE_VIDEO") ofLockup(v, channel)?.let { videos.add(if (short) it.copy(short = true) else it) }
+                    true
+                }
                 "shortsLockupViewModel" -> { if (channel == null) ofShort(v)?.let { shorts.getOrPut(videos.size) { mutableListOf() }.add(it) }; true }
                 "videoRenderer" -> { ofRenderer(v, channel)?.let(videos::add); true }
+                "playlistVideoRenderer" -> { ofPlaylist(v)?.let(videos::add); true }
                 else -> false
             }
         }
@@ -214,9 +290,30 @@ object YouTubeLists {
         if (signs.any { it.equals("upcoming", true) } || v.toString().contains("MEMBERS_ONLY")) return null
         val lines = all(about.at("metadata"), "text").mapNotNull { it.words() }
         val image = all(about.at("image"), "avatarViewModel").firstOrNull()
-        val from = channel ?: channelAt(about, name = lines.firstOrNull(), avatar = pictureIn(image?.at("image", "sources")))
+        val face = pictureIn(image?.at("image", "sources"))
+        val from = channel ?: channelAt(about, name = lines.firstOrNull(), avatar = face)
         val live = badges.any { it.at("badgeStyle")?.text?.contains("LIVE") == true } || signs.any { it.equals("live", true) }
         return video(v.at("contentId")?.text, about.at("title").words(), from, lines.lastOrNull { WHEN.containsMatchIn(it) }, seconds(signs.firstOrNull { LENGTH.matches(it) }), live)
+            ?.copy(seen = find(v.get("contentImage"), "thumbnailOverlayProgressBarViewModel")?.at("startPercent").percent())
+            // the history names the channel without a link to it; with no picture beside it the first line can be anything
+            ?.let { if (from == null && face != null && lines.isNotEmpty()) it.copy(episode = it.episode.copy(showName = lines.first()), channel = lines.first(), avatar = face) else it }
+    }
+
+    private fun JsonElement?.percent(): Int? = this?.text?.toDoubleOrNull()?.toInt()?.takeIf { it in 1..100 }
+
+    /** A line of a playlist. Some have no channel. */
+    private fun ofPlaylist(v: JsonObject): FoundVideo? {
+        if (v.at("isPlayable")?.text == "false" || v.has("upcomingEventData")) return null
+        val by = v.get("shortBylineText")
+        val length = v.get("lengthText").words()
+        val info = (v.at("videoInfo", "runs") as? JsonArray)?.mapNotNull { it.at("text")?.text }.orEmpty()
+        return video(
+            v.at("videoId")?.text, v.get("title").words(), channelAt(by, by.words(), avatar = null), info.lastOrNull { WHEN.containsMatchIn(it) },
+            seconds(length), live = length == null && v.toString().contains("\"LIVE\"")
+        )?.copy(
+            seen = find(v.get("thumbnailOverlays"), "thumbnailOverlayResumePlaybackRenderer")?.at("percentDurationWatched").percent(),
+            short = v.at("navigationEndpoint", "commandMetadata", "webCommandMetadata", "url")?.text?.startsWith("/shorts/") == true
+        )
     }
 
     private fun ofRenderer(v: JsonObject, channel: YtChannelRef?): FoundVideo? {
@@ -261,6 +358,67 @@ object YouTubeLists {
         return channels
     }
 
+    internal fun accountIn(answer: JsonElement): YtAccount? {
+        val v = find(answer, "activeAccountHeaderRenderer") ?: return null
+        return YtAccount(v.get("accountName").words() ?: return null, v.get("channelHandle").words().orEmpty(), pictureIn(v.at("accountPhoto", "thumbnails"))?.let(::larger))
+    }
+
+    /** The same picture of a person, large enough for the top of a page: the size is in its address. */
+    internal fun larger(avatar: String): String = avatar.replace(Regex("=s\\d+(?=-|$)"), "=s256")
+
+    internal fun daysIn(answer: JsonElement, today: LocalDate): List<YtDay> =
+        all(answer, "itemSectionRenderer").mapNotNull { section ->
+            val contents = section.get("contents") ?: return@mapNotNull null   // a heading may come before its videos, which are on the next page
+            // the Shorts are the day's first block, with no video before them to belong to; now and then one is among the videos
+            val (among, videos) = videosIn(contents, allShorts = true).map { it.copy(shorts = emptyList()) }.partition { it.short }
+            val shorts = (all(contents, "shortsLockupViewModel").mapNotNull(::ofShort) + among).distinctBy { it.episode.url }
+            if (videos.isEmpty() && shorts.isEmpty()) null
+            else YtDay(dayOf(section.at("header", "itemSectionHeaderRenderer", "title").words(), today), videos, shorts)
+        }
+
+    private val DAY = DateTimeFormatter.ofPattern("MMM d yyyy", Locale.ENGLISH)
+
+    /** "Today", "Friday", "Dec 13" or "Dec 13, 2025" as a date. */
+    internal fun dayOf(heading: String?, today: LocalDate): LocalDate? {
+        if (heading == null) return null
+        if (heading.equals("Today", true)) return today
+        if (heading.equals("Yesterday", true)) return today.minusDays(1)
+        DayOfWeek.entries.firstOrNull { it.name.equals(heading, true) }?.let { return today.with(TemporalAdjusters.previous(it)) }
+        fun read(text: String) = runCatching { LocalDate.parse(text, DAY) }.getOrNull()
+        read(heading.replace(",", ""))?.let { return it }
+        // without a year it is the last such day; Feb 29 exists only in some
+        return (today.year downTo today.year - 4).firstNotNullOfOrNull { y -> read("$heading $y")?.takeIf { !it.isAfter(today) && it.dayOfMonth.toString() == heading.substringAfter(' ') } }
+    }
+
+    internal fun playlistsIn(answer: JsonElement): List<YtPlaylist> {
+        val playlists = mutableListOf<YtPlaylist>()
+        walk(answer) { key, v ->
+            if (key != "lockupViewModel") return@walk false
+            val about = v.at("metadata", "lockupMetadataViewModel")
+            val id = v.at("contentId")?.text
+            val title = about?.at("title").words()
+            if (v.at("contentType")?.text == "LOCKUP_CONTENT_TYPE_PLAYLIST" && id != null && title != null) {
+                val count = all(v.get("contentImage"), "thumbnailBadgeViewModel").firstNotNullOfOrNull { COUNT.find(it.at("text")?.text.orEmpty()) }
+                // the first line is whose it is; for the user's own "Private", "Public" or "Unlisted", with no link
+                val first = all(about?.at("metadata"), "text").firstNotNullOfOrNull { it.words() }
+                playlists += YtPlaylist(
+                    id, when (id) { YtPlaylist.WATCH_LATER -> "Pozrieť neskôr"; YtPlaylist.LIKED -> "Páči sa mi to"; else -> title },
+                    count?.value?.substringBefore(' ')?.filter(Char::isDigit)?.let { it.toIntOrNull() ?: 0 },
+                    pictureIn(find(v.at("contentImage", "collectionThumbnailViewModel", "primaryThumbnail"), "image")?.get("sources")),
+                    owner = channelAt(about?.at("metadata"), first, avatar = null)
+                )
+            }
+            true
+        }
+        return playlists
+    }
+
+    private val COUNT = Regex("""^([\d.,]+|No) (video|episode|lesson)s?$""")
+
+    /** The next page of a playlist. Under the list is another continuation, of videos YouTube recommends: only the list's own counts. */
+    internal fun playlistContinuationIn(answer: JsonObject): String? =
+        (answer.get("onResponseReceivedActions") ?: find(answer.get("contents"), "itemSectionRenderer"))?.let(::continuationIn)
+
     private val SUBSCRIBERS = Regex("""([\d.,]+)\s*(thousand|million)?\s+subscribers?""")
 
     internal fun infoIn(answer: JsonObject, ref: YtChannelRef): YtChannelInfo {
@@ -288,8 +446,9 @@ object YouTubeLists {
     internal fun continuationIn(answer: JsonElement): String? {
         var token: String? = null
         walk(answer) { key, v ->
-            if (key != "continuationItemRenderer") return@walk false
-            find(v, "continuationCommand")?.takeIf { it.at("request")?.text == "CONTINUATION_REQUEST_TYPE_BROWSE" }?.at("token")?.text?.let { token = it }
+            if (key != "continuationItemRenderer" && key != "continuationItemViewModel") return@walk false
+            // the newer of the two has the command inside another of the same name
+            find(v, "continuationCommand")?.let { if (it.has("token")) it else find(it, "continuationCommand") }?.takeIf { it.at("request")?.text == "CONTINUATION_REQUEST_TYPE_BROWSE" }?.at("token")?.text?.let { token = it }
             true
         }
         return token
