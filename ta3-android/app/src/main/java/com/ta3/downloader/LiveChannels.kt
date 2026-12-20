@@ -24,3 +24,14 @@ val LIVE_CHANNELS: List<LiveChannel> =
             LiveChannel("joj", "JOJ", R.drawable.logo_joj, JojGuide, "JOJ", JojLive),
             LiveChannel("joj24", "JOJ24", R.drawable.logo_joj24, JojGuide, "JOJ24", JojLive)
         )
+
+/** The live channel of a channel page in Kanály ([Tab]), or null where that page is no TV channel (YouTube, Prehraj.to). */
+fun liveChannelOf(tab: Tab): LiveChannel? {
+    val key = when (tab) {
+        Tab.TA3_ARCHIVE -> Ta3Channel.key
+        Tab.JOJ -> "joj"
+        Tab.JOJ24 -> "joj24"
+        else -> channelAt(tab)?.key
+    }
+    return LIVE_CHANNELS.find { it.key == key }
+}

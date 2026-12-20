@@ -208,7 +208,7 @@ data class FoundResults(
 data class YtPage(val key: String, val ref: YtChannelRef, val info: YtChannelInfo? = null, val part: YtPart = YtPart.VIDEOS, val found: FoundResults = FoundResults(loading = true))
 
 /** The bottom bar's places. */
-enum class Dest { HOME, CHANNELS, DOWNLOADED, SEARCH, SETTINGS }
+enum class Dest { HOME, CHANNELS, NAZIVO, DOWNLOADED, SEARCH, SETTINGS }
 
 /** One show of a channel, whatever the source: its key (Episode.showName) and its name on screen. */
 data class ShowRef(val channel: Tab, val name: String, val title: String)
@@ -2066,9 +2066,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun setFeed(feed: YtFeed, found: FoundResults) = _state.update { it.copy(ytFeeds = it.ytFeeds + (feed to found)) }
 
     /** Reads [feed] when it wasn't yet, is old, or [again] when the user pulls it down. */
-    fun loadYtFeed(feed: YtFeed, again: Boolean = false) {
+    fun loadYtFeed(feed: YtFeed, again: Boolean = false, freshMs: Long = YT_FRESH_MS) {
         val now = _state.value.ytFeeds[feed] ?: FoundResults()
-        val fresh = System.currentTimeMillis() - (ytReadAt[feed] ?: 0L) < YT_FRESH_MS
+        val fresh = System.currentTimeMillis() - (ytReadAt[feed] ?: 0L) < freshMs
         if (!again && (ytJobs[feed]?.isActive == true || fresh && now.error == null)) return
         ytJobs[feed]?.cancel()
         _state.update { it.copy(ytRefreshing = again) }

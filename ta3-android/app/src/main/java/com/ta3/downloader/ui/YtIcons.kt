@@ -59,6 +59,10 @@ object YtIcons {
     val HomeOn by icon("home on", solid = HOUSE)
     val Tv by icon("tv", "$SCREEN $AERIAL M10.4 11 V16.2 L14.8 13.6 Z")
     val TvOn by icon("tv on", AERIAL, "$SCREEN M10.4 10.4 V16.8 L15.8 13.6 Z", evenOdd = true, line = 1.2f)
+    /** Broadcasting: a dot with two waves on each side. */
+    private const val WAVES = "M7.6 8.2 A5.6 5.6 0 0 0 7.6 15.8 M16.4 8.2 A5.6 5.6 0 0 1 16.4 15.8 M4.6 5.4 A9.6 9.6 0 0 0 4.6 18.6 M19.4 5.4 A9.6 9.6 0 0 1 19.4 18.6"
+    val Live by icon("live", "$WAVES M13.6 12 A1.6 1.6 0 1 1 10.4 12 A1.6 1.6 0 1 1 13.6 12 Z")
+    val LiveOn by icon("live on", WAVES, "M14.4 12 A2.4 2.4 0 1 1 9.6 12 A2.4 2.4 0 1 1 14.4 12 Z")
     val Settings by icon("settings", "$wheel $HUB")
     val SettingsOn by icon("settings on", solid = "$wheel M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12 Z", evenOdd = true)
 

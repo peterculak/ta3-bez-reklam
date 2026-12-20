@@ -64,6 +64,7 @@ import com.ta3.downloader.DownloadEpisodeWorker
 import com.ta3.downloader.DownloadStateTracker
 import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
+import com.ta3.downloader.LiveTv
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.UiState
 import com.ta3.downloader.channelOf
@@ -264,6 +265,15 @@ private fun rememberWatchLists(c: MediaController, s: PlayerSnapshot): List<Watc
             }
         }
         val show = now?.mediaMetadata?.extras?.getString(Playback.EXTRA_SHOW).orEmpty()
+        // under a TV channel's live stream: that channel's newest episodes first (what was missed), then the rest
+        val tv = LiveTv.channelOf(now?.mediaId)
+        if (tv != null) {
+            val mine = others.filter { channelOf(it.episode.showName)?.key == tv.key }
+            return@remember listOfNotNull(
+                WatchList("Všetko", mine + others.filter { it !in mine }),
+                WatchList(tv.label, mine).takeIf { mine.isNotEmpty() && mine.size < others.size }
+            )
+        }
         val channel = channelOf(show)
         val oneShow = own.all { it.episode.showName == show }
         val queueName = if (oneShow) channel?.show(show)?.displayName ?: channelLabel(show).substringAfter(" • ") else if (now?.mediaId?.startsWith("/") == true) "Stiahnuté" else "Ďalšie"

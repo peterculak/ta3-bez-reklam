@@ -526,6 +526,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 onSwipeTipSeen = viewModel::swipeTipSeen
             )
         }
+        Dest.NAZIVO -> NazivoScreen(state, viewModel, pad)
         Dest.SEARCH -> SearchScreen(state, viewModel, pad, onYouTube = state.searchOnYouTube)
         Dest.SETTINGS -> Column(pad) {
             LibraryTitle("Nastavenia")
@@ -578,6 +579,7 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
     val items = listOf(
         Triple(Dest.HOME, "Domov", YtIcons.Home to YtIcons.HomeOn),
         Triple(Dest.CHANNELS, "Kanály", YtIcons.Tv to YtIcons.TvOn),
+        Triple(Dest.NAZIVO, "Naživo", YtIcons.Live to YtIcons.LiveOn),
         Triple(Dest.DOWNLOADED, "Stiahnuté", YtIcons.Download to YtIcons.Download),
         Triple(Dest.SETTINGS, "Nastavenia", YtIcons.Settings to YtIcons.SettingsOn)
     )

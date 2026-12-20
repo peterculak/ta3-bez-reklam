@@ -270,7 +270,7 @@ private fun ShortTile(v: com.ta3.downloader.FoundVideo, state: com.ta3.downloade
 }
 
 @Composable
-private fun MetaLine(text: String, color: Color = Yt.Grey) =
+internal fun MetaLine(text: String, color: Color = Yt.Grey) =
     Text(text, fontSize = 13.5.sp, lineHeight = 16.7.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 /** A channel's logo in YouTube's 36 dp circle. */
@@ -345,7 +345,7 @@ private fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownlo
 
 /** The ground under a card's text: YouTube's grey, going over into a little of the picture's colour towards its foot. [picture] is the card's own one, not the frame that replaces it when its turn comes: the ground must not change then. */
 @Composable
-private fun Modifier.feedPanel(picture: String?): Modifier {
+internal fun Modifier.feedPanel(picture: String?): Modifier {
     val tint = rememberTint(picture)
     val foot = androidx.compose.animation.animateColorAsState(lerp(Yt.Panel, tint ?: Yt.Panel, 0.4f), Motion.change(), label = "foot")
     return clip(RoundedCornerShape(bottomStart = PANEL_ROUND, bottomEnd = PANEL_ROUND)).drawBehind {
@@ -439,15 +439,20 @@ private fun BoxScope.CardLine(cards: PageCards, video: com.ta3.downloader.player
                     } finally { video.scrubbed = false; drag = null }
                 }
             })
-            .drawBehind {
-                val thick = (if (video.scrubbed) 5.dp else 3.dp).toPx()
-                val foot = size.height - STRIP_BELOW.toPx()
-                val line = { color: Color, part: Float -> drawRect(color, androidx.compose.ui.geometry.Offset(0f, foot - thick), androidx.compose.ui.geometry.Size(size.width * part, thick)) }
-                line(Color.Black.copy(alpha = 0.55f), 1f)
-                line(Color.White.copy(alpha = 0.45f), have)
-                line(Yt.Red, played.coerceIn(0f, 1f))
-                val r = dot.dp.toPx()
-                if (r > 0f) drawCircle(Yt.Red, r, androidx.compose.ui.geometry.Offset((size.width * played).coerceIn(r, size.width - r), foot - thick / 2))
-            }
+            .drawBehind { drawCardLine(if (video.scrubbed) 5.dp else 3.dp, size.height - STRIP_BELOW.toPx(), have, played, dot.dp) }
     )
+}
+
+/**
+ * The line along the foot of a card's picture: dark all along, [have] lighter, [played] red with a dot of radius [dot] on its end
+ * (none at 0). Its bottom edge is at [foot]. One drawing for the cards of videos and the live cards of Naživo.
+ */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardLine(thickness: androidx.compose.ui.unit.Dp, foot: Float, have: Float, played: Float, dot: androidx.compose.ui.unit.Dp) {
+    val thick = thickness.toPx()
+    val line = { color: Color, part: Float -> drawRect(color, androidx.compose.ui.geometry.Offset(0f, foot - thick), androidx.compose.ui.geometry.Size(size.width * part, thick)) }
+    line(Color.Black.copy(alpha = 0.55f), 1f)
+    line(Color.White.copy(alpha = 0.45f), have)
+    line(Yt.Red, played.coerceIn(0f, 1f))
+    val r = dot.toPx()
+    if (r > 0f) drawCircle(Yt.Red, r, androidx.compose.ui.geometry.Offset((size.width * played).coerceIn(r, size.width - r), foot - thick / 2))
 }

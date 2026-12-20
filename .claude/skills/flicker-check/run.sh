@@ -45,7 +45,7 @@ adb shell cmd media_session volume --stream 3 --set 0 >/dev/null
   print -r -- "$steps" > $FLICKER_OUT/$name.steps
   cat > $FLICKER_OUT/dev.sh <<X
 t() { input tap \$1 \$2; }
-H() { t 135 2262; }; K() { t 405 2262; }; D() { t 675 2262; }; S() { H; sleep 0.6; H; sleep 0.6; t 999 197; }; N() { t 945 2262; }
+H() { t 108 2262; }; K() { t 324 2262; }; L() { t 540 2262; }; D() { t 756 2262; }; S() { H; sleep 0.6; H; sleep 0.6; t 999 197; }; N() { t 972 2262; }
 B() { input keyevent 4; }
 A() { am start -n com.ta3.downloader/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER >/dev/null; }
 Q() { am force-stop com.ta3.downloader; }

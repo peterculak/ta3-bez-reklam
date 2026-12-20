@@ -1,4 +1,4 @@
-# name | steps run on the phone. Helpers: t X Y = tap; H K D S N = tabs Domov, Kanály, Stiahnuté, Hľadať, Nastavenia;
+# name | steps run on the phone. Helpers: t X Y = tap; H K L D S N = tabs Domov, Kanály, Naživo, Stiahnuté, Hľadať, Nastavenia;
 # B = Back; T 'text' = tap the thing with this text or description; E 'text' = stop unless this is on the screen (the taps went astray);
 # the checks of a test, FAIL if not so: HAS 'text', NOT 'text', PLAYS, QUIET (the app's player; cards that play silently don't count);
 # Q = force-stop the app; A = start it; P = pause. Positions are for a Pixel 6 (1080x2400, font scale 1.5).
@@ -48,3 +48,5 @@ lift | H; sleep 1; input swipe 200 1700 200 900 900; sleep 17; HAS 'Zavrieť'; P
 # shorts: from YouTube's feed a Short opens, two swipes on and one back, pause and on, Back to the same place, and Back in the
 # middle of opening. The feed loading after the fresh start is reported as BLANK: that is real loading
 shorts | K; sleep 1; T 'YouTube'; sleep 2; E 'Odporúčané'; n=0; while [ $n -lt 14 ]; do look Shorts; set -- $(grep -oE 'bounds="\[0,[0-9]+\]\[5[34][0-9],[0-9]+\]"' /sdcard/flick.xml | tail -1 | tr -c '0-9' ' '); [ $# = 4 ] && [ $(($4-$2)) -gt 600 ] && [ $2 -gt 300 ] && [ $4 -lt 2190 ] && break; input swipe 540 1600 540 900 400; n=$((n+1)); done; [ $# = 4 ] || stop 'OFF COURSE: no Shorts'; X=$((($1+$3)/2)); Y=$((($2+$4)/2)); t $X $Y; sleep 3; HAS 'Otvoriť kanál'; input swipe 540 1600 540 1100 90; sleep 2.5; input swipe 540 1600 540 1100 90; sleep 2.5; input swipe 540 900 540 1400 90; sleep 2.5; t 540 1000; sleep 1.5; HAS 'Otvoriť kanál'; t 540 1000; sleep 1; B; sleep 1.5; NOT 'Otvoriť kanál'; HAS 'Kanály'; t $X $Y; sleep 0.1; B; sleep 1.5; NOT 'Otvoriť kanál'
+
+nazivo | H; sleep 1; L; sleep 2.5; K; sleep 1.5; L; sleep 1.5; D; sleep 1.5; L; sleep 1.5; input swipe 540 1800 540 700 300; sleep 1; H; sleep 1.5; L; sleep 1.5; E 'Naživo'

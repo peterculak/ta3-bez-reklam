@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.ChannelLogos
+import com.ta3.downloader.liveChannelOf
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.R
 import com.ta3.downloader.ShowsSort
@@ -418,7 +419,10 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
     val header: @Composable (Dp) -> Unit = { pad ->
         Column(Modifier.fillMaxWidth().morphSame("header")) {
             PageHeader(logo, name, showCount(shows.size), Modifier.padding(horizontal = pad))
-            PlayAllButton(loading = state.playAllLoading == tab, pill = true, modifier = Modifier.padding(horizontal = pad).padding(top = 16.dp)) { vm.playChannel(context, tab) }
+            Row(Modifier.padding(horizontal = pad).padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayAllButton(loading = state.playAllLoading == tab, pill = true, modifier = Modifier.weight(1f)) { vm.playChannel(context, tab) }
+                liveChannelOf(tab)?.let { LiveButton(it) }
+            }
             Row(
                 Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = pad),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -568,7 +572,7 @@ fun ChannelWithBar(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifi
             Column(Modifier.fillMaxSize().nestedScroll(collapse)) {
                 Column(Modifier.collapsibleHeader(collapse, keep = bar)) {
                     Box(Modifier.onSizeChanged { hero = it.height }) { ShowHero(picture, logoFor = if (tab == Tab.PREHRAJ) "prehraj" else "", video = video) }
-                    Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(channelLogo(tab, vm), channelName(tab), channelSubtitle(tab, vm, state), word) }
+                    Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(channelLogo(tab, vm), channelName(tab), channelSubtitle(tab, vm, state), word, trailing = { liveChannelOf(tab)?.let { LiveButton(it) } }) }
                 }
                 content()
             }
