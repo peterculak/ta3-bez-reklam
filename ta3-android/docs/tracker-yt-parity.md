@@ -20,7 +20,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | done |
 | 3b | Filter Viac and its list (Príspevky, Filmy, Rebríčky, …) | Opus | research |
 | 4 | Feeds the same as YouTube's app | Opus | research |
-| 5 | Shorts tiles play in the feed, by position | Sonnet | research |
+| 5 | Shorts tiles play in the feed, by position | Sonnet | doing |
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | research |
 | 7 | Auto-download setup from the video page | Sonnet | research |
 | 8 | New-video dots on Odbery's channel pictures | Haiku | research |
@@ -207,6 +207,40 @@ screens), the name once; a Short still shows its avatar; gap checker `watch` giv
 link, Short checked). Opus: the header picks up the look-up's picture when it lands (a video from our own Domov had "J" for
 ~1 s), and ChannelCircle never draws a letter: an empty grey circle while loading, as YouTube. Open: Einyel33 showed a purple
 "E" — possibly YouTube's own default avatar (a real picture), check against YouTube when seen again.
+
+## 5. Shorts tiles play by position (spec)
+Measured 2026-12-21 on YouTube (Opus; .claude/skills/yt-gap/measure/steps.py + timeline.py; g = y of the 9 px gap between
+the block's two rows, px on the 2400 px screen; YouTube's row 862 px; its list area ≈ y400–2190, middle M ≈ 1295):
+exactly ONE tile plays at a time, muted, and keeps playing (75 s seen, it loops) while the block stands; it changes only
+when the block moves. Stepping the block up 150 px at a time and back:
+g 1536,1406,1276 → top-left · 1146,1014 → top-right · 880,752,622,492,362 → bottom-left · (earlier run: g 356 → bottom-right).
+Back down the same, switching at about the same places (bottom-left still at 880, top-right again at 1142).
+As fractions of the row height R: d = (g − M) / R. Tile = top-left when d ≥ −0.10; top-right when −0.40 ≤ d < −0.10;
+bottom-left when −1.08 ≤ d < −0.40; bottom-right when d < −1.08. The playing tile keeps its turn until d is 0.03 R past a
+border (no flicker under a trembling finger), as cards do now.
+
+Build exactly this, reusing the cards' player (player/CardPreview.kt: PageCards, CardVideo, rememberCardVideo,
+CardVideoView, cardPicture), never a second player of its own:
+1. `ShortsBlock` (ui/Feed.kt) gets `cards: PageCards` (pass the page's from every caller; where a caller has none, it
+   stays as today: pictures only — list which callers those are in the report). Each tile is a card of `cards`
+   (`rememberCardVideo(cards, v.episode, null)`), its video drawn over the tile's picture with `CardVideoView`, filling the
+   2:3 tile cropped in the middle (the picture stays under it until the first frame, as on cards); title, gradient and ⋯
+   stay on top. Always muted (the page's speaker doesn't apply to tiles), looping, no seek line, no signs (CardSigns) on tiles.
+2. `PageCards` learns blocks: `fun block(id: String, at: LayoutCoordinates, tiles: List<String>)` registered from the
+   block's `onGloballyPositioned` (id = first tile's url; tiles in reading order TL, TR, BL, BR). In `choose()`, a block's
+   tiles are not candidates on their own: the block is one candidate, in view when ≥ 0.5 of its height is seen, its
+   middle = g (the y between its rows). When the block is the one chosen, `front` = its tile by the rule above, with
+   M = middle of the list area (top = max(area.top, covered), bottom = area.bottom) and R = the tile row's height.
+   Tiles beyond the block's count (fewer than 4 Shorts) are skipped: the rule picks the nearest existing one before it.
+3. Nothing else of the cards changes: when a tile is `front` it starts after the same wait as a card, Wi-Fi rules
+   (`OnlineVideo.mayShow`) the same, scroll-away keeps its place (`heldAt`), a tap opens the Shorts player as now.
+   Watching a tile doesn't count towards a download (`cards.counts` stays as it is for the page, but a tile never counts).
+4. Unit test for the pure part: extract `fun shortsTileAt(d: Float, current: Int?, count: Int): Int` with the borders above
+   and the 0.03 hold; test each measured g above (with M 1295, R 862) and the hold both ways.
+Done when (Opus checks): tests green; clean release on the phone; `measure/steps.py RUN ours` + `timeline.py RUN ours 19`
+shows one tile playing per position with the same tile per g as YouTube's table (± one step at a border); a tile plays
+while the block stands for 30 s; tapping the playing tile opens that Short; on mobile data rules as cards. No flicker-check
+(user: only at the very end). Commit on feat/yt-parity.
 
 ## 4. Feeds the same as YouTube's app
 Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Measure first: titles of the first ~30 items in
