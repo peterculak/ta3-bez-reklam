@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -226,7 +227,7 @@ internal fun FeedCard(
 
 /** YouTube's block of Shorts between the videos: four upright pictures, two by two, from edge to edge (measured 2026-12-18). */
 @Composable
-internal fun ShortsBlock(shorts: List<com.ta3.downloader.FoundVideo>, state: com.ta3.downloader.UiState, actions: FeedActions, onPlay: (com.ta3.downloader.FoundVideo) -> Unit) {
+internal fun ShortsBlock(shorts: List<com.ta3.downloader.FoundVideo>, state: com.ta3.downloader.UiState, actions: FeedActions, cards: PageCards, onPlay: (com.ta3.downloader.FoundVideo) -> Unit) {
     // looked up while they are in view, so that a tap doesn't wait for it; not those that only fly by
     val ahead = com.ta3.downloader.player.OnlineVideo.previews
     LaunchedEffect(shorts, ahead) {
@@ -236,11 +237,15 @@ internal fun ShortsBlock(shorts: List<com.ta3.downloader.FoundVideo>, state: com
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.ta3.downloader.PlayResolver.resolveShared(v.episode) }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }   // said when it is opened
     }
+    // the page's cards choose which tile plays, by where the block stands ([PageCards.block])
+    val tiles = remember(shorts) { shorts.take(4).map { it.episode.url } }
+    androidx.compose.runtime.DisposableEffect(cards, tiles) { onDispose { cards.dropBlock(tiles.first()) } }
     Column(
-        Modifier.fillMaxWidth().padding(bottom = FEED_GAP).clip(RoundedCornerShape(12.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)
+        Modifier.fillMaxWidth().padding(bottom = FEED_GAP).clip(RoundedCornerShape(12.dp))
+            .onGloballyPositioned { cards.block(tiles.first(), it, tiles) }, verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         for (pair in shorts.take(4).chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            for (v in pair) ShortTile(v, state, actions, Modifier.weight(1f)) { onPlay(v) }
+            for (v in pair) ShortTile(v, state, actions, cards, Modifier.weight(1f)) { onPlay(v) }
             if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
@@ -248,11 +253,14 @@ internal fun ShortsBlock(shorts: List<com.ta3.downloader.FoundVideo>, state: com
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ShortTile(v: com.ta3.downloader.FoundVideo, state: com.ta3.downloader.UiState, actions: FeedActions, modifier: Modifier, onPlay: () -> Unit) {
+private fun ShortTile(v: com.ta3.downloader.FoundVideo, state: com.ta3.downloader.UiState, actions: FeedActions, cards: PageCards, modifier: Modifier, onPlay: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    val video = rememberCardVideo(cards, v.episode, null, tile = true)
     Box(modifier.aspectRatio(2f / 3f).background(Yt.Panel).combinedClickable(onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }, onClick = onPlay)) {
         Picture(v.tall, Modifier.fillMaxSize())
+        // over the picture until its first frame, filling the tile cropped in the middle
+        Box(Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape)) { CardVideoView(video, fillUpTo = 100f) }
         Text(
             v.episode.title, fontSize = 14.sp, lineHeight = 16.5.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), androidx.compose.ui.geometry.Offset(0f, 2f), 8f)),

@@ -318,7 +318,7 @@ internal fun LazyListScope.foundList(
                 state.activeDownloads[v.episode.url], cards, actions, meta = if (v.live) "Naživo" else v.facts ?: agoInSlovak(v.published), onLift = null
             ) { _, _ -> onPlay(v) }
         } }
-        if (v.shorts.isNotEmpty()) item(key = "s:${v.episode.url}", contentType = "shorts") { ShortsBlock(v.shorts, state, actions, onShort ?: onPlay) }
+        if (v.shorts.isNotEmpty()) item(key = "s:${v.episode.url}", contentType = "shorts") { ShortsBlock(v.shorts, state, actions, cards, onShort ?: onPlay) }
     }
     when {
         waiting -> if (found.videos.isEmpty()) item(key = "$place:wait") { Waiting() }

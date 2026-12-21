@@ -240,6 +240,8 @@ internal class PageCards(private val list: LazyListState) {
     var page: LayoutCoordinates? = null
     /** What lies over the top of the list once it is scrolled, px. */
     var covered = 0f
+    /** The gap between a block of Shorts' two rows, px. */
+    var shortsGap = 0f
 
     fun video(url: String) = videos.getOrPut(url) { CardVideo() }
 
@@ -263,23 +265,50 @@ internal class PageCards(private val list: LazyListState) {
         } while (list.isScrollInProgress)
     }
 
+    /** Blocks of Shorts: one candidate each, whose [front] is one of its tiles ([shortsTileAt]). */
+    private class Block(val at: LayoutCoordinates, val tiles: List<String>)
+    private val blocks = mutableMapOf<String, Block>()
+
+    /** A block of Shorts is on the page: [id] is its first tile's address, [tiles] are in reading order (TL, TR, BL, BR). */
+    fun block(id: String, at: LayoutCoordinates, tiles: List<String>) { blocks[id] = Block(at, tiles); choose() }
+
+    fun dropBlock(id: String) { blocks.remove(id) }
+
     /** After anything moved: the card nearest to where one looks, or at either end of the list the one at that end. */
     fun choose() {
         val area = page?.takeIf { it.isAttached }?.boundsInRoot() ?: return
         val top = maxOf(area.top, covered)
+        // (id, middle, height, the block it is of)
+        class Candidate(val id: String, val middle: Float, val height: Float, val block: Block?)
         val inView = videos.mapNotNull { (url, v) ->
             val at = v.at?.takeIf { it.isAttached } ?: return@mapNotNull null
             val y = at.positionInRoot().y
             val h = at.size.height.toFloat()
             val seen = minOf(y + h, area.bottom) - maxOf(y, top)
-            if (h > 0 && seen >= IN_VIEW * minOf(h, area.bottom - top)) Triple(url, y + h / 2, h) else null
+            if (h > 0 && seen >= IN_VIEW * minOf(h, area.bottom - top)) Candidate(url, y + h / 2, h, null) else null
+        }.toMutableList()
+        for ((id, b) in blocks) {
+            val at = b.at.takeIf { it.isAttached } ?: continue
+            val y = at.positionInRoot().y
+            val h = at.size.height.toFloat()
+            val seen = minOf(y + h, area.bottom) - maxOf(y, top)
+            if (h > 0 && seen >= BLOCK_IN_VIEW * h) inView.add(Candidate(id, y + h / 2, h, b))
         }
-        front = when {
-            !list.canScrollBackward -> inView.minByOrNull { it.second }
-            !list.canScrollForward -> inView.maxByOrNull { it.second }
+        val current = front?.let { f -> blocks.entries.firstOrNull { f in it.value.tiles }?.key ?: f }
+        val chosen = when {
+            !list.canScrollBackward -> inView.minByOrNull { it.middle }
+            !list.canScrollForward -> inView.maxByOrNull { it.middle }
             // two equally near don't take turns under a finger that trembles
-            else -> inView.minByOrNull { (url, middle, h) -> abs(middle - (top + (area.bottom - top) * LOOKED_AT)) - if (url == front) h * 0.1f else 0f }
-        }?.first
+            else -> inView.minByOrNull { abs(it.middle - (top + (area.bottom - top) * LOOKED_AT)) - if (it.id == current) it.height * 0.1f else 0f }
+        }
+        front = chosen?.let { c ->
+            val b = c.block ?: return@let c.id
+            val rows = if (b.tiles.size > 2) 2 else 1
+            val row = (c.height - (rows - 1) * shortsGap) / rows
+            val middle = top + (area.bottom - top) / 2
+            val held = b.tiles.indexOf(front).takeIf { it >= 0 }
+            b.tiles[shortsTileAt((c.middle - middle) / row, held, b.tiles.size)]
+        }
         if (front != null && front != quiet) quiet = null
         val inOrder = videos.entries.filter { it.value.at?.isAttached == true }.sortedBy { it.value.at!!.positionInRoot().y }.map { it.key }
         val i = inOrder.indexOf(front)
@@ -287,6 +316,28 @@ internal class PageCards(private val list: LazyListState) {
         beside = if (i >= 0) setOfNotNull(inOrder.getOrNull(i - 1), inOrder.getOrNull(i + 1)) else setOfNotNull(inOrder.firstOrNull())
     }
 }
+
+/** A block of Shorts is in view when so much of its height is seen. */
+private const val BLOCK_IN_VIEW = 0.5f
+
+/**
+ * Which tile of a block of [count] Shorts (reading order) plays, measured on YouTube: [d] is the distance of the gap between
+ * the block's rows from the middle of the list, in rows' heights. The one that plays [current] keeps its turn until [d] is
+ * 0.03 past a border. A block with fewer tiles takes the nearest one before.
+ */
+internal fun shortsTileAt(d: Float, current: Int?, count: Int): Int {
+    val last = count - 1
+    // each tile's span of d: from [lo, hi); the last existing one takes what belongs to the tiles that are missing
+    fun lo(i: Int) = if (i >= last) Float.NEGATIVE_INFINITY else SHORTS_BORDERS[i]
+    fun hi(i: Int) = if (i == 0) Float.POSITIVE_INFINITY else SHORTS_BORDERS[i - 1]
+    if (current != null && current in 0..last && d >= lo(current) - SHORTS_HOLD && d < hi(current) + SHORTS_HOLD) return current
+    val raw = SHORTS_BORDERS.indexOfFirst { d >= it }.let { if (it < 0) SHORTS_BORDERS.size else it }
+    return minOf(raw, last)
+}
+
+/** Where d changes tile: top-left from −0.10 up, top-right from −0.40, bottom-left from −1.08, below it bottom-right. */
+private val SHORTS_BORDERS = floatArrayOf(-0.10f, -0.40f, -1.08f)
+private const val SHORTS_HOLD = 0.03f
 
 /** So much of a card's picture is seen when it is properly in view. */
 private const val IN_VIEW = 0.9f
@@ -302,6 +353,7 @@ private const val SETTLED_MS = 120L
 internal fun rememberPageCards(list: LazyListState): PageCards {
     val cards = remember(list) { PageCards(list) }
     val density = LocalDensity.current
+    cards.shortsGap = with(density) { 3.dp.toPx() }
     cards.covered = WindowInsets.statusBarsIgnoringVisibility.getTop(density) + with(density) { 56.dp.toPx() }
     val shown = LocalScreenShown.current
     DisposableEffect(cards, shown) {
@@ -323,7 +375,7 @@ internal fun Modifier.cardsPage(cards: PageCards) = onGloballyPositioned { cards
  * Once the one in the corner is closed, the page stays quiet ([PageCards.quiet]).
  */
 @Composable
-internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: DownloadedFile?): CardVideo {
+internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: DownloadedFile?, tile: Boolean = false): CardVideo {
     val video = remember(cards, episode.url) { cards.video(episode.url) }
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -369,11 +421,13 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         if (turn) video.goes = on   // as it was, while it fades
         video.opensSound = video.soundOnly || file != null && local == null && !OnlineVideo.allowed
     }
-    LaunchedEffect(video, on, player, cards.sound, video.showing) {
-        video.view?.keepScreenOn = on && cards.sound
+    // a Shorts tile is always silent, whatever the page's speaker says
+    val sound = cards.sound && !tile
+    LaunchedEffect(video, on, player, sound, video.showing) {
+        video.view?.keepScreenOn = on && sound
         val p = player ?: return@LaunchedEffect
         if (!on) return@LaunchedEffect   // above
-        if (cards.sound) {
+        if (sound) {
             p.setAudioAttributes(CARD_SOUND, true)
             p.setHandleAudioBecomingNoisy(true)
             p.fadeVolume(1f)
@@ -383,8 +437,8 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         }
     }
     // watched for a while, it is downloaded: counted here while the card's own player plays, then by [ScrollWatcher]
-    LaunchedEffect(episode.url, cards.counts) { if (cards.counts && tv == null) ScrollDownload.name(episode) }
-    val watching = cards.counts && tv == null && file == null && on && video.showing
+    LaunchedEffect(episode.url, cards.counts) { if (cards.counts && tv == null && !tile) ScrollDownload.name(episode) }
+    val watching = cards.counts && !tile && tv == null && file == null && on && video.showing
     LaunchedEffect(video, watching, player) {
         val p = player ?: return@LaunchedEffect
         if (!watching) return@LaunchedEffect
@@ -417,6 +471,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         // live: at its edge, not at the start of what is kept
         val from = if (tv != null) androidx.media3.common.C.TIME_UNSET else maxOf(video.heldAt ?: 0, ids.maxOf { PlaybackPositions.resumeAt(context, it) })
         val p = silentPlayer(context, address, from, card = true)
+        if (tile) p.repeatMode = Player.REPEAT_MODE_ONE
         p.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() { if (video.player === p) { video.drawn = true; if (video.plays) video.showing = true } }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -425,7 +480,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // a call, another app's sound, or the headphones pulled out: it goes on in silence
-                if (!playWhenReady && video.plays && video.player === p && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                if (!playWhenReady && video.plays && video.player === p && !tile && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
                         reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)) { cards.sound = false; p.silence(); p.play() }
             }
             override fun onPlaybackStateChanged(state: Int) {
@@ -532,8 +587,8 @@ internal fun Modifier.cardPicture(cards: PageCards, video: CardVideo, ids: List<
 
 /** The video over the card's still picture. */
 @Composable
-internal fun CardVideoView(video: CardVideo) {
-    OnlinePictureView(OnlinePicture(video.player, video.showing, loading = false, available = true), onView = { video.view = it })
+internal fun CardVideoView(video: CardVideo, fillUpTo: Float = 0f) {
+    OnlinePictureView(OnlinePicture(video.player, video.showing, loading = false, available = true), fillUpTo = fillUpTo, onView = { video.view = it })
 }
 
 /**

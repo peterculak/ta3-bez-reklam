@@ -291,7 +291,7 @@ private fun VyHistoryPage(state: UiState, vm: MainViewModel, modifier: Modifier)
                 ) { _, _ -> Playback.playFound(context, v, all, state.downloadedFiles) }
             }
             if (d.shorts.isNotEmpty()) item(key = "s:${d.day}", contentType = "shorts") {
-                ShortsBlock(d.shorts, state, actions) { Playback.playFound(context, it, all, state.downloadedFiles) }
+                ShortsBlock(d.shorts, state, actions, cards) { Playback.playFound(context, it, all, state.downloadedFiles) }
             }
         }
         when {
