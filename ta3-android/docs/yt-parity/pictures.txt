@@ -1,4 +1,6 @@
+10-ours-header-after.png 52ec1774
 10-ours-header.png d0e65a33
+10-ours-subs-names.png 00f7d8d7
 10-yt-header.png 09a31935
 10-yt-subs-names.png e676df10
 14-lines-yt-yt-ours.png 3723e9aa

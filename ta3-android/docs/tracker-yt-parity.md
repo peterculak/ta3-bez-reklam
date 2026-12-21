@@ -381,6 +381,11 @@ Messages: never. Notifications: later (issue 12), leave its place empty (search 
 Odbery's channel row: the names under the pictures #F1F1F1 (YouTube: 10-yt-subs-names.png), ours are #AAAAAA. Same size.
 Check: screenshots of ours at the same places, logo box within 3 px of YouTube's.
 
+Done (Sonnet 2026-12-21): YouTubeHome's header is now only the existing logo_youtube picture (its dark margin makes the picture
+37.4 dp high, placed so the red box starts at 16 dp), search in the right-most 48 dp cell, no back arrow, no words; Odbery
+names Yt.Light (#F1F1F1). Measured on the phone (R>200,G<60,B<70 — the picture's red is #EA333D, so B<60 finds nothing):
+ours x 46–126, y 169–224, YouTube x 46–128, y 169–224. Pictures: 10-ours-header-after.png, 10-ours-subs-names.png.
+
 ## 11. "Iba zvuk" turns on by itself
 In the glow recording of 2026-12-21 our page switched a playing video (.týždeň podcast) to "Iba zvuk" after about 5 s with
 nobody touching the phone. Find why; if it is meant (e.g. a podcast), say so in this tracker.

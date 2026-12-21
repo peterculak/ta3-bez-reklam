@@ -3,6 +3,9 @@ package com.ta3.downloader.ui
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -120,10 +123,11 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
         }
     }) {
         GlassHeader(backdrop, { lift.value }, statusTop, top = {
-            GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", Modifier.padding(horizontal = 4.dp), size = 48.dp) { vm.back() }
-            Logo(R.drawable.logo_youtube, 22.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("YouTube", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
+            // YouTube's header: only its logo at the left (the picture has a dark margin, so the red box starts at 16 dp
+            // and is 28.5 dp wide); no back arrow, the system back stays
+            Spacer(Modifier.width(7.dp))
+            Image(painterResource(R.drawable.logo_youtube), null, contentScale = ContentScale.Fit, modifier = Modifier.height(37.4.dp).aspectRatio(222f / 76f))
+            Spacer(Modifier.weight(1f))
             GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
         }) { row ->
             // the filters Home's last answer had; read in the composition of the list that read it
@@ -163,7 +167,7 @@ internal fun FollowedRow(channels: List<YtChannelRef>, onAll: () -> Unit, onOpen
         items(channels, key = { it.id }) { c ->
             Column(Modifier.width(72.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen(c) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 ChannelCircle(c.avatar?.let(::Avatar), c.name, null, 52.dp)
-                Text(c.name, fontSize = 12.sp, lineHeight = 16.sp, color = Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp))
+                Text(c.name, fontSize = 12.sp, lineHeight = 16.sp, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp))
             }
         }
     }
