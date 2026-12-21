@@ -26,7 +26,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 8 | New-video dots on Odbery's channel pictures | Haiku | research |
 | 9 | Opening a video: motion | Sonnet | done |
 | 10 | YouTube page header and text colours | Sonnet | done |
-| 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | doing |
+| 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | done |
 | 12a | Shorts tab: one tap into the endless Shorts player (split from 12 by the user) | Opus | research |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
