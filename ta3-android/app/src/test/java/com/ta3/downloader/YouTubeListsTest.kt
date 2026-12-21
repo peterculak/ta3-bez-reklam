@@ -37,15 +37,16 @@ class YouTubeListsTest {
 
     /** The shape of a card in the user's own lists: the channel is in the first line, its picture beside it. */
     @Test fun cardOfOwnListKnowsItsChannel() {
-        fun card(id: String, badge: String, type: String = "VIDEO") = """{"lockupViewModel":{"contentId":"$id","contentType":"LOCKUP_CONTENT_TYPE_$type",
-            "contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"$badge"}}]}}]}},
+        fun card(id: String, badge: String, type: String = "VIDEO", style: String = "DEFAULT") = """{"lockupViewModel":{"contentId":"$id","contentType":"LOCKUP_CONTENT_TYPE_$type",
+            "contentImage":{"thumbnailViewModel":{"overlays":[{"thumbnailBottomOverlayViewModel":{"badges":[{"thumbnailBadgeViewModel":{"text":"$badge","badgeStyle":"THUMBNAIL_OVERLAY_BADGE_STYLE_$style"}}]}}]}},
             "metadata":{"lockupMetadataViewModel":{"title":{"content":"Názov"},
               "image":{"decoratedAvatarViewModel":{"avatar":{"avatarViewModel":{"image":{"sources":[{"url":"https://yt3/a","width":68}]}}}}},
               "metadata":{"contentMetadataViewModel":{"metadataRows":[
                 {"metadataParts":[{"text":{"content":"Kanál","commandRuns":[{"onTap":{"innertubeCommand":{"browseEndpoint":{"browseId":"UCabc","canonicalBaseUrl":"/@kanal"}}}}]}}]},
                 {"metadataParts":[{"text":{"content":"14K views"}},{"text":{"content":"2 days ago"}}]}]}}}}}}"""
-        val videos = YouTubeLists.videosIn(JsonParser.parseString("[${card("aaaaaaaaaaa", "12:05")},${card("bbbbbbbbbbb", "LIVE")},${card("ccccccccccc", "Upcoming")},${card("ddddddddddd", "8 videos", "PLAYLIST")}]"))
-        assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), videos.map { it.episode.url.substringAfter("v=") })
+        // live and still-to-come are told by YouTube's codes, so Slovak words ("NAŽIVO") read the same as English ones
+        val videos = YouTubeLists.videosIn(JsonParser.parseString("[${card("aaaaaaaaaaa", "12:05")},${card("bbbbbbbbbbb", "LIVE", style = "LIVE")},${card("ccccccccccc", "Upcoming")},${card("ddddddddddd", "8 videos", "PLAYLIST")},${card("eeeeeeeeeee", "NAŽIVO", style = "LIVE")},${card("fffffffffff", "Pripravované")}]"))
+        assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb", "eeeeeeeeeee"), videos.map { it.episode.url.substringAfter("v=") })
         assertEquals(YtChannelRef("UCabc", "Kanál", "@kanal", "https://yt3/a"), videos[0].from)
         assertEquals("2 days ago", videos[0].published)
         assertEquals(725, videos[0].episode.durationSeconds)
@@ -149,7 +150,8 @@ class YouTubeListsTest {
 
     /** The newer shape of a playlist: cards, and two continuations, of which the second brings recommendations. */
     @Test fun playlistOfCardsGoesOnWithItsOwnVideos() {
-        fun card(id: String, type: String) = """{"lockupViewModel":{"contentId":"$id","contentType":"LOCKUP_CONTENT_TYPE_$type","metadata":{"lockupMetadataViewModel":{"title":{"content":"$id"}}}}}"""
+        fun card(id: String, type: String) = """{"lockupViewModel":{"contentId":"$id","contentType":"LOCKUP_CONTENT_TYPE_$type",
+            "contentImage":{"thumbnailBadgeViewModel":{"text":"4:20"}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"$id"}}}}}"""
         fun next(token: String) = """{"continuationItemViewModel":{"trigger":"x","continuationCommand":{"innertubeCommand":{"commandMetadata":{},"continuationCommand":{"token":"$token","request":"CONTINUATION_REQUEST_TYPE_BROWSE"}}}}}"""
         val first = JsonParser.parseString("""{"contents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[${card("a", "VIDEO")},${card("b", "SHORT")},${next("OWN")}]}},${next("RECOMMENDED")}]}}}""").asJsonObject
         assertEquals("OWN", YouTubeLists.playlistContinuationIn(first))

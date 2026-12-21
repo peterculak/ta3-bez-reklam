@@ -410,13 +410,16 @@ object YouTubeLists {
         val about = v.at("metadata", "lockupMetadataViewModel") ?: return null
         val badges = all(v.get("contentImage"), "thumbnailBadgeViewModel")
         val signs = badges.mapNotNull { it.at("text")?.text }
-        if (signs.any { it.equals("upcoming", true) } || v.toString().contains("MEMBERS_ONLY")) return null
+        // by YouTube's codes, not its words: the words come in whichever language was asked for
+        val live = badges.any { it.at("badgeStyle")?.text?.contains("LIVE") == true }
+        val length = signs.firstOrNull { LENGTH.matches(it) }
+        // a video with neither a length nor the live sign hasn't started: a premiere or a stream still to come
+        if (length == null && !live && v.at("contentType")?.text == "LOCKUP_CONTENT_TYPE_VIDEO" || v.toString().contains("MEMBERS_ONLY")) return null
         val lines = all(about.at("metadata"), "text").mapNotNull { it.words() }
         val image = all(about.at("image"), "avatarViewModel").firstOrNull()
         val face = pictureIn(image?.at("image", "sources"))
         val from = channel ?: channelAt(about, name = lines.firstOrNull(), avatar = face)
-        val live = badges.any { it.at("badgeStyle")?.text?.contains("LIVE") == true } || signs.any { it.equals("live", true) }
-        return video(v.at("contentId")?.text, about.at("title").words(), from, lines.lastOrNull { WHEN.containsMatchIn(it) }, seconds(signs.firstOrNull { LENGTH.matches(it) }), live)
+        return video(v.at("contentId")?.text, about.at("title").words(), from, lines.lastOrNull { WHEN.containsMatchIn(it) }, seconds(length), live)
             ?.copy(seen = find(v.get("contentImage"), "thumbnailOverlayProgressBarViewModel")?.at("startPercent").percent())
             // the history names the channel without a link to it; with no picture beside it the first line can be anything
             ?.let { if (from == null && face != null && lines.isNotEmpty()) it.copy(episode = it.episode.copy(showName = lines.first()), channel = lines.first(), avatar = face) else it }
