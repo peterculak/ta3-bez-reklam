@@ -161,7 +161,7 @@ Build exactly this:
    'Hudba'/'Naživo'/'Podcasty' in the top part.
 7. Tests: `chipsIn` on a trimmed sample of a real answer, and `videosIn`/`continuationIn` on a chip's first page. Samples (saved by Opus
    from a real signed-in answer, anonymised: titles "Text n", ids made up, tokens TOKEN_n, unknown strings "x"):
-   `app/src/test/resources/youtube/home_chips.json` (the chip bar: All + 12 chips, Music's token is TOKEN_4 — check) and
+   `app/src/test/resources/youtube/home_chips.json` (the chip bar: All + 12 chips, Podcasts TOKEN_1, Music TOKEN_3, Live TOKEN_9; All has none) and
    `chip_page.json` (Music's first page: 3 videos and the next-page continuation).
 Done when (Opus checks): unit tests green; clean release on the phone; each pill opens its list, pulls to refresh, runs to
 top on a second tap, opens a video and a Short; gap checker `music`, `live`, `podcasts` give no missing flow, and their
