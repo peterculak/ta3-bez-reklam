@@ -32,6 +32,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
 | 14 | A video opened by link: its page is bare | Opus | research |
+| 14a | Channel pictures instead of letters; channel name once (video page + list under it) | Sonnet | doing |
 
 ## 1. Open YouTube links in our app
 YouTube's app opens youtube.com / youtu.be links; ours only offered to download a shared link. Now: a VIEW link (watch, youtu.be,
@@ -172,6 +173,35 @@ refresh and second tap work; a Podcasty video plays. Accepted beyond the spec: t
 (else no filter pills). Flicker tabs + shorts PASS (scenario now waits for 'Domov'). Gap run 20261221-160453: Viac missing (3b),
 'Podcasts' reported missing while that pill is off-screen (checker should scroll the pill row — todo), live/podcasts list
 different videos (issue 4).
+
+## 14a. Channel pictures, never a letter
+User 2026-12-21: "I'm seeing T instead of logo when I tapped something to play" — screenshot docs/yt-parity/14a-letter-T.png
+(a Televízia ta3 video from YouTube: "T" circle by the channel, "8" circle by the first video under it, and the line under
+the title says "Televízia ta3  Televízia ta3  pred 2 hodinami").
+Cause (Opus read the code): `ChannelCircle` (ui/Feed.kt) draws the first letter when `logo` is null. `WatchFacts.logo`
+(player/WatchPage.kt) knows pictures only of channels the user follows; `foundItemFor` (player/Playback.kt) drops the
+FoundVideo's channel; `rememberWatchLists` (player/WatchSheet.kt) gives found videos `null` as logo. The lists already
+carry it: `FoundVideo.from` (YtChannelRef id + avatar) and `FoundVideo.avatar`.
+The double name: `WatchFacts.name` is the channel, and `line` starts with `EXTRA_ABOUT` whose first line is the channel again.
+
+Build exactly this:
+1. Playback.kt: `const val EXTRA_AVATAR = "avatar"`, `EXTRA_CHANNEL_ID = "channelId"`. `foundItemFor` puts
+   `v.from?.avatar ?: v.avatar` (when not null) and `v.from?.id` (when not null).
+2. WatchFacts.logo, after `channel?.logo`, before the followed-channel ChannelPicture keep order as is, then add at the
+   end in this order: extras avatar → `Avatar(YouTubeLists.larger(it))`; extras channel id →
+   `ChannelPicture("https://www.youtube.com/channel/<id>")` (looked up once and remembered by MusicLibrary.channelAvatar);
+   `YouTubeScraper.uploaderOf(address)` → its avatar as Avatar, else its id as ChannelPicture. Only then the fixed logo.
+   (A Short page and the video page both use WatchFacts; check Shorts still shows its avatar.)
+3. WatchFacts.line: when EXTRA_ABOUT's first line equals `name` (trimmed, case ignored), leave that line out.
+4. WatchSheet.rememberWatchLists, found videos: logo = `(v.from?.avatar ?: v.avatar)?.let { Avatar(YouTubeLists.larger(it)) }
+   ?: v.from?.id?.let { ChannelPicture("https://www.youtube.com/channel/$it") }`.
+5. ChannelCircle keeps its letter only while a ChannelPicture is being looked up (as now); no other change there.
+6. Tests: a unit test that `foundItemFor` keeps avatar and channel id (or of the pure function you extract for it — say which),
+   and one for the line without the repeated name.
+Done when (Opus checks): tests green; clean release on the phone; open a video of a channel the user does NOT follow from
+Domov and one from Hudba: screenshot shows a picture by the channel and by every video of the list under it (scroll it 3
+screens), the name once; a Short still shows its avatar; gap checker `watch` gives no `placeholder` finding;
+`/flicker-check` scenario that opens a video passes (pick from its list: `open` or `tabs`, say which). Commit on feat/yt-parity.
 
 ## 4. Feeds the same as YouTube's app
 Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Measure first: titles of the first ~30 items in
