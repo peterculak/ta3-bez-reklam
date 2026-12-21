@@ -16,17 +16,19 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | # | Issue | Model | Status |
 |---|-------|-------|--------|
 | 1 | Open YouTube links in our app | Opus | done |
-| 2 | Gap checker: same video in both apps, Shorts flow, explore mode | Sonnet | ready |
+| 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | check |
 | 3 | Filter chips as YouTube's | Opus | research |
 | 4 | Feeds the same as YouTube's app | Opus | research |
-| 5 | First Shorts tile plays in the feed | Sonnet | research |
+| 5 | Shorts tiles play in the feed, by position | Sonnet | research |
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | research |
 | 7 | Auto-download setup from the video page | Sonnet | research |
 | 8 | New-video dots on Odbery's channel pictures | Haiku | research |
 | 9 | Opening a video: motion | Opus | research |
 | 10 | YouTube page header and text colours | Haiku | research |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | research |
-| 12 | Notifications, Messages, Comments, Shorts tab | — | decide |
+| 12 | Notifications and a Shorts tab (user wants both; no Messages, no Comments) | Opus | research |
+| 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | research |
+| 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 14 | A video opened by link: its page is bare | Opus | research |
 
 ## 1. Open YouTube links in our app
@@ -36,20 +38,80 @@ default for links (no autoVerify). Also lets the gap checker open the same video
 Done when: `adb shell am start -a android.intent.action.VIEW -d <link> com.ta3.downloader` plays it on the page, phone-checked.
 Done 2026-12-21: https://youtu.be/LXb3EKWsInQ plays on the page (release build, phone). What the page lacks is issue 14.
 
-## 2. Gap checker: same video, Shorts, explore
-- Flows `watch`, `open` and `glow` open one fixed video with lots of motion and colour in both apps by link
-  (`am start -a VIEW -d … <package>`), after skipping YouTube's adverts (`skipads`).
-- A Shorts flow: Home scrolled to the first Shorts block; `rec` 10 s; a check per tile of which tiles move (YouTube: only the
-  first of a block, looping; measured 2026-12-21).
-- Explore mode: on each YouTube screen of the flows, tap every labelled control in turn (never: Subscribe, Like, Dislike,
-  Create, Install, Visit site, Buy, Join, Report, Sign out, Delete, Not interested, Don't recommend), snap what opens, Back;
-  report screens and menus YouTube has that no flow covers, so missing flows show up without being written first.
-- Glow behaviour (glow.py) is about how it works, not colours: reach and falloff, tinted above the picture or not, changes per
-  10 s, length of one change, fade or jump, follows the picture and how late, colour strength against the picture's.
-- Flows for what no flow covered on 2026-12-21 (the user asked about playlists): the **You** tab (History, Playlists, Watch
-  later, Liked videos, New playlist) against our Vy; on the video page **More actions** and **Save** (the sheet with Watch later,
-  playlists, New playlist) against ours.
-Done when: `gap.py run` gives no "steps went astray", and glow numbers for YouTube are read from a moving video.
+## 2. Gap checker: same video, Shorts, You, Save, explore
+All in `.claude/skills/yt-gap/` (gap.py, glow.py, flows.txt, SKILL.md). Phone: `ANDROID_SERIAL=1C211FDF6000D9`. Python:
+`~/.cache/ta3-flicker/venv/bin/python`. Never tap anything that changes the user's YouTube account (list under "explore").
+
+a. **Step `link URL`** in gap.py: `am start -a android.intent.action.VIEW -d URL <package of the side>`, then wait 4 s.
+   The test video is `https://www.youtube.com/watch?v=LXb3EKWsInQ` (Costa Rica 4K, moving and colourful; plays in ours, checked).
+b. **Flows `open`, `watch`, `glow`** use it instead of the first Odbery video:
+   - `watch yt | start; link <video>; skipads; wait 3; snap watch; swipe up; wait 1.5; snap watch2`, ours the same without `skipads`.
+   - `open`: the motion of a video opening from a list stays on the Odbery tap as now (rename nothing).
+   - `glow yt | start; link <video>; skipads; wait 4; rec glow; endrec 20`, ours the same without `skipads`.
+c. **Shorts flow `shorts`** (both sides; ours: Kanály `xy 324 2262`, `tap 'YouTube'`, wait 4). New step `toshorts`: swipe up
+   700 px (`input swipe 540 1700 540 1000 400`) up to 12 times until a Shorts block is fully on screen, found in the screenshot:
+   a dark vertical gap 4–16 px wide centred within x 530–550, at least 600 px tall, whose top is below y 300 and bottom above
+   y 2150, with picture on both sides (mean absolute difference of neighbouring pixels > 8 in the 200 px left and right of it).
+   Not found → the step fails (`Off`). Then `rec shorts; endrec 10`. New analysis in a new file `shorts.py`, used by
+   `compare` for recordings named `shorts*`: the block's place from the first frame (same rule, at 540x1200 halve the
+   numbers), the four tiles (two columns, rows split at the block's middle), and for each tile whether it moves (mean
+   absolute difference between frames 1 s apart > 1.5 at 108x240, more than half the seconds). Findings kind `shorts`:
+   which tiles move in YouTube and in ours, when they differ. Any of the four can be the one playing, depending on where the
+   block is on the screen (user, 2026-12-21; at one position only the top-left played). So the flow records at five
+   positions: after `toshorts`, `rec shorts1; endrec 8`, then four times `input swipe 540 1500 540 1200 600; wait 1; rec
+   shortsN; endrec 8` (N = 2…5). Each recording is compared separately (tile places from its own first frame), and the
+   report adds a table: per position, the block's top y and which tiles moved, YouTube against ours.
+d. **Flow `you`**: `you yt | start; tap 'You' bottom; wait 3; snap you; swipe up; wait 1.5; snap you2`;
+   `you ours | start; xy 972 2262; wait 2; snap you; swipe up; wait 1.5; snap you2`.
+e. **Flow `save`**: `save yt | start; link <video>; skipads; wait 3; tap 'Save' middle; wait 2; snap save`. If 'Save' isn't on
+   the screen, the step `tap` already fails: then add before it `swipe left <y of the Share button> ` (find the y in the
+   screenshot of the watch snap) and try once more. `save ours | start; link <video>; wait 3; tap 'Uložiť' middle; wait 2; snap save`
+   (ours has no Uložiť: this flow is meant to report it as missing).
+f. **Explore mode**: `gap.py run --explore [flow ...]`. After every `snap NAME` of a YouTube side (not ours), for each labelled
+   clickable node of `read_screen()` (`clickable` true, text non-empty, not inside an advert, in zone middle or top), one at a
+   time: tap its centre, wait 1.5 s, screenshot + OCR into `NAME~<n>.yt.png/.json` (n = 1, 2, …), record its label, then
+   `back`, wait 1.2 s. Before the next one, compare a fresh screenshot with the snap (mean absolute difference at 108x240 < 12);
+   if it differs, run the flow's steps again from `start` up to this snap and go on with the next label. At most 25 labels per
+   snap. Never tap a label matching (case-insensitive):
+   `subscribe|unsubscribe|like|dislike|create|install|visit|buy|join|report|sign out|delete|remove|not interested|don't recommend|clear|pause history|turn off|upload|go live|post|save|add to|new playlist|download`
+   Report: kind `explore`, id `explore:NAME:<label>`, text "YouTube's <label> on <NAME> opens: <first three OCR lines of what
+   opened>", unless the label is in words.tsv as `-` or a flow of flows.txt has `tap '<label>'`. In report.html a section
+   "Explored" with each one's picture. Exploring is off without `--explore`.
+c2. **Shorts rules, decided by Opus after the subagent stopped (2026-12-21).** At the user's font the 2x2 block is 1733 px
+   tall (rows 862 px, 9 px between; measured: rows 1050–1912 and 1015–1878 at 1080x2400), so it is rarely whole on screen.
+   - Find the block by its **row gap**: 4–14 consecutive rows where the means of x 100–440 and of x 640–980 are both < 25 (grey),
+     inside a run of the vertical gap (x 530–550, as before) at least 400 px long. `g` = the row gap's first row.
+   - Tiles: top two y [g − 862, g], bottom two [g + 9, g + 871]; columns split at the vertical gap. Only the part between
+     y 230 and 2190 counts; a tile with less than 25 % of itself there is `off` in the table. Halve every number for 540x1200.
+   - `toshorts`: swipe up 700 px (600 ms) until a row gap is found with g within 300–2150 (at most 12 swipes, else `Off`), then
+     drag so that g lands at 1512: `input swipe 540 1700 540 (1700 − (g − 1512)) 1000` (a negative way is a drag down), find it
+     again; accept g within 1412–1612, else correct once more, else `Off`.
+   - Five positions: shorts1 at g ≈ 1512, then four drags of 300 px up (`drag 540 1500 540 1200 1000`), so g ≈ 1212, 912, 612,
+     312. The table gives each position's g as found in its first frame, and per tile moved / still / off, YouTube vs ours.
+   - The blocklist addition `turn on|autoplay` is kept.
+h2. **Placeholders, concrete rule**: round pictures are found in the screenshot, not the screen dump: on a grid every 8 px, for
+   radii 12–28 dp in 2 dp steps, a circle when ≥ 90 % of 32 points at radius r + 2 dp are within ΔE 4 of the page's most
+   common colour and ≥ 90 % of 32 points at r − 2 dp are not; keep the biggest per place, drop overlaps. Its colours: quantise
+   the disc inside r − 2 dp to 4 bits a channel; fewer than 6 distinct colours = a stand-in. Finding when YouTube has a circle
+   with ≥ 6 colours within 40 dp of the same centre and ours a stand-in.
+h. **Icons** (user, 2026-12-21: "icons need to be same"), in `compare_snap`: for each YouTube node of `read_screen()` whose
+   box is at most 72 dp on both sides and whose label is in words.tsv with an entry for ours, take ours's node with that word
+   in the same zone. Crop both boxes, grey, threshold at the middle between the box's darkest and lightest 10 %, resize to
+   32x32, and compare the shapes as intersection over union of the light pixels (also try ours inverted; keep the better).
+   Below 0.6 → kind `icon`, id `icon:NAME:<label>`, with both crops side by side in report.html.
+   **Placeholders**: for each round picture in ours (a node or OCR-free square region whose box is 24–56 dp and whose corners
+   are the page's colour) count distinct colours after quantising to 4 bits a channel: fewer than 6 means a letter or plain
+   circle. Kind `placeholder`, id `placeholder:NAME:<x>,<y>`: "ours shows a stand-in where YouTube shows a picture" when
+   YouTube's screen has a round picture within 40 dp of the same place with 6 or more colours.
+i. **SKILL.md**: describe `link`, `toshorts`, `--explore`, the new flows and kinds (`shorts`, `explore`, `icon`,
+   `placeholder`), in the file's existing style.
+
+Done when (Opus checks): `gap.py run` of all flows gives no "steps went astray"; `glow.json` has YouTube's `video_rows` from
+the Costa Rica video and `glow` read (true or false) without errors; the `shorts` finding or its absence matches the
+recording when looked at; `--explore` on `home` lists at least the chips' screens and the header's Search/Notifications. Show
+Opus the report.txt of a full run with `--explore`. Commit on feat/yt-parity, don't push.
+Stop and report back instead of choosing when anything here doesn't hold on the phone (a label not there, a rule that finds
+nothing, a number that doesn't fit).
 
 ## 3. Filter chips as YouTube's
 YouTube (English UI): Home · Subs · Music · Live · Podcasts · More; More opens a list: Posts, Playables, Films, Charts, Gaming,
@@ -58,15 +120,24 @@ Find each destination's browse id the way youtube.com reads it (`YouTubeLists.as
 labels in Slovak as YouTube's Slovak UI words them (measure: switch only YouTube's app language with
 `cmd locale set-app-locales com.google.android.youtube --locales sk`, then back to the system's). Chip size, glass and motion
 as the existing `Pill`. Done when: flows `music`, `live`, `podcasts`, `more` pass in the gap checker.
+Research 2026-12-21 (Opus): signed out, youtube.com answers `FElive_destination` (= channel UC4R8DWoMoI7CAwX8_LjQHig),
+`FEgaming_destination`, `FEstorefront` (films) and the Music channel UC-9-kyTW8ZkZNDHQJ6FgpwQ; `FEmusic_destination`,
+`FEpodcasts_destination`, `FEcharts`, `FEtrending`, `FEposts_destination`, `FEplayables` are refused (400). But YouTube's app
+shows personal pages under the chips (Music: the user's Mixes; Live: a row of live channels, then streams; Podcasts:
+"Continue watching" of podcasts), so they are most likely the chips of the signed-in Home (`feedFilterChipBarRenderer` in
+the `header` that `YouTubeLists.walk` leaves out). Next: log the chips' titles (never cookies) from the signed-in Home in a
+release build, compare with the app's, then each chip's first page with the app's page (gap checker `feed`).
 
 ## 4. Feeds the same as YouTube's app
 Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Measure first: titles of the first ~30 items in
 both apps (gap checker `feed`, scrolled), then try what brings them closer (client, `params`, Shorts blocks' places,
 continuation). Report the overlap before and after; the user wants the same videos in the same order where possible.
 
-## 5. First Shorts tile plays in the feed
-YouTube: in each Shorts block in the Home feed the first tile plays muted inside the tile and loops; the rest stay still
-(40 s recording 2026-12-21). Ours: still pictures. Reuse the silent preview player of the cards (`cardsPage`, `silentPlayer`).
+## 5. Shorts tiles play in the feed
+YouTube: a Shorts tile in the Home feed plays muted inside the tile and loops; which of the four plays depends on where the
+block is on the screen (user, 2026-12-21: all four can play; at one position the top-left played for 40 s while the rest
+stayed still). Rule to be measured with the gap checker's five positions (issue 2c) before the spec is written: which tile,
+when it switches, whether more than one ever plays. Ours: still pictures. Reuse the silent preview player of the cards (`cardsPage`, `silentPlayer`).
 Measure in YouTube when it starts (how much of the tile must be in view, delay), whether it stops when scrolled away, and what
 plays when the first tile is off screen. Done when: the gap checker's Shorts flow shows the same tile moving in both.
 
@@ -99,18 +170,52 @@ messages, notifications and search. Channel names under the Subs row's pictures:
 In the glow recording of 2026-12-21 our page switched a playing video (.týždeň podcast) to "Iba zvuk" after about 5 s with
 nobody touching the phone. Find why; if it is meant (e.g. a podcast), say so in this tracker.
 
-## 12. Waiting for the user
+## 12. Notifications and a Shorts tab
+User decided 2026-12-21: YES to Notifications and a Shorts tab; NO to Messages and Comments (add those two to accepted.txt:
+`feature:*:Messages inbox | user: not wanted (2026-12-21)`, `feature:*:Comments | user: not wanted (2026-12-21)`).
+To research: YouTube's notifications list (bell, its page, the unread count) and what of it youtube.com gives signed in;
+the Shorts tab (its place in the bottom bar, the endless player, what it opens on). Our Shorts player is `player/Shorts.kt`.
+
+## 15. Save to playlists and create playlists
+User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →
+Save opens a sheet with Watch later, the playlists and New playlist. To research: the sheet's look and motion, youtube.com's
+calls for adding/removing a video and creating a playlist; our Vy already reads playlists (`YouTubeLists.playlists`).
+
+## 12 (old). Waiting for the user
 YouTube has Notifications, Messages (inbox), Comments and a Shorts tab; ours none. The user decides which we want; the rest goes
 into `.claude/skills/yt-gap/accepted.txt` with their reason.
 
 ## 14. A video opened by link: its page is bare
 Seen 2026-12-21 with https://youtu.be/LXb3EKWsInQ: the channel's name twice in the line under the title (channel, then the
 show name, both "Jacob + Katie Schwarz"), a letter "J" instead of the channel's picture, no views or date, and nothing under
-the buttons, where YouTube lists videos to watch next. To research: where the page takes these from for a feed video
+the buttons, where YouTube lists videos to watch next. The "J" in a circle is our stand-in when the channel's picture is
+unknown; YouTube always shows the channel's picture (user noticed it, 2026-12-21). The page must get the channel's picture
+(YouTube's player/next answers carry it) and never show a letter for a YouTube channel. To research: where the page takes these from for a feed video
 (`FoundVideo.from`, `published`, WatchSheet's lists) and what YouTube's "next" answer gives for a video id.
+
+## 2, what is left after commit 839aa26 (Opus checked 2026-12-21)
+- Glow read at the page's edges (Opus fixed glow.py): both apps have a glow; numbers in issue 16. `reach_dp` is unreliable (the
+  cards further down disturb it).
+- Placeholder rule h2 missed the "J" in ours's watch snap (ours's circle stands on a dark gradient; colour count can't tell a
+  flat logo from a letter). New rule: in snaps of flows that start with `link` (the same video in both apps), every round
+  picture of YouTube's has a counterpart within 40 dp in ours whose disc, at 16x16 grey, correlates ≥ 0.6 with YouTube's;
+  else kind `placeholder`. Circle finding: ring points at r + 2 dp agree with each other (spread ΔE < 6), not with the page.
+- `save yt`: YouTube's Save is a bookmark icon without text, and the screen can't be read while the video plays. Add a
+  step `pause` (`input keyevent 85`, then wait 1 s) before `tap`, and tap by the description YouTube gives the bookmark
+  (read it once in a paused dump and put it into flows.txt and words.tsv).
+- `shorts ours`: our feed's Shorts block wasn't found in 12 swipes: check whether our block's gaps fit c2 (ours: 3 dp gaps).
+- Labels to classify (Opus): Video player, Action menu, Get Premium, Accounts, Settings = `-`; View channel = Otvoriť kanál;
+  channel names are content.
+
+## 16. The glow under the video behaves like YouTube's
+Measured 2026-12-21 (gap checker `glow`, Costa Rica video in both): YouTube's glow follows the picture (0.86), changes about
+every 0.6 s, each change 233 ms, colour strength 0.83 of the picture's, lightness 0.39, tints above the picture too. Ours
+(`player/Backlight.kt`) doesn't follow (0.33), changes about every 11 s, each change 883 ms, strength 0.46, lightness 0.21.
+To research before the spec: how often YouTube samples the frame, and whether its fade is linear.
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
+Decided 2026-12-21: a = YouTube live only; b = YouTube's only; g = yes (issue 15); e = a Shorts tab (issue 12).
 - a. **Naživo chip** on the YouTube page vs our **Naživo tab** (Slovak live TV). Recommend: the chip shows YouTube's live videos
   only, under YouTube's own word; the tab stays ours. (Issue 3)
 - b. **Odbery**: YouTube's subscriptions vs our bell subscriptions of TA3/STVR/Markíza/JOJ shows. Recommend: YouTube's Odbery

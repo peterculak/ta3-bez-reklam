@@ -39,6 +39,12 @@ def plain_colour(rows):
     px = r[:, 1:][flat]
     return np.median(px, 0) if len(px) > flat.size * 0.4 else None
 
+def edge_colour(rows):
+    """The glow's colour in these rows, read at the page's left and right edges (4 % of the width each), where no text or
+    button ever is: the title and buttons under the picture would leave too few plain pixels in the middle."""
+    e = np.concatenate([rows[:, :4], rows[:, -4:]], axis=1).reshape(-1, 3).astype(np.int16)
+    return np.median(e, 0)
+
 def analyse(mp4, dp_per_row):
     f = frames(mp4)
     if len(f) < FPS * 3: return None
@@ -47,19 +53,19 @@ def analyse(mp4, dp_per_row):
     out = {'video_rows': [top, bottom], 'seconds': round(len(f) / FPS, 1)}
 
     # the glow just under the picture, and the picture itself, frame by frame
-    under = [plain_colour(fr[bottom + 2: bottom + 10]) for fr in f]
+    under = [edge_colour(fr[bottom + 2: bottom + 10]) for fr in f]
     ok = [u is not None for u in under]
     if sum(ok) < len(f) * 0.5: return {**out, 'glow': False}
     g = lab(np.array([u if u is not None else under[ok.index(True)] for u in under]))
     src = lab(f[:, top:bottom].reshape(len(f), -1, 3).mean(1))
 
     # where it reaches: how far below the picture the colour differs from the page's own (far down), as a share of its strength
-    page = np.median([lab(c) for c in (plain_colour(fr[min(H - 30, bottom + 120): H - 26]) for fr in f[::FPS]) if c is not None], 0) \
+    page = np.median([lab(c) for c in (edge_colour(fr[min(H - 30, bottom + 120): H - 26]) for fr in f[::FPS]) if c is not None], 0) \
         if bottom + 120 < H - 26 else lab([15, 15, 15])
     mean_frame = f[len(f) // 2]
     prof = []
     for y in range(bottom + 2, min(H - 26, bottom + 140), 2):
-        c = plain_colour(mean_frame[y: y + 2])
+        c = edge_colour(mean_frame[y: y + 2])
         prof.append(np.linalg.norm(lab(c) - page) if c is not None else np.nan)
     prof = np.array(prof)
     s0 = np.nanmax(prof[:4]) if len(prof) >= 4 and not np.all(np.isnan(prof[:4])) else 0
@@ -71,7 +77,7 @@ def analyse(mp4, dp_per_row):
     out['falloff'] = [round(float(v / s0), 2) if s0 and not np.isnan(v) else None for v in prof[: max(1, reach // 2 + 1): max(1, reach // 16)]][:9]
 
     # above the picture too (the status bar tinted)?
-    above = [plain_colour(fr[1:max(2, top - 1)]) for fr in f[::FPS]] if top > 4 else []
+    above = [edge_colour(fr[1:max(2, top - 1)]) for fr in f[::FPS]] if top > 4 else []
     out['above'] = bool(above) and np.mean([np.linalg.norm(lab(c) - page) for c in above if c is not None] or [0]) > 3
 
     # changes: frames where the glow moves, grouped into separate changes

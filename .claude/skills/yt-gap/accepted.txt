@@ -1,3 +1,5 @@
 # Differences the user has accepted: an id from the report (wildcards * allowed) | why. They drop out of the report.
 # Ads are never in ours.
 feed:*:ads | no ads in ours
+feature:*:Messages inbox | user: not wanted (2026-12-21)
+feature:*:Comments | user: not wanted (2026-12-21)
