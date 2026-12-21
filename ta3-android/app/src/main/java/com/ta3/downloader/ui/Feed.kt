@@ -280,7 +280,7 @@ internal fun ChannelCircle(logo: Any?, name: String, onClick: (() -> Unit)?, siz
         .then(if (onClick != null) Modifier.clickable(onClickLabel = name, onClick = onClick) else Modifier),
     contentAlignment = Alignment.Center
 ) {
-    // a channel without a logo here (a video found on YouTube) shows its first letter
+    // a channel whose picture isn't known yet stays an empty grey circle, as on YouTube while it loads (never a letter)
     when (logo) {
         is Avatar -> Picture(logo.address, Modifier.fillMaxSize())
         is String -> Picture(logo, Modifier.fillMaxSize())
@@ -296,7 +296,6 @@ internal fun ChannelCircle(logo: Any?, name: String, onClick: (() -> Unit)?, siz
             val address by androidx.compose.runtime.produceState(known?.let(com.ta3.downloader.MusicLibrary::knownAvatar), known) {
                 if (known != null) value = com.ta3.downloader.MusicLibrary.channelAvatar(context.applicationContext, known)
             }
-            Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.45f).sp, fontWeight = FontWeight.Medium, color = Yt.Light)
             address?.let { Picture(it.replace(Regex("=s\\d+$"), "=s240"), Modifier.fillMaxSize()) }
         }
     }

@@ -32,7 +32,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
 | 14 | A video opened by link: its page is bare | Opus | research |
-| 14a | Channel pictures instead of letters; channel name once (video page + list under it) | Sonnet | doing |
+| 14a | Channel pictures instead of letters; channel name once (video page + list under it) | Sonnet | done |
 
 ## 1. Open YouTube links in our app
 YouTube's app opens youtube.com / youtu.be links; ours only offered to download a shared link. Now: a VIEW link (watch, youtu.be,
@@ -202,6 +202,11 @@ Done when (Opus checks): tests green; clean release on the phone; open a video o
 Domov and one from Hudba: screenshot shows a picture by the channel and by every video of the list under it (scroll it 3
 screens), the name once; a Short still shows its avatar; gap checker `watch` gives no `placeholder` finding;
 `/flicker-check` scenario that opens a video passes (pick from its list: `open` or `tabs`, say which). Commit on feat/yt-parity.
+
+14a done 2026-12-21 (9a3af74 Sonnet + Opus follow-up): pictures on the video page and every item of its list (Domov, Hudba,
+link, Short checked). Opus: the header picks up the look-up's picture when it lands (a video from our own Domov had "J" for
+~1 s), and ChannelCircle never draws a letter: an empty grey circle while loading, as YouTube. Open: Einyel33 showed a purple
+"E" — possibly YouTube's own default avatar (a real picture), check against YouTube when seen again.
 
 ## 4. Feeds the same as YouTube's app
 Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Measure first: titles of the first ~30 items in

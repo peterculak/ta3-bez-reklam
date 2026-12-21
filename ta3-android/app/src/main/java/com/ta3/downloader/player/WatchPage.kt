@@ -76,7 +76,7 @@ internal class WatchFacts(val item: MediaItem) {
     val channel = channelOf(show)
     private val onYouTube = com.ta3.downloader.ui.youTubeChannel(show)
     private val liveTv = com.ta3.downloader.LiveTv.channelOf(item.mediaId)
-    val logo: Any? = liveTv?.logo ?: channel?.logo ?: onYouTube?.let { com.ta3.downloader.ui.ChannelPicture(it.channelUrl) } ?: pictureOfVideo() ?: ChannelLogos.fixedLogo(show)
+    val logo: Any? get() = liveTv?.logo ?: channel?.logo ?: onYouTube?.let { com.ta3.downloader.ui.ChannelPicture(it.channelUrl) } ?: pictureOfVideo() ?: ChannelLogos.fixedLogo(show)
     /** The picture of the video's own channel when it isn't one followed: what the list said, else what the look-up saw. */
     private fun pictureOfVideo(): Any? {
         extras?.getString(Playback.EXTRA_AVATAR)?.let { return com.ta3.downloader.ui.Avatar(com.ta3.downloader.YouTubeLists.larger(it)) }
@@ -121,7 +121,12 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 1.dp, top = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChannelCircle(facts.logo, name, null, 32.dp)
+            // a video played from outside YouTube's lists learns its channel from the look-up, which lands a moment later
+            val logo by androidx.compose.runtime.produceState(facts.logo, item) {
+                var tries = 0
+                while (value == null && tries++ < 60) { kotlinx.coroutines.delay(250); value = facts.logo }
+            }
+            ChannelCircle(logo, name, null, 32.dp)
             Spacer(Modifier.width(8.dp))
             val changed by Subscriptions.changes.collectAsState()
             val sub = remember(show) { Subscriptions.of(show) }
