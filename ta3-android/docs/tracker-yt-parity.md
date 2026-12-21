@@ -417,6 +417,23 @@ when the video track fails, the screen going off, the glow/page logic) with AppL
 If it is a fallback that is meant, say exactly when in this tracker and ask; if it is a bug, fix it so only the user's tap
 turns sound-only on. Check: the same video plays 60 s with picture, nobody touching.
 
+Found 2026-12-21 (Sonnet, reproduced): not a switch. Tapping a YouTube video whose recording is already downloaded as a
+.týždeň podcast mp3 plays the mp3 (`Playback.playFound` player/Playback.kt:350 → `SameRecording.find` SameRecording.kt:20-27,
+title + day). `Playback.onlineEpisodeOf` (Playback.kt:421-424) gives null for a sound-only channel (`channelOf(show)?.soundOnly`,
+Channels.kt:134 TyzdenChannel) or an mp3, so `VideoSwap` (player/VideoSwap.kt:95-203) never takes the card's picture over; the
+handed card preview is let go (`dropHanded`, VideoSwap.kt:65) and the page shows the still + "Iba zvuk" (PortraitPlayer.kt:585-589).
+**User decided 2026-12-21:** keep playing the downloaded mp3 and show YouTube's picture over it ("1"), and "probably
+autodownload when on wifi".
+To do:
+1. When the matched local file is sound-only and the tapped item is a YouTube video, the played item keeps the YouTube video
+   as its online episode, so `VideoSwap` takes the handed card picture over (no let go, no "Iba zvuk") and keeps the picture in
+   step with the mp3's sound, as it does for other downloads. Only this case: a podcast played from its own channel stays
+   sound-only.
+2. The existing watched-30-s-on-Wi-Fi download (auto-download-wifi / scroll-download) must not skip this video because the mp3
+   exists: a sound-only copy doesn't count as having the video.
+Check: Odbery → the .týždeň video "Bezpečnostný radar…" (mp3 is on the phone) plays 60 s with its moving picture, untouched;
+the sound is the mp3's (the page's details are the download's); on Wi-Fi after 30 s its video download starts.
+
 ## 12. Notifications and a Shorts tab
 User decided 2026-12-21: YES to Notifications and a Shorts tab; NO to Messages and Comments (add those two to accepted.txt:
 `feature:*:Messages inbox | user: not wanted (2026-12-21)`, `feature:*:Comments | user: not wanted (2026-12-21)`).
