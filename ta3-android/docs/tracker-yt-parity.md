@@ -252,6 +252,16 @@ Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Me
 both apps (gap checker `feed`, scrolled), then try what brings them closer (client, `params`, Shorts blocks' places,
 continuation). Report the overlap before and after; the user wants the same videos in the same order where possible.
 Seen 2026-12-21: YouTube's first Shorts block is near the top of Home; ours's is 13–34 swipes down.
+POC 2026-12-21 (Opus; a temporary receiver in the app asked Home as different clients with the user's sign-in, the
+YouTube app's Home read from 15–20 screens by text recognition; not committed):
+- ANDROID client (21.50.52; the app's own): works signed out, but our cookie sign-in is refused (400 "invalid argument",
+  older versions "precondition failed"): the app's personal Home needs Google's app login (OAuth), which we don't have.
+- WEB (ours now): 33 videos, 27 of them again on a reload minutes later, but only 4 of 33 on the YouTube app's Home.
+- MWEB (mobile website, 2.20261218.00.00): accepted, small pages (4–5 videos), 33 videos over 8 pages: also 4 of 33 on
+  the app's Home. No Shorts blocks in the first 33 of either.
+- YouTube app vs itself on a reload: about two thirds of its titles come back. Its Home also carries ads, Premium
+  promotions and "Featured"/"Watch together" shelves.
+Conclusion: with the website sign-in, no client gets the app's Home; the same videos would need Google's app login.
 
 ## 5. Shorts tiles play in the feed
 YouTube: a Shorts tile in the Home feed plays muted inside the tile and loops; which of the four plays depends on where the
