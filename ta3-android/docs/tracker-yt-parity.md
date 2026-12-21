@@ -27,7 +27,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 9 | Opening a video: motion | Sonnet | done |
 | 10 | YouTube page header and text colours | Sonnet | done |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | done |
-| 12a | Shorts tab: one tap into the endless Shorts player (split from 12 by the user) | Opus | research |
+| 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | doing |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
@@ -452,6 +452,30 @@ the Shorts tab (its place in the bottom bar, the endless player, what it opens o
 Split by the user 2026-12-21 into two issues, done one after the other: **12a Shorts tab** (its place in our bottom bar, what
 it opens on, reusing the Shorts player and issue 17's endless sequence) and **12b Notifications** (the bell in the header's
 empty cell left by issue 10, its page, the unread count).
+
+### 12a (spec, Opus 2026-12-21): Shorts tab in place of Naživo
+**User decided 2026-12-21:** the bottom bar stays at five; Shorts takes Naživo's place (live channels are on Domov already);
+the live channel grid opens from Domov instead.
+YouTube measured (docs/yt-parity/12a-yt-shorts-tab.png, 12a-yt-shorts-open-frames.png, 30 fps): bottom bar Home · Shorts ·
+Create · You, Shorts second ([270–540] of 1080). Tapping it shows a Short full size in the frame right after the tap (it starts on
+a Short from Home's Shorts block); the page it came from fades out over it in ~200 ms (6 frames); the Short's own buttons
+(like, comments, save, share, remix) and its channel line come in ~0.7 s later. The bottom bar stays under the Short, its
+Shorts icon filled; the Short fills the space above the bar. At the top right: messages, search, ⋯ (ours: no messages).
+To do:
+1. Bottom bar (ui/DownloaderApp.kt `BottomNav`, ~l.584): Domov · Kanály · **Shorts** · Stiahnuté · Vy. New YtIcons Shorts /
+   ShortsOn (YouTube's shape: outline when not chosen, filled when chosen, like Home/HomeOn). Label "Shorts".
+2. The Shorts tab (a new Dest or Naživo's Dest renamed) shows our existing Shorts player (player/Shorts.kt) as its page, above
+   the bar, the bar staying: starts on the first Short of YouTube Home's Shorts block (what YouTube did), then issue 17's endless
+   sequence (`YouTubeLists.shortsAfter`). Reuse, don't build a second Shorts player. Leaving the tab pauses the Short; coming
+   back resumes the same one. Signed out it works the same if the Home feed gives Shorts; if none, a plain message
+   "Shorts sa nepodarilo načítať" with the app's usual retry.
+3. Motion: the Short shows at once (its picture), the page before fades out over it with Motion helpers in ~200 ms.
+4. Naživo grid (ui/NazivoScreen.kt `NazivoScreen`) opens from Domov: a heading line above `HomeLiveCard` (ui/Home.kt l.262):
+   "Naživo" left in the app's section heading style, blue "Všetky" right — reuse YouTubeHome.kt l.174's "Všetky" (extract it
+   if needed). Tapping "Všetky" opens the grid as a page over Domov with the usual back. Everything that went to Dest.NAZIVO
+   before (deep links, notifications, "Naživo" buttons) still reaches the grid or live playback.
+Check: phone screenshots of the bar (both states), the Shorts tab, Domov's heading and the grid opened from it; a recording of
+tapping the Shorts tab (picture within 2 frames, fade ~6 frames); back from the grid; unit tests green.
 
 ## 15. Save to playlists and create playlists
 User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →

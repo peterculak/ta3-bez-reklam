@@ -3,6 +3,8 @@
 10-ours-subs-names.png 00f7d8d7
 10-yt-header.png 09a31935
 10-yt-subs-names.png e676df10
+12a-yt-shorts-open-frames.png 26b59fa6
+12a-yt-shorts-tab.png 6b36a102
 14-lines-yt-yt-ours.png 3723e9aa
 14-ours-a-early.png 72c16201
 14-ours-b-late.png 5514184a
