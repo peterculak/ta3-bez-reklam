@@ -7,7 +7,9 @@ import subprocess
 import numpy as np
 
 W, H, FPS = 108, 240, 1
-ROW, GAP = 862, 9   # a row's height, the rows between the two rows
+ROW, GAP = 862, 9   # a row's height, the rows between the two rows (YouTube's)
+# a tile row's height in each app at the user's font, measured 2026-12-21 (ours: rows 1095–1898)
+ROWS = {'yt': 862, 'ours': 804}
 SEEN = (230, 2190)  # only this part of the screen counts
 
 def runs(mask):
@@ -43,29 +45,31 @@ def find_block(img):
             if c: return {'g': int(r0), 'gap': [int(500 * s) + c[0][0], int(500 * s) + c[0][1]]}
     return None
 
-def tiles(block, width):
+def tiles(block, width, row=ROW):
     """The four tiles [x0, y0, x1, y1] (top-left, top-right, bottom-left, bottom-right) and how much of each is on the counted part."""
     s = width / 1080
     g, (gx0, gx1) = block['g'], block['gap']
     out = {}
-    for rname, (y0, y1) in (('top', (g - ROW * s, g)), ('bottom', (g + GAP * s, g + (GAP + ROW) * s))):
+    for rname, (y0, y1) in (('top', (g - row * s, g)), ('bottom', (g + GAP * s, g + (GAP + row) * s))):
         for cname, (x0, x1) in (('left', (0, gx0)), ('right', (gx1, width))):
             vis = max(0, min(y1, SEEN[1] * s) - max(y0, SEEN[0] * s)) / (y1 - y0)
             out[f'{rname}-{cname}'] = {'box': [int(x0), int(max(y0, SEEN[0] * s)), int(x1), int(min(y1, SEEN[1] * s))], 'seen': round(float(vis), 2)}
     return out
 
-def analyse(mp4, first):
+def analyse(mp4, first, row=ROW):
     """{'block', 'state': {tile: 'moved'|'still'|'off'}, 'share': {tile: share of seconds that moved}} from a 540x1200 recording and its first frame."""
     block = find_block(first)
     if not block: return {'block': None}
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(mp4), '-vf', f'fps={FPS},scale={W}:{H},format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout
     n = W * H
     f = np.frombuffer(raw, np.uint8)[: len(raw) // n * n].reshape(-1, H, W).astype(float)
-    if len(f) < 3: return {'block': block, 'state': None}
+    # the phone's recorder writes a frame only when the screen changes: almost none means nothing played
+    still = len(f) < 3
     k = W / first.size[0]
     state, share = {}, {}
-    for name, t in tiles(block, first.size[0]).items():
+    for name, t in tiles(block, first.size[0], row).items():
         if t['seen'] < 0.25: state[name] = 'off'; continue
+        if still: state[name], share[name] = 'still', 0.0; continue
         x0, y0, x1, y1 = t['box']
         a, b, c, d = int(x0 * k), int(y0 * k), max(int(x1 * k), int(x0 * k) + 1), max(int(y1 * k), int(y0 * k) + 1)
         moved = np.abs(np.diff(f[:, b:d, a:c], axis=0)).mean((1, 2)) > 1.5
@@ -97,5 +101,5 @@ def table(run, names):
             r = d.get(side)
             if not r or not r.get('block'): rows.append(f'{n:9} {label:8} ' + ('no block found' if r else 'not reached')); continue
             st = r.get('state') or {}
-            rows.append(f"{n:9} {label:8} {r['g']:<5} " + '  '.join(f'{st.get(t, "?"):12}' for t in tiles_))
+            rows.append(f"{n:9} {label:8} {r.get('g', '?'):<5} " + '  '.join(f'{st.get(t, "?"):12}' for t in tiles_))
     return rows

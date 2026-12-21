@@ -32,5 +32,5 @@ you yt | start; tap 'You' bottom; wait 3; snap you; swipe up; wait 1.5; snap you
 you ours | start; xy 972 2262; wait 2; snap you; swipe up; wait 1.5; snap you2
 # YouTube's Save is a bookmark with no text: its description is 'Save to playlist'. Only snapped, never tapped in the sheet.
 # ours has no Uložiť: this flow is meant to report it as missing
-save yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; pause; tap 'Save to playlist' middle; wait 2; snap save
+save yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; pause; tapif 'Collapse ad'; tap 'Save to playlist' middle; wait 2; snap save
 save ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 3; tap 'Uložiť' middle; wait 2; snap save

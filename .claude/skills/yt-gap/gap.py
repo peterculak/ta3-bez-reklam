@@ -145,12 +145,12 @@ class Runner:
                 tmp.write_bytes(adb('exec-out', 'screencap -p', out=True))
                 b = shorts.find_block(Image.open(tmp))
                 return b['g'] if b else None
-            for i in range(13):
+            for i in range(41):   # ours has its first block 13–34 swipes down (2026-12-21); YouTube's near the top
                 g = gap_at()
                 if g and 300 <= g <= 2150: break
-                if i < 12: sh('input swipe 540 1700 540 1000 600'); time.sleep(1.2)
+                if i < 40: sh('input swipe 540 1700 540 1000 600'); time.sleep(1.2)
             else:
-                raise Off('no Shorts block on the home page after 12 swipes')
+                raise Off('no Shorts block on the home page after 40 swipes')
             for _ in range(3):   # drag it into place, look again, correct once more
                 d = g - 1512
                 if 1412 <= g <= 1612: break
@@ -168,6 +168,9 @@ class Runner:
             sh('input swipe %d %d %d %d %s' % (*way, args[2] if len(args) > 2 else 400))
         elif cmd == 'back': sh('input keyevent 4')
         elif cmd == 'pause': sh('input keyevent 85'); time.sleep(1)   # a playing video can't be read; paused, its buttons can
+        elif cmd == 'tapif':   # tap it when it is there (YouTube's install advert over the buttons: 'Collapse ad')
+            at = self.find(args[0], args[1] if len(args) > 1 else None)
+            if at: sh(f'input tap {at[0]} {at[1]}'); time.sleep(1)
         elif cmd == 'skipads':   # YouTube's adverts before a video: skip them when it allows, else wait them out
             end = time.time() + (float(args[0]) if args else 60)
             while time.time() < end:
@@ -484,7 +487,8 @@ def placeholders(name, yi, oi, dp, out):
     for x, y, r, d in circles(yi, dp):
         near = [(corr(d, c[3]), c) for c in oc if np.hypot(c[0] - x, c[1] - y) <= 40 * dp]
         best = max(near, key=lambda t: t[0], default=None)
-        if best and best[0] >= 0.6: continue
+        # only a picture of ours that isn't YouTube's is a stand-in; no circle at all is other content, which features cover
+        if not best or best[0] >= 0.6: continue
         ox, oy = (best[1][0], best[1][1]) if best else (x, y)
         pic = None
         if out:
@@ -494,7 +498,7 @@ def placeholders(name, yi, oi, dp, out):
                 im.paste(img_.convert('RGB').crop((cx - s // 2, cy - s // 2, cx + s // 2, cy + s // 2)), (i * (s + 8), 0))
             im.save(out / pic)
         found.append({'kind': 'placeholder', 'id': f'placeholder:{name}:{x},{y}', 'screen': name, 'pic': pic,
-                      'what': f"Ours shows " + (f'a stand-in (correlation {best[0]:.2f})' if best else 'no round picture') + f" where YouTube shows a picture, at y {y} (YouTube left, ours right)"})
+                      'what': f"Ours shows a stand-in (correlation {best[0]:.2f}) where YouTube shows a picture, at y {y} (YouTube left, ours right)"})
     return found
 
 def compare_snap(name, yt, ours, imgs, dp, W, out=None):
@@ -666,7 +670,7 @@ def compare(run):
                 if not (run / f'{m}.{side}.mp4').exists(): res[side] = None; continue
                 first = run / f'{m}.{side}.first.png'
                 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(run / f'{m}.{side}.mp4'), '-frames:v', '1', str(first)])
-                res[side] = shorts.analyse(run / f'{m}.{side}.mp4', Image.open(first)) if first.exists() else None
+                res[side] = shorts.analyse(run / f'{m}.{side}.mp4', Image.open(first), shorts.ROWS[side]) if first.exists() else None
             json.dump(res, open(run / f'{m}.shorts.json', 'w'))
             print(f'{m}: YouTube {res["yt"]}\n{m}: ours    {res["ours"]}')
             if res['ours']: found += shorts.compare(m, res['yt'], res['ours'])

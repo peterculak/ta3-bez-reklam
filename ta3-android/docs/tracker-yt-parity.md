@@ -16,7 +16,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | # | Issue | Model | Status |
 |---|-------|-------|--------|
 | 1 | Open YouTube links in our app | Opus | done |
-| 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | check |
+| 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | done |
 | 3 | Filter chips as YouTube's | Opus | research |
 | 4 | Feeds the same as YouTube's app | Opus | research |
 | 5 | Shorts tiles play in the feed, by position | Sonnet | research |
@@ -132,6 +132,7 @@ release build, compare with the app's, then each chip's first page with the app'
 Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Measure first: titles of the first ~30 items in
 both apps (gap checker `feed`, scrolled), then try what brings them closer (client, `params`, Shorts blocks' places,
 continuation). Report the overlap before and after; the user wants the same videos in the same order where possible.
+Seen 2026-12-21: YouTube's first Shorts block is near the top of Home; ours's is 13–34 swipes down.
 
 ## 5. Shorts tiles play in the feed
 YouTube: a Shorts tile in the Home feed plays muted inside the tile and loops; which of the four plays depends on where the
@@ -206,6 +207,15 @@ unknown; YouTube always shows the channel's picture (user noticed it, 2026-12-21
 - `shorts ours`: our feed's Shorts block wasn't found in 12 swipes: check whether our block's gaps fit c2 (ours: 3 dp gaps).
 - Labels to classify (Opus): Video player, Action menu, Get Premium, Accounts, Settings = `-`; View channel = Otvoriť kanál;
   channel names are content.
+
+## 2, closed 2026-12-21 (Opus decided the leftovers)
+Stand-in: reported only when ours shows a circle that isn't YouTube's picture (the "J"); no circle at all is other content.
+Save: after `pause`, `tapif 'Collapse ad'` (YouTube's install advert covers the buttons). Shorts: tile row 862 px in YouTube,
+804 px in ours (`shorts.ROWS`); up to 40 swipes, ours's first block is 13–34 swipes down; a recording with almost no frames
+means nothing moved. Run 20261221-145833: YouTube plays one tile at every position, ours none.
+Shorts so far (YouTube, row gap g): 1504/1526 top-left; 1216/1242 top-left; 928 bottom-left but 954 top-right; 642/664
+bottom-left; 356 bottom-right but 378 bottom-left. So not only the place: time matters too (issue 5 research: record 40 s
+per position and see when the playing tile hands over).
 
 ## 16. The glow under the video behaves like YouTube's
 Measured 2026-12-21 (gap checker `glow`, Costa Rica video in both): YouTube's glow follows the picture (0.86), changes about
