@@ -20,8 +20,8 @@ more ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; swipe left 332;
 open yt | start; tap 'Subs'; wait 4; rec open; tapre 'pred \d|ago|\d+ (hr|min|day)|watching' 1000; endrec 2
 open ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; tap 'Odbery'; wait 4; rec open; tapre 'pred \d|pred (hod|min|d)|sleduj' 1000; endrec 2
 # the same video in both (a link, so recommendations don't matter): its page
-watch yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; snap watch; swipe up; wait 1.5; snap watch2
-watch ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 3; snap watch; swipe up; wait 1.5; snap watch2
+watch yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; pause; tapif 'Collapse ad'; snap watch; swipe up; wait 1.5; snap watch2 feed
+watch ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 3; pause; snap watch; swipe up; wait 1.5; snap watch2 feed
 # the glow while a video plays: where it reaches, how often and how fast it changes, whether it follows the picture
 glow yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 4; rec glow; endrec 20
 glow ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 4; rec glow; endrec 20

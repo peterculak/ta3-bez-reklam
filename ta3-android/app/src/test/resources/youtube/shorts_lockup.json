@@ -1,0 +1,254 @@
+{
+ "shortsLockupViewModel": {
+  "entityId": "shorts-shelf-item-oImytUi5y-w",
+  "accessibilityText": "REACTING TO GTA 6 GAMEPLAY 😱, 406 thousand views - play Short",
+  "onTap": {
+   "innertubeCommand": {
+    "clickTrackingParams": "CP4BEIf2BBgAIhMI65zGlcXkmAMV593KAB2RaTYoWhRGRWdhbWluZ19kZXN0aW5hdGlvbpoBBQhJEIRnygEEyTab6w==",
+    "commandMetadata": {
+     "webCommandMetadata": {
+      "url": "/shorts/oImytUi5y-w",
+      "webPageType": "WEB_PAGE_TYPE_SHORTS",
+      "rootVe": 37414
+     }
+    },
+    "reelWatchEndpoint": {
+     "videoId": "oImytUi5y-w",
+     "playerParams": "8AEByANJuAQmogYVAfBtLSs4Xj6BTqgoz8ajNKkKy8xZkAcC",
+     "thumbnail": {
+      "thumbnails": [
+       {
+        "url": "https://i.ytimg.com/vi/oImytUi5y-w/frame0.jpg",
+        "width": 720,
+        "height": 1280
+       }
+      ],
+      "isOriginalAspectRatio": true
+     },
+     "overlay": {
+      "reelPlayerOverlayRenderer": {
+       "style": "REEL_PLAYER_OVERLAY_STYLE_SHORTS",
+       "trackingParams": "CIACELC1BCITCOucxpXF5JgDFefdygAdkWk2KA==",
+       "reelPlayerNavigationModel": "REEL_PLAYER_NAVIGATION_MODEL_UNSPECIFIED"
+      }
+     },
+     "params": "CCQwAroBGFVDdWp5anhzcTVGWk5WblFybzUxektTUQ%3D%3D",
+     "sequenceProvider": "REEL_WATCH_SEQUENCE_PROVIDER_RPC",
+     "sequenceParams": "CgtvSW15dFVpNXktdyoCGCRoAA%3D%3D",
+     "loggingContext": {
+      "vssLoggingContext": {
+       "serializedContextData": "CgIIDA%3D%3D"
+      },
+      "qoeLoggingContext": {
+       "serializedContextData": "CgIIDA%3D%3D"
+      }
+     },
+     "ustreamerConfig": "CAw=",
+     "autoAdvanceConfig": {
+      "isUserAutoAdvanceEnabled": true
+     }
+    }
+   }
+  },
+  "menuOnTap": {
+   "innertubeCommand": {
+    "clickTrackingParams": "CP4BEIf2BBgAIhMI65zGlcXkmAMV593KAB2RaTYoygEEyTab6w==",
+    "showSheetCommand": {
+     "panelLoadingStrategy": {
+      "inlineContent": {
+       "sheetViewModel": {
+        "content": {
+         "listViewModel": {
+          "listItems": [
+           {
+            "listItemViewModel": {
+             "title": {
+              "content": "Add to queue"
+             },
+             "leadingImage": {
+              "sources": [
+               {
+                "clientResource": {
+                 "imageName": "ADD_TO_QUEUE_TAIL"
+                }
+               }
+              ]
+             },
+             "rendererContext": {
+              "loggingContext": {
+               "loggingDirectives": {
+                "trackingParams": "CP8BEP6YBBgDIhMI65zGlcXkmAMV593KAB2RaTYo",
+                "visibility": {
+                 "types": "12"
+                }
+               }
+              },
+              "commandContext": {
+               "onTap": {
+                "innertubeCommand": {
+                 "clickTrackingParams": "CP8BEP6YBBgDIhMI65zGlcXkmAMV593KAB2RaTYoygEEyTab6w==",
+                 "commandMetadata": {
+                  "webCommandMetadata": {
+                   "sendPost": true
+                  }
+                 },
+                 "signalServiceEndpoint": {
+                  "signal": "CLIENT_SIGNAL",
+                  "actions": [
+                   {
+                    "clickTrackingParams": "CP8BEP6YBBgDIhMI65zGlcXkmAMV593KAB2RaTYoygEEyTab6w==",
+                    "addToPlaylistCommand": {
+                     "openMiniplayer": true,
+                     "videoId": "oImytUi5y-w",
+                     "listType": "PLAYLIST_EDIT_LIST_TYPE_QUEUE",
+                     "onCreateListCommand": {
+                      "clickTrackingParams": "CP8BEP6YBBgDIhMI65zGlcXkmAMV593KAB2RaTYoygEEyTab6w==",
+                      "commandMetadata": {
+                       "webCommandMetadata": {
+                        "sendPost": true,
+                        "apiUrl": "/youtubei/v1/playlist/create"
+                       }
+                      },
+                      "createPlaylistServiceEndpoint": {
+                       "videoIds": [
+                        "oImytUi5y-w"
+                       ],
+                       "params": "CAQ%3D"
+                      }
+                     },
+                     "videoIds": [
+                      "oImytUi5y-w"
+                     ],
+                     "videoCommand": {
+                      "clickTrackingParams": "CP8BEP6YBBgDIhMI65zGlcXkmAMV593KAB2RaTYoygEEyTab6w==",
+                      "commandMetadata": {
+                       "webCommandMetadata": {
+                        "url": "/watch?v=oImytUi5y-w",
+                        "webPageType": "WEB_PAGE_TYPE_WATCH",
+                        "rootVe": 3832
+                       }
+                      },
+                      "watchEndpoint": {
+                       "videoId": "oImytUi5y-w",
+                       "watchEndpointSupportedOnesieConfig": {
+                        "html5PlaybackOnesieConfig": {
+                         "commonConfig": {
+                          "url": "https://rr6---sn-nav853-cunk.googlevideo.com/initplayback?source=youtube&oeis=1&c=WEB&oad=3200&ovd=3200&oaad=11000&oavd=11000&ocs=700&oewis=1&oputc=1&epbp=1&msp=1&odepv=1&id=a089b2b548b9cbec&ip=178.40.243.116&initcwndbps=2114250&mt=1797857153&oweuc="
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  ]
+                 }
+                }
+               }
+              }
+             }
+            }
+           },
+           {
+            "listItemViewModel": {
+             "title": {
+              "content": "Send feedback"
+             },
+             "leadingImage": {
+              "sources": [
+               {
+                "clientResource": {
+                 "imageName": "FEEDBACK"
+                }
+               }
+              ]
+             },
+             "rendererContext": {
+              "commandContext": {
+               "onTap": {
+                "innertubeCommand": {
+                 "clickTrackingParams": "CP4BEIf2BBgAIhMI65zGlcXkmAMV593KAB2RaTYoygEEyTab6w==",
+                 "commandMetadata": {
+                  "webCommandMetadata": {
+                   "ignoreNavigation": true
+                  }
+                 },
+                 "userFeedbackEndpoint": {
+                  "additionalDatas": [
+                   {
+                    "userFeedbackEndpointProductSpecificValueData": {
+                     "key": "video_id",
+                     "value": "oImytUi5y-w"
+                    }
+                   },
+                   {
+                    "userFeedbackEndpointProductSpecificValueData": {
+                     "key": "lockup",
+                     "value": "shelf"
+                    }
+                   }
+                  ]
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "indexInCollection": 0,
+  "menuOnTapA11yLabel": "More actions",
+  "overlayMetadata": {
+   "primaryText": {
+    "content": "REACTING TO GTA 6 GAMEPLAY 😱"
+   },
+   "secondRow": {
+    "metadataParts": [
+     {
+      "text": {
+       "content": "406K views"
+      }
+     }
+    ]
+   }
+  },
+  "thumbnailViewModel": {
+   "thumbnailViewModel": {
+    "image": {
+     "sources": [
+      {
+       "url": "https://i.ytimg.com/vi/oImytUi5y-w/oar2.jpg?sqp=-oaymwEkCJUDENAFSFqQAgHyq4qpAxMIARUAAAAAJQAAyEI9AICiQ3gB&rs=AOn4CLCGa2BcroxlHKmvzeSBr8BMqmdfYg",
+       "width": 405,
+       "height": 720
+      },
+      {
+       "url": "https://i.ytimg.com/vi/oImytUi5y-w/oar2.jpg?sqp=-oaymwEnCJUDEOAESFqQAgHyq4qpAxYIARUAAAAAJQAAyEI9AICiQ3gByAEB&rs=AOn4CLAiuhMctDi2u4SBsG3EPD347A6Hlg",
+       "width": 405,
+       "height": 608
+      }
+     ]
+    }
+   }
+  },
+  "stackedFrameData": {},
+  "titleTruncationStyle": "SHORTS_LOCKUP_TITLE_TRUNCATION_STYLE_UNKNOWN",
+  "loggingDirectives": {
+   "trackingParams": "CP4BEIf2BBgAIhMI65zGlcXkmAMV593KAB2RaTYo",
+   "visibility": {
+    "types": "12"
+   },
+   "gestures": {
+    "types": "2"
+   },
+   "useGreenPath": true
+  }
+ }
+}

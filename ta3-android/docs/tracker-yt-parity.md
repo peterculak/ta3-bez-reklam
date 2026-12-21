@@ -29,6 +29,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 12 | Notifications and a Shorts tab (user wants both; no Messages, no Comments) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | research |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
+| 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | doing |
 | 14 | A video opened by link: its page is bare | Opus | research |
 
 ## 1. Open YouTube links in our app
@@ -222,6 +223,44 @@ Measured 2026-12-21 (gap checker `glow`, Costa Rica video in both): YouTube's gl
 every 0.6 s, each change 233 ms, colour strength 0.83 of the picture's, lightness 0.39, tints above the picture too. Ours
 (`player/Backlight.kt`) doesn't follow (0.33), changes about every 11 s, each change 883 ms, strength 0.46, lightness 0.21.
 To research before the spec: how often YouTube samples the frame, and whether its fade is linear.
+
+## 17. Shorts never run out
+User 2026-12-21: "i want shorts also work same way … have same feeds in them; yesterday i run out of short movies quite quick".
+This replaces the user's earlier choice (2026-12-19: after a block's last Short come the next block's): YouTube's way now.
+
+Measured (Opus, 2026-12-21): in YouTube's app a tapped tile (@Rhub.Doggo) was followed by six other Shorts, none of them the
+block's other three tiles (one was an advert). youtube.com does the same: a feed Short's `onTap.reelWatchEndpoint` has
+`sequenceParams`; POST `youtubei/v1/reel/reel_watch_sequence` with `{"context": …, "sequenceParams": <it>}` answers
+`entries` (8–11 Shorts, not the block's) and `continuationEndpoint.continuationCommand.token`; that token, sent again as
+`sequenceParams`, gives the next page, endlessly (65 different Shorts in 8 pages). Samples, trimmed from real answers:
+`app/src/test/resources/youtube/reel_sequence.json` (2 entries with details, 1 without `unserializedPrefetchData`, 1 advert
+slot without `reelWatchEndpoint`; and the continuation) and `shorts_lockup.json` (one feed Short with its `onTap`).
+
+Build exactly this:
+1. `FoundVideo` (Models.kt): new field `sequence: String? = null` — "Where YouTube's endless Shorts go on after this one
+   (its sequenceParams); null when the list didn't say."
+2. `YouTubeLists.ofShort`: set `sequence` from `find(v.get("onTap"), "reelWatchEndpoint")?.at("sequenceParams")`.
+3. `YouTubeLists`: `class YtShortsPage(val shorts: List<FoundVideo>, val next: String?)` and
+   `suspend fun shortsAfter(sequence: String): YtShortsPage`: `ask("reel/reel_watch_sequence", mapOf("sequenceParams" to sequence),
+   own = YouTubeAccount.headers() != null)` (signed in when signed in, as the feed it came from; playback stays signed out as
+   now). Parsing in `internal fun shortsIn(answer: JsonElement): YtShortsPage` (testable): for each entry, its
+   `command.reelWatchEndpoint`; skip entries without one (adverts) and entries without
+   `unserializedPrefetchData.playerResponse.videoDetails.title` (log how many were skipped with AppLogger.d). A Short:
+   `video(videoId, title, YtChannelRef(channelId, author) when both are there else null, published = null, seconds =
+   lengthSeconds, live = false)` with `short = true` and `tall` = the largest of `reelWatchEndpoint.thumbnail.thumbnails`
+   (fallback `https://i.ytimg.com/vi/<id>/oar2.jpg` as ofShort does). `next` = `continuationEndpoint.continuationCommand.token`.
+   `ask` currently throws SignedOutException for own=true without headers: own is only true when headers exist.
+4. `player/Shorts.kt` `Pages`: when `opened.first.sequence != null`: the list is `[opened.first]` followed by
+   `shortsAfter(sequence)` pages; read the next page (with the last `next`) whenever fewer than `READ_ON_BEFORE` Shorts
+   remain after `front`; never twice at once; drop Shorts already in the list (by url); the feed is not read on for them.
+   A failed read leaves the list as it is and is tried again at the next change of `front`. When `sequence` is null
+   (Shorts from search, playlists, history), everything stays exactly as today.
+5. Tests (ShortsTest.kt or a new YouTubeShortsTest.kt): `shortsIn(reel_sequence.json)` gives the 2 Shorts with details,
+   in order, with title, channel id/name, seconds, tall picture, short = true, and `next` = the token; `ofShort` of
+   shorts_lockup.json gives a non-null `sequence`. Existing tests stay green.
+Done when (Opus checks): unit tests pass; clean release build on the phone; from Kanály → YouTube, a Shorts tile opened
+and swiped 30 times: never ends, no Short twice, each shows title and channel; `/flicker-check shorts` passes; gap checker
+`shorts` still runs. Commit on feat/yt-parity, don't push. Anything the spec doesn't settle: stop and report.
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
