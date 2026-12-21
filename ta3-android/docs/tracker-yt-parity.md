@@ -19,7 +19,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | done |
 | 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | done |
 | 3b | Filter Viac and its list (Príspevky, Filmy, Rebríčky, …) | Opus | research |
-| 4 | Feeds the same as YouTube's app | Opus | research |
+| 4 | Feeds the same as YouTube's app | Opus | accepted (user: leave as is) |
 | 5 | Shorts tiles play in the feed, by position | Sonnet | done |
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | done |
 | 7 | Auto-download setup from the video page | Opus | done (in 6) |

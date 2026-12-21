@@ -3,3 +3,7 @@
 feed:*:ads | no ads in ours
 feature:*:Messages inbox | user: not wanted (2026-12-21)
 feature:*:Comments | user: not wanted (2026-12-21)
+feed:home*:videos | user: Domov stays YouTube's website selection; the app's Home needs Google's app login (POC 2026-12-21, issue 4)
+feed:music:videos | as Domov: recommendations differ by client (user, 2026-12-21)
+feed:live:videos | as Domov: recommendations differ by client (user, 2026-12-21)
+feed:podcasts:videos | as Domov: recommendations differ by client (user, 2026-12-21)
