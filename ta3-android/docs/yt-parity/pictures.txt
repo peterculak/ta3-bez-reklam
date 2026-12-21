@@ -1,4 +1,13 @@
 14-lines-yt-yt-ours.png 3723e9aa
+14-ours-a-early.png 72c16201
+14-ours-b-late.png 5514184a
+14-ours-c-list.png 545aec6d
+14-ours-d-scroll1.png 2f2a3dea
+14-ours-e-scroll2.png 0a9b5399
+14-ours-f-next-early.png 6c950767
+14-ours-g-next-late.png fbc69ea9
+14-ours-h-denniknlong.png a38360d7
+14-ours-i-short-line.png d0f46644
 14a-letter-T.png ca4701bb
 15-yt-save-sheet.png 6a4416c4
 6-ours-not-subscribed.png eb3e50a1

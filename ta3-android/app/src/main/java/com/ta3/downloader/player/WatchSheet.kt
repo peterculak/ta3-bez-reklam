@@ -237,20 +237,31 @@ private fun rememberWatchLists(c: MediaController, s: PlayerSnapshot): List<Watc
     val now = s.queue.getOrNull(s.current)
     val ids = s.queue.map { it.mediaId }
     val files = remember(state?.downloadedFiles) { state?.downloadedFiles.orEmpty().associateBy { it.episodeUrl } }
+    // a YouTube video opened alone has no list of its own: youtube.com's next to it stands in
+    val address0 = now?.let(Playback::addressOf)
+    val related by remember(now?.mediaId) { mutableStateOf<List<com.ta3.downloader.FoundVideo>>(emptyList()) }.also { st ->
+        LaunchedEffect(now?.mediaId) {
+            st.value = emptyList()
+            if (s.queue.size == 1 && found.all { it.episode.url == address0 }) address0?.let { com.ta3.downloader.youTubeVideoId(it) }?.let { st.value = com.ta3.downloader.YouTubeLists.watchFacts(it)?.related.orEmpty() }
+        }
+    }
     val home = remember(state?.newest, state?.downloadedFiles, state?.mainTabs) { state?.let { homeVideos(it, channelsOf(it), null) }.orEmpty() }
-    return remember(ids, s.current, found, home, files) {
+    return remember(ids, s.current, found, home, files, related) {
         val address = now?.let(Playback::addressOf)
         fun of(e: Episode, meta: String? = null, name: String? = null, play: () -> Unit): WatchCard {
             val face = cardFace(e.showName, e.title)
             return WatchCard(e, face.title, name ?: face.channel, face.logo, files[e.url], meta, play)
         }
-        if (s.queue.size == 1 && found.any { it.episode.url == address }) {
-            return@remember listOf(WatchList("Všetko", found.filter { it.episode.url != address && !it.short }.distinctBy { it.episode.url }.map { v ->
+        // a video opened by link is "found" alone: its own list has nothing else in it
+        val alone = s.queue.size == 1 && found.all { it.episode.url == address } && related.isNotEmpty()
+        if (s.queue.size == 1 && (alone || found.any { it.episode.url == address })) {
+            val list = if (alone) related else found
+            return@remember listOf(WatchList("Všetko", list.filter { it.episode.url != address && !it.short }.distinctBy { it.episode.url }.map { v ->
                 val said = if (v.live) "Naživo" else v.facts ?: com.ta3.downloader.ui.agoInSlovak(v.published)
                 WatchCard(v.episode, v.episode.title, v.channel,
                     Playback.avatarOf(v)?.let { com.ta3.downloader.ui.Avatar(com.ta3.downloader.YouTubeLists.larger(it)) }
                         ?: v.from?.id?.let { com.ta3.downloader.ui.ChannelPicture("https://www.youtube.com/channel/$it") },
-                    files[v.episode.url], said ?: "") { Playback.playFound(context, v, found) }
+                    files[v.episode.url], said ?: "") { Playback.playFound(context, v, list) }
             }))
         }
         // the ones that play next first, then those before

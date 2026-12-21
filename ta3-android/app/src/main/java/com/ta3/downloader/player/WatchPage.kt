@@ -2,6 +2,8 @@ package com.ta3.downloader.player
 
 import com.ta3.downloader.ui.YtIcons
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import com.ta3.downloader.grey
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -142,16 +144,29 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
     val item = s.queue.getOrNull(s.current) ?: return
     val facts = remember(item) { WatchFacts(item) }
     val show = facts.show; val name = facts.name
+    // what youtube.com says of this video, its own state for each one so that the next doesn't start from this one's
+    val web = remember(item) { mutableStateOf<com.ta3.downloader.YtWatchFacts?>(null) }.also { state ->
+        LaunchedEffect(item) { com.ta3.downloader.youTubeVideoId(Playback.addressOf(item))?.let { state.value = com.ta3.downloader.YouTubeLists.watchFacts(it) } }
+    }.value
     Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp)) {
         Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Podrobnosti", onClick = onAbout).padding(horizontal = 12.dp)) {
             Text(
                 facts.title, fontFamily = TitleFace, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, color = Yt.Light,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.fillMaxWidth().fadesOut()
             )
-            Row(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1)
-                Spacer(Modifier.width(8.dp))
-                Text(facts.line, fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, modifier = Modifier.weight(1f).fadesOut())
+            // YouTube's line: the handle, then views, likes and when; what the page knew before is there until youtube.com's answer lands
+            Crossfade(web?.let { (it.handle ?: name) to it.grey() } ?: (name to facts.line), Modifier.padding(top = 4.dp, bottom = 6.dp), animationSpec = Motion.change(), label = "line") { (white, grey) ->
+                var over by remember { mutableStateOf(false) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(white, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        grey, fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                        onTextLayout = { if (it.hasVisualOverflow) over = true }, modifier = Modifier.weight(1f).fadesOut()
+                    )
+                    // a line too long for its room says so; the tap is the title's
+                    if (over) { Spacer(Modifier.width(8.dp)); Text("viac", fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1) }
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 1.dp, top = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -164,7 +179,8 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
                     kotlinx.coroutines.delay(250); found.value = facts.logo to facts.channelId()
                 }
             }
-            val seen = found.value
+            // the picture and channel the page knew first, then youtube.com's
+            val seen = (found.value.first ?: web?.avatar?.let { com.ta3.downloader.ui.Avatar(com.ta3.downloader.YouTubeLists.larger(it)) }) to (found.value.second ?: web?.channelId)
             ChannelCircle(seen.first, name, null, 32.dp)
             Spacer(Modifier.width(8.dp))
             val changed by Subscriptions.changes.collectAsState()
@@ -173,7 +189,7 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
             val feed = LocalWatchFeed.current
             if (sub != null) SubscribePill(subscribed) { Subscriptions.set(context, sub, !subscribed) }
             // the player outside the app has no account's lists: no pill there
-            else if (facts.onYouTubeVideo && feed != null) YtFollow(facts, seen.second, feed)
+            else if (facts.onYouTubeVideo && feed != null) YtFollow(facts, seen.second, feed, web?.avatar)
             // 41 dp from one to the next, up to the right edge
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 VideoAudioButton(s.picture, {}, small = true)
@@ -198,7 +214,7 @@ internal fun SubscribePill(on: Boolean, onClick: () -> Unit) {
 
 /** Odoberať of a YouTube channel: white until followed, then glass with what the app does for the channel, which a tap opens. */
 @Composable
-private fun RowScope.YtFollow(facts: WatchFacts, id: String?, feed: WatchFeed) {
+private fun RowScope.YtFollow(facts: WatchFacts, id: String?, feed: WatchFeed, avatar: String?) {
     val context = LocalContext.current
     val state = feed.state
     val vm = feed.vm
@@ -213,7 +229,7 @@ private fun RowScope.YtFollow(facts: WatchFacts, id: String?, feed: WatchFeed) {
     val known = !signedIn || state.ytFollowed.isNotEmpty() || read && !state.ytFollowedLoading && state.ytFollowedError == null
     var sheet by remember(id) { mutableStateOf(false) }
     AnimatedVisibility(id != null && known, enter = Motion.fadeIn, exit = ExitTransition.None) {
-        val ref = remember(id, facts) { YtChannelRef(id.orEmpty(), facts.name, avatar = facts.channelAvatar()) }
+        val ref = remember(id, facts, avatar) { YtChannelRef(id.orEmpty(), facts.name, avatar = facts.channelAvatar() ?: avatar) }
         val downloads = state.allYtChannels.any { it.isOf(ref) && state.ytChannelEnabledMap[it.name] != false }
         YtSubscribePill(
             subscribed = signedIn && state.ytFollowed.any { it.id == ref.id }, downloads = downloads,

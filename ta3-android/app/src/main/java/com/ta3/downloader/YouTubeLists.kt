@@ -71,6 +71,15 @@ internal fun YouTubeChannel.isOf(ref: YtChannelRef): Boolean =
     if (channelId.isNotBlank() && ref.id.isNotBlank()) channelId == ref.id
     else YtChannelRef("", "", channelUrl).at.let { it.isNotEmpty() && it == ref.at } || ref.id.isNotBlank() && channelUrl.contains(ref.id)
 
+/** What youtube.com's page of a video shows under its title, and the videos it lists next to it. */
+data class YtWatchFacts(
+    val handle: String?, val channelId: String?, val avatar: String?, val views: String?, val likes: String?, val ago: String?,
+    val related: List<FoundVideo>
+)
+
+/** The grey part of the line under a video's title. */
+internal fun YtWatchFacts.grey(): String = listOfNotNull(views, likes?.let { "$it páči sa mi" }, ago).joinToString(" ")
+
 /** The sign-in isn't there or has stopped working. */
 class SignedOutException : Exception("Not signed in to YouTube")
 
@@ -265,9 +274,40 @@ object YouTubeLists {
     internal fun subscribedIn(answer: JsonElement): Boolean? =
         find(answer, "updateSubscribeButtonAction")?.at("subscribed")?.text?.toBooleanStrictOrNull()
 
-    private suspend fun ask(what: String, about: Map<String, Any>, own: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
+    /** What youtube.com's page of a video says about it, in Slovak; null when it can't be read. Asked once for each video. */
+    suspend fun watchFacts(videoId: String): YtWatchFacts? {
+        synchronized(factsOf) { factsOf[videoId] }?.let { return it }
+        return try {
+            watchFactsIn(ask("next", mapOf("videoId" to videoId), own = YouTubeAccount.isSignedIn.value, hl = "sk")).also { synchronized(factsOf) { factsOf[videoId] = it } }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { AppLogger.d(TAG, "next $videoId: ${e.message}"); null }
+    }
+
+    /** The last 30 videos' facts. */
+    private val factsOf = object : LinkedHashMap<String, YtWatchFacts>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, YtWatchFacts>) = size > 30
+    }
+
+    internal fun watchFactsIn(answer: JsonElement): YtWatchFacts {
+        val owner = find(answer, "videoOwnerRenderer")
+        val link = owner?.at("navigationEndpoint", "browseEndpoint")
+        val like = find(answer, "likeButtonViewModel")?.let { all(it, "buttonViewModel").firstOrNull() }?.at("title")?.text?.trim()
+        return YtWatchFacts(
+            handle = link?.at("canonicalBaseUrl")?.text?.takeIf { it.startsWith("/@") }?.removePrefix("/"),
+            channelId = link?.at("browseId")?.text?.takeIf { it.startsWith("UC") },
+            avatar = pictureIn(owner?.at("thumbnail", "thumbnails")),
+            // a video of the last hours has no short form: the whole count says it
+            views = find(answer, "videoViewCountRenderer")?.let { it.at("shortViewCount").words() ?: it.at("viewCount").words() },
+            // a count ("1,1 mil."), not a word such as "Páči sa mi"
+            likes = like?.takeIf { it.firstOrNull()?.isDigit() == true },
+            ago = find(answer, "videoPrimaryInfoRenderer")?.at("relativeDateText").words(),
+            related = videosIn(answer).filter { !it.short }.map { it.copy(shorts = emptyList(), facts = it.published) }
+        )
+    }
+
+    private suspend fun ask(what: String, about: Map<String, Any>, own: Boolean = false, hl: String = "en"): JsonObject = withContext(Dispatchers.IO) {
         val account = if (own) YouTubeAccount.headers() ?: throw SignedOutException() else emptyMap()
-        val body = mapOf("context" to mapOf("client" to mapOf("clientName" to "WEB", "clientVersion" to CLIENT, "hl" to "en", "gl" to "SK") + (if (own) hereAndNow() else emptyMap()))) + about
+        val body = mapOf("context" to mapOf("client" to mapOf("clientName" to "WEB", "clientVersion" to CLIENT, "hl" to hl, "gl" to "SK") + (if (own) hereAndNow() else emptyMap()))) + about
         val request = Request.Builder().url("https://www.youtube.com/youtubei/v1/$what?prettyPrint=false")
             .header("Origin", "https://www.youtube.com")
             .header("X-Youtube-Client-Name", "1").header("X-Youtube-Client-Version", CLIENT)
@@ -332,7 +372,7 @@ object YouTubeLists {
 
     private val LENGTH = Regex("""\d{1,2}(:\d{2}){1,2}""")
     private fun seconds(length: String?): Int = length?.takeIf { LENGTH.matches(it) }?.split(":")?.fold(0) { sum, n -> sum * 60 + n.toInt() } ?: 0
-    private val WHEN = Regex("""\bago\b|^Streamed|^Premiered""", RegexOption.IGNORE_CASE)
+    private val WHEN = Regex("""\bago\b|^Streamed|^Premiered|\bpred\s+\d""", RegexOption.IGNORE_CASE)
 
     /** [allShorts]: also those that are an item of the list like any other, as in a playlist. */
     internal fun videosIn(answer: JsonElement, channel: YtChannelRef? = null, allShorts: Boolean = false): List<FoundVideo> {
@@ -453,7 +493,7 @@ object YouTubeLists {
         all(answer, "itemSectionRenderer").mapNotNull { section ->
             val contents = section.get("contents") ?: return@mapNotNull null   // a heading may come before its videos, which are on the next page
             // the Shorts are the day's first block, with no video before them to belong to; now and then one is among the videos
-            val (among, videos) = videosIn(contents, allShorts = true).map { it.copy(shorts = emptyList()) }.partition { it.short }
+            val (among, videos) = videosIn(contents, allShorts = true).map { it.copy(shorts = emptyList(), facts = it.published) }.partition { it.short }
             val shorts = (all(contents, "shortsLockupViewModel").mapNotNull(::ofShort) + among).distinctBy { it.episode.url }
             if (videos.isEmpty() && shorts.isEmpty()) null
             else YtDay(dayOf(section.at("header", "itemSectionHeaderRenderer", "title").words(), today), videos, shorts)

@@ -2186,6 +2186,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ytMore.remove(YtFeed.SUBSCRIPTIONS)
                 ytReadAt.remove(YtFeed.SUBSCRIPTIONS)
                 _state.update { it.copy(ytFeeds = it.ytFeeds - YtFeed.SUBSCRIPTIONS) }
+                // a channel no longer followed isn't wanted: its downloads stop with it (user, 2026-12-21)
+                val rules = if (on) emptyList() else _state.value.allYtChannels.filter { it.isOf(ref) && _state.value.ytChannelEnabledMap[it.name] != false }
+                if (rules.isNotEmpty()) {
+                    rules.forEach(::stopYtRule)
+                    android.widget.Toast.makeText(getApplication(), "Odber zrušený, sťahovanie zastavené", android.widget.Toast.LENGTH_SHORT).show()
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) {
                 whyNot(e)
