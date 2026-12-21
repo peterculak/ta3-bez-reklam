@@ -31,7 +31,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | research |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
-| 14 | A video opened by link: its page is bare (views, likes, date, related) | Sonnet | ready |
+| 14 | A video opened by link: its page is bare (views, likes, date, related) | Sonnet | done |
 | 14a | Channel pictures instead of letters; channel name once (video page + list under it) | Sonnet | done |
 
 ## 1. Open YouTube links in our app
@@ -384,6 +384,9 @@ unknown; YouTube always shows the channel's picture (user noticed it, 2026-12-21
 36), shrink eased slow-in-slow-out (YouTube's widths per frame: 234,231,220,198,179,168,161,158,156,155). Tap timeline in
 ours within 2 frames of YouTube's. REAL subscribe + unsubscribe of Jacob + Katie Schwarz from our page checked in the
 YouTube app (user's go). Pill only under PlayerStageHost (not PlayerPageHost files from Stiahnuté/Hľadať, not PlayerActivity).
+User checked on the phone 2026-12-21: subscribing, setting up downloads and cancelling all work.
+User decided 2026-12-21: Zrušiť odber also stops the channel's download rules (toast "Odber zrušený, sťahovanie
+zastavené"), only after YouTube confirmed the unsubscribe. In MainViewModel.setYtSubscribed (Opus), went into f7f2c62; real-subscribe phone check pending (ask the user).
 Open for the user: plain bell vs YouTube's bell-off; the pill's download arrow next to the video's own download button.
 
 ## 14 (spec). Views, likes and date under the title; the list under a video opened alone
@@ -425,6 +428,13 @@ Done when (Opus checks): tests green; clean release on the phone; our page of LX
 (a Denník N one from Odbery) shows no "viac"; under the link-opened video YouTube's related list (scroll 2 screens, every
 card with a channel picture); the row's height doesn't change when the facts land (two screenshots 0.3 s and 3 s after
 opening, title at the same y). Commit on feat/yt-parity.
+
+14 done 2026-12-21 (f7f2c62 Sonnet; Opus compared ours with YouTube, docs/yt-parity/14-ours-b-late.png): handle, Slovak views/likes/date,
+fade + "viac", related list under a link-opened video, row height unchanged when facts land. Deviations accepted: a
+link-opened video counts as alone when `found` holds only it; newest videos fall back to the long view count; related
+cards' Slovak dates ("pred 4 mes.") through WHEN. Open: Slovak lines almost always overflow (no "viac"-less case seen);
+upcoming/live filtering in `ofLockup` is English-only and `next` is now asked in Slovak; line-to-buttons gap 5 dp more
+than YouTube's (older).
 
 ## 2, what is left after commit 839aa26 (Opus checked 2026-12-21)
 - Glow read at the page's edges (Opus fixed glow.py): both apps have a glow; numbers in issue 16. `reach_dp` is unreliable (the
