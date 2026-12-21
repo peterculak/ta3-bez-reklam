@@ -272,6 +272,12 @@ private const val FEED_QUICK_MS = 5 * 60_000L
 internal fun nextQuickEstimateMs(previousMs: Long, durationMs: Long): Long =
     if (previousMs <= 0) durationMs.coerceAtLeast(800) else ((previousMs + durationMs) / 2).coerceAtLeast(800)
 
+/** The channels followed once [ref] is followed ([on]: it comes first, as on YouTube) or not any more. */
+internal fun followedAfter(list: List<YtChannelRef>, ref: YtChannelRef, on: Boolean): List<YtChannelRef> {
+    val rest = list.filter { it.id != ref.id }
+    return if (on) listOf(ref) + rest else rest
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val browseScroll = BrowseScroll()
@@ -2158,6 +2164,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(ytFollowed = all, ytFollowedLoading = false) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { _state.update { it.copy(ytFollowedLoading = false, ytFollowedError = whyNot(e)) } }
+        }
+    }
+
+    private val ytSubscribeJobs = HashMap<String, kotlinx.coroutines.Job>()
+
+    /**
+     * Follows [ref] on YouTube, or stops. The list says so at once; it goes back as it was when YouTube refuses. Tapped
+     * again before YouTube answered, the last tap is the one that counts.
+     */
+    fun setYtSubscribed(ref: YtChannelRef, on: Boolean) {
+        ytSubscribeJobs[ref.id]?.cancel()
+        val before = _state.value.ytFollowed
+        val after = followedAfter(before, ref, on)
+        _state.update { it.copy(ytFollowed = after) }
+        ytSubscribeJobs[ref.id] = viewModelScope.launch {
+            try {
+                YouTubeLists.subscribe(ref.id, on)
+                // Odbery lists other videos now: read again when next shown
+                ytJobs[YtFeed.SUBSCRIPTIONS]?.cancel()
+                ytMore.remove(YtFeed.SUBSCRIPTIONS)
+                ytReadAt.remove(YtFeed.SUBSCRIPTIONS)
+                _state.update { it.copy(ytFeeds = it.ytFeeds - YtFeed.SUBSCRIPTIONS) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                whyNot(e)
+                _state.update { it.copy(ytFollowed = if (it.ytFollowed == after) before else followedAfter(it.ytFollowed, ref, !on)) }
+                android.widget.Toast.makeText(getApplication(), "Odber sa nepodarilo zmeniť", android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

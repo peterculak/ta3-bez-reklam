@@ -249,7 +249,23 @@ object YouTubeLists {
         return YtShortsPage(shorts, answer.at("continuationEndpoint", "continuationCommand", "token")?.text)
     }
 
-    private suspend fun ask(what: String, about: Map<String, String>, own: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
+    /**
+     * Follows [channelId], or stops following it when not [on], as YouTube's own Subscribe button does. Only an answer that
+     * says the channel is now as asked counts.
+     */
+    suspend fun subscribe(channelId: String, on: Boolean) {
+        val answer = ask(
+            if (on) "subscription/subscribe" else "subscription/unsubscribe",
+            mapOf("channelIds" to listOf(channelId), "params" to (if (on) "EgIIAhgA" else "CgIIAhgA")), own = true
+        )
+        if (subscribedIn(answer) != on) throw java.io.IOException("YouTube didn't change the subscription")
+    }
+
+    /** Whether the channel is followed after a subscribe or unsubscribe, as its answer says; null when it doesn't say. */
+    internal fun subscribedIn(answer: JsonElement): Boolean? =
+        find(answer, "updateSubscribeButtonAction")?.at("subscribed")?.text?.toBooleanStrictOrNull()
+
+    private suspend fun ask(what: String, about: Map<String, Any>, own: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
         val account = if (own) YouTubeAccount.headers() ?: throw SignedOutException() else emptyMap()
         val body = mapOf("context" to mapOf("client" to mapOf("clientName" to "WEB", "clientVersion" to CLIENT, "hl" to "en", "gl" to "SK") + (if (own) hereAndNow() else emptyMap()))) + about
         val request = Request.Builder().url("https://www.youtube.com/youtubei/v1/$what?prettyPrint=false")

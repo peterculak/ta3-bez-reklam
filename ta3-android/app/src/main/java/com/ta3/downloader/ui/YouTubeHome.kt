@@ -70,7 +70,9 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
     val context = LocalContext.current
     var view by rememberSaveable { mutableStateOf(YtView.HOME) }
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
-    LaunchedEffect(signedIn, view) {
+    // a list dropped while shown (Odbery, after a channel is followed) is read again at once
+    val dropped = state.ytFeeds[view.feed] == null
+    LaunchedEffect(signedIn, view, dropped) {
         if (!signedIn) return@LaunchedEffect
         vm.loadYtFeed(view.feed)
         // the filters' pills come from Home's answer

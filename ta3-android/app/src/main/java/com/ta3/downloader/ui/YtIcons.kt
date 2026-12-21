@@ -71,6 +71,12 @@ object YtIcons {
     /** The person of Vy while nobody is signed in: head over shoulders, as YouTube's "You". */
     val Person by icon("person", "$HEAD $SHOULDERS")
     val PersonOn by icon("person on", solid = "$HEAD $SHOULDERS")
+    /** Stop following: the person a little to the left, an x at its right foot. */
+    val PersonOff by icon(
+        "person off",
+        "M14.2 7.8 A4.2 4.2 0 1 1 5.8 7.8 A4.2 4.2 0 1 1 14.2 7.8 Z M2 20.4 C2 16.6 5.4 14.4 10 14.4 C14.6 14.4 18 16.6 18 20.4 Z " +
+            "M16.6 16.6 L20.8 20.8 M20.8 16.6 L16.6 20.8"
+    )
 
     val Down by icon("down", "M5.9 8.9 L12 15 L18.1 8.9")
     val Up by icon("up", "M5.9 15 L12 8.9 L18.1 15")
