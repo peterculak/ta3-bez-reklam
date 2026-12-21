@@ -24,9 +24,9 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | done |
 | 7 | Auto-download setup from the video page | Opus | done (in 6) |
 | 8 | New-video dots on Odbery's channel pictures | Haiku | research |
-| 9 | Opening a video: motion | Sonnet | ready |
+| 9 | Opening a video: motion | Sonnet | done |
 | 10 | YouTube page header and text colours | Sonnet | done |
-| 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | ready |
+| 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | doing |
 | 12a | Shorts tab: one tap into the endless Shorts player (split from 12 by the user) | Opus | research |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
@@ -379,6 +379,8 @@ moving frame (docs/measure/way2.py: `way2.py NAME TREF Y0 Y1 TA TB`; frames at t
 Largest difference 0.06 (first frame, which depends on where the frame falls: one frame 11 ms later reads 0.17); all others <= 0.03.
 Earlier on 270 ms / bezier .55 .65 .8 1: 0.09 0.27 0.46 0.58 0.70 0.82 0.91 0.99 (later than YouTube by 0.04-0.05) — hence the shorter 250 ms.
 Not measured: the "lifts" open (card already playing in the corner/list) uses another path and is unchanged.
+
+Checked by Opus 2026-12-21 (fcb8bfd): a plain card tap in Domov/YouTube, way per frame 0.17 0.36 0.52 0.65 0.78 0.88 0.97 1.00 against YouTube's 0.16 0.29 0.44 0.60 0.74 0.86 0.95 1.00, 8 frames both, moving 2–3 frames after the tap. A video already playing in the mini player rises from the corner instead (another path, left as is).
 
 ## 10. YouTube page header and text colours
 Ours shows a back arrow, a YouTube logo with the word and "YouTube" again; YouTube: logo only, at the left, and on its right
