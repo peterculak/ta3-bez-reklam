@@ -33,7 +33,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | ready |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
-| 16 | The glow under the video behaves like YouTube's | Sonnet | doing |
+| 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
 | 14 | A video opened by link: its page is bare (views, likes, date, related) | Sonnet | done |
 | 14a | Channel pictures instead of letters; channel name once (video page + list under it) | Sonnet | done |
