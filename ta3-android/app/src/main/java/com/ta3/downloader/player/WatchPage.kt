@@ -239,7 +239,8 @@ private val PillGlass = Color.White.copy(alpha = 0.10f)
 /** 22 px wider on YouTube's 2.875 px/dp phone: room for the word it turns into. */
 private val WIDER = 7.65.dp
 private val FOLLOWED_WIDTH = 56.dp
-private val PillText = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+// measured: YouTube's "Subscribe" stands 36 px high on the phone where 14 sp gave 44
+private val PillText = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
 
 /**
  * YouTube's Subscribe for a YouTube channel. A tap on the white pill follows the channel: it flashes red and turns to glass
@@ -275,7 +276,7 @@ internal fun YtSubscribePill(subscribed: Boolean, downloads: Boolean, onSubscrib
         running -> when {
             t < PRESSED_UNTIL -> white
             t < GLASS_AT -> white + WIDER
-            else -> androidx.compose.ui.unit.lerp(white + WIDER, FOLLOWED_WIDTH, Motion.StandardDecelerate.transform((t - GLASS_AT) / (TAP_MS - GLASS_AT)))
+            else -> androidx.compose.ui.unit.lerp(white + WIDER, FOLLOWED_WIDTH, Motion.Blend.transform((t - GLASS_AT) / (TAP_MS - GLASS_AT)))
         }
         subscribed -> FOLLOWED_WIDTH
         else -> white

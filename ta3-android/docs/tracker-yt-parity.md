@@ -21,8 +21,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 3b | Filter Viac and its list (Príspevky, Filmy, Rebríčky, …) | Opus | research |
 | 4 | Feeds the same as YouTube's app | Opus | research |
 | 5 | Shorts tiles play in the feed, by position | Sonnet | done |
-| 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | research |
-| 7 | Auto-download setup from the video page | Sonnet | research |
+| 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | done |
+| 7 | Auto-download setup from the video page | Opus | done (in 6) |
 | 8 | New-video dots on Odbery's channel pictures | Haiku | research |
 | 9 | Opening a video: motion | Opus | research |
 | 10 | YouTube page header and text colours | Haiku | research |
@@ -31,7 +31,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | research |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
-| 14 | A video opened by link: its page is bare | Opus | research |
+| 14 | A video opened by link: its page is bare (views, likes, date, related) | Sonnet | ready |
 | 14a | Channel pictures instead of letters; channel name once (video page + list under it) | Sonnet | done |
 
 ## 1. Open YouTube links in our app
@@ -261,16 +261,76 @@ when it switches, whether more than one ever plays. Ours: still pictures. Reuse 
 Measure in YouTube when it starts (how much of the tile must be in view, delay), whether it stops when scrolled away, and what
 plays when the first tile is off screen. Done when: the gap checker's Shorts flow shows the same tile moving in both.
 
-## 6. Odoberať on a YouTube video's page
-User decided 2026-12-21: a real YouTube subscription through the sign-in (the one write it may do). `player/WatchPage.kt`
-already shows `SubscribePill` for our own broadcasters' shows; YouTube videos have none. Use youtube.com's subscribe and
-unsubscribe calls as the website does, update `ytFollowed`, handle being signed out (open the sign-in). Measure YouTube's
-pill (place, sizes, the bell after subscribing and its menu). Never log cookies.
+## 6 + 7. Odoberať and its download rule on a YouTube video's page (spec)
+Pictures: docs/yt-parity/6-yt-*.png. Measured 2026-12-21 in YouTube (Opus; video LXb3EKWsInQ, Jacob + Katie Schwarz, subscribed and unsubscribed twice with the
+user's go; recordings 30 fps). Px on the 1080x2400 screen, density 460 (2.875 px/dp), font scale 1.5.
+- Row under the title: channel picture 32 dp, 8 dp gap, then the pill; the pill's middle on the picture's middle.
+- Not subscribed: pill #F1F1F1, 32 dp high, fully round, "Subscribe" #0F0F0F Medium, 13 dp padding each side (300 px wide).
+- Subscribed: the same pill as glass (white 10 % over the page: #1D1E20 on #070A10), 56 dp wide, holding YouTube's bell
+  icon (24 dp box, #F1F1F1) and a small down chevron, no words.
+- Tap on Subscribe (t = 0 is the press): 0–33 ms pressed (a little darker, #DBE1E0); 33 ms the pill jumps 22 px
+  wider (300 → 322 px, room for "Subscribed"; the word is cut); 67–233 ms its ground goes white → red #FE1058;
+  233–433 ms red stays; 433–633 ms red → white (small red sparkles meanwhile: we leave them out); 700 ms the pill turns
+  glass at once, empty; 733 ms bell + chevron in it, its width shrinking 322 → 160 px by 1000 ms, decelerating.
+  YouTube then asked "Turn on notifications" (its app's notifications are off on this phone): not ours.
+- Tap on the subscribed pill: a sheet. Floating card #212121, 8 dp from the screen's sides and 8 dp above the navigation
+  bar, corners 12 dp, a handle 40x4 dp #4D4D4D 8 dp under its top; the page behind dimmed (black 60 %). Rows 48 dp: icon
+  24 dp at 17 dp from the card's edge, text at 65 dp, 16 sp, #F1F1F1; a row may have a grey second line. Rows seen:
+  "Turn on device notifications" (only because notifications are off) and "Unsubscribe" (person with an x).
+- Unsubscribe: no question asked. The sheet slides away and the pill is the white "Subscribe" again in the same frame,
+  no animation, no message.
 
-## 7. Auto-download setup from the video page
-Beside Odoberať, the way into this channel's download rule (`vm.editYtRule`), and showing when the channel already downloads.
-YouTube Premium has nothing like it (only per-video download and Smart downloads), so look and wording are ours; ask the user
-to check it on the phone.
+Ours has no notifications for YouTube (issue 12 is YouTube's own list, not a bell per channel), so the bell's place holds
+what ours does instead: **the channel's download rule** (issue 7). Build exactly this:
+1. `YouTubeLists.subscribe(channelId: String, on: Boolean)`: `ask(if (on) "subscription/subscribe" else
+   "subscription/unsubscribe", mapOf("channelIds" to listOf(channelId), "params" to (if (on) "EgIIAhgA" else "CgIIAhgA")),
+   own = true)` (widen `ask`'s `about` to `Map<String, Any>` for the list). Success only when the answer holds an
+   `updateSubscribeButtonAction` whose `subscribed` equals `on`; else IOException("YouTube didn't change the subscription").
+   Nothing of the request or answer is logged beyond the existing "ok" line (no cookies, no channel id needed either).
+2. MainViewModel: `fun setYtSubscribed(ref: YtChannelRef, on: Boolean)`. At once (before the call) `ytFollowed` gets `ref`
+   first / loses it; then the call; on failure `ytFollowed` goes back as it was and a short toast "Odber sa nepodarilo
+   zmeniť" (SignedOutException goes through `whyNot` as now, then the toast). On success the cached Odbery feed
+   (`ytFeeds[YtFeed.SUBSCRIPTIONS]`) is dropped so it is read again when next shown. Two taps in a row: the last wins
+   (cancel the previous job of the same channel).
+3. WatchHeader (player/WatchPage.kt), for a YouTube video only (`Playback.addressOf(item)` is youtube) and only when
+   `LocalWatchFeed.current` is there (list the callers without it in the report: those show no pill, as now):
+   - The channel: id = extras `EXTRA_CHANNEL_ID` ?: `onYouTube?.channelId` ?: `YouTubeScraper.uploaderOf(address)?.id`
+     (re-read in the same produceState loop that waits for the logo); name = `facts.name`; avatar as `pictureOfVideo`
+     finds it. No id yet → no pill.
+   - Signed out (`YouTubeAccount.isSignedIn`): white "Odoberať" pill; a tap opens `YouTubeLoginActivity`, nothing more.
+   - Signed in: subscribed = `state.ytFollowed.any { it.id == id }`. When `ytFollowed` is empty, not loading and without
+     error, call `vm.loadYtSubscriptions()` once; until it is known, no pill. The pill fades in (`Motion.fadeIn`) when it
+     comes; nothing else in the row moves (the buttons on the right are end-aligned, keep them so).
+   - Our own broadcasters' `SubscribePill` stays exactly as it is.
+4. `YtSubscribePill(subscribed, downloads, onSubscribe, onOpen)` beside it in WatchPage.kt:
+   - Not subscribed: as YouTube's, "Odoberať": height 32 dp, padding 13 dp, Yt.Light ground, Yt.Page text 14 sp Medium.
+   - Subscribed: glass ground `Color.White.copy(alpha = 0.10f)`, width 56 dp, icon 24 dp + `YtIcons.Down` 16 dp, no text.
+     The icon is `YtIcons.Bell`, or `YtIcons.Download` when the channel has a download rule that is on
+     (`state.allYtChannels.any { it.isOf(ref) && state.ytChannelEnabledMap[it.name] != false }`): that is how the page
+     shows the channel already downloads.
+   - The tap animation exactly as measured above (one `Animatable` timeline, colours Yt.Light → #FE1058 → Yt.Light, width
+     by `animateDpAsState`-like tween 300 ms `Motion.Blend` for the shrink); the subscribe call starts on the
+     tap, not after the animation. If the call fails, the pill goes back to white "Odoberať" with `Motion.change()`.
+   - Unsubscribing: the pill is white "Odoberať" at once, no animation (as YouTube).
+5. `YtChannelSheet` (new, WatchPage.kt or its own file): the sheet as measured (floating card, handle, scrim 60 %, rows
+   48 dp, icon at 17 dp, text at 65 dp 16 sp). Reuse material3 `ModalBottomSheet` (as FreeSpaceSheet) with
+   `containerColor = Yt.Panel`, `scrimColor = Color.Black.copy(alpha = 0.6f)`, shape 12 dp, 8 dp margins, its own handle.
+   Rows:
+   a. No rule: icon `YtIcons.Download`, "Sťahovať nové videá", grey second line "Nové videá kanála sa stiahnu samy".
+      With rules: one row per rule, icon `YtIcons.Download`, title "Sťahuje sa", grey second line `ruleText(rule, state)`
+      (ui/YouTubeHome.kt). Tap: the sheet closes, then `vm.editYtRule(ref)` / `vm.editYtRule(rule)`: the existing
+      YouTubeRuleSheet opens over the player (check it shows above the player page; if it doesn't, stop and report).
+   b. "Zrušiť odber": icon person with an x (new `YtIcons.PersonOff`: HEAD + SHOULDERS moved 2 dp left, plus
+      "M16.6 16.6 L20.8 20.8 M20.8 16.6 L16.6 20.8"). Tap: sheet closes, `vm.setYtSubscribed(ref, false)`. No question.
+6. Tests: `YouTubeLists` answer reading for subscribe (a trimmed real-shaped answer with `updateSubscribeButtonAction`
+   subscribed true / false / missing; extract the pure part as `subscribedIn(answer): Boolean?`), and the VM's optimistic
+   list (add first / remove / back on failure) as a pure function `followedAfter(list, ref, on)`.
+Done when (Opus checks): tests green; clean release on the phone; screenshots: signed-in page of a channel not followed
+(white pill beside the picture, sizes as YouTube's ±2 px: 92 px high, picture-to-pill 23 px), a followed one (glass bell
+pill 162 px wide), a followed one that downloads (download icon), the sheet (both row kinds), the rule sheet opened from
+it. Recording of the subscribe tap compared frame by frame with YouTube's (fr2 timeline above). The REAL subscribe test
+only after asking the user (Jacob + Katie Schwarz, then unsubscribe), checked in the YouTube app's own page. Commit on
+feat/yt-parity.
 
 ## 8. New-video dots on Odbery's channel pictures
 YouTube marks channels with new videos by a blue dot on their picture in the Subs row ("… has new content"). Ours
@@ -300,6 +360,13 @@ the Shorts tab (its place in the bottom bar, the endless player, what it opens o
 User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →
 Save opens a sheet with Watch later, the playlists and New playlist. To research: the sheet's look and motion, youtube.com's
 calls for adding/removing a video and creating a playlist; our Vy already reads playlists (`YouTubeLists.playlists`).
+Measured 2026-12-21 (Opus, docs/yt-parity/15-yt-save-sheet.png, px of 1080x2400 at 2.875 px/dp): the same floating card
+as issue 6's sheet (#212121, 8 dp margins, handle) rising to y 1088; "Save to..." bold at x 71; rows every 194 px (67.5 dp):
+picture 78x48 dp rounded with a thin stack bar above it at x 80, title 16 sp-ish white at x 341, "Private" grey #AAAAAA
+under it, an outline bookmark (filled when the video is in it) at x 951–1001; the list scrolls; under it a full-width
+pill #3E3E3E "+ New playlist" (x 60–1020, rounded). Calls to verify signed in: `playlist/get_add_to_playlist`
+{videoIds:[id]}, `browse/edit_playlist` {playlistId, actions:[{action: ACTION_ADD_VIDEO|ACTION_REMOVE_VIDEO_BY_VIDEO_ID,
+addedVideoId|removedVideoId}]}, `playlist/create` {title, privacyStatus, videoIds}. Reuse issue 6's sheet card.
 
 ## 12 (old). Waiting for the user
 YouTube has Notifications, Messages (inbox), Comments and a Shorts tab; ours none. The user decides which we want; the rest goes
@@ -312,6 +379,52 @@ the buttons, where YouTube lists videos to watch next. The "J" in a circle is ou
 unknown; YouTube always shows the channel's picture (user noticed it, 2026-12-21). The page must get the channel's picture
 (YouTube's player/next answers carry it) and never show a letter for a YouTube channel. To research: where the page takes these from for a feed video
 (`FoundVideo.from`, `published`, WatchSheet's lists) and what YouTube's "next" answer gives for a video id.
+
+6 + 7 done 2026-12-21 (d7f1819 Opus subagent + Opus follow-up): pill text 12 sp (14 sp stood 44 px against YouTube's
+36), shrink eased slow-in-slow-out (YouTube's widths per frame: 234,231,220,198,179,168,161,158,156,155). Tap timeline in
+ours within 2 frames of YouTube's. REAL subscribe + unsubscribe of Jacob + Katie Schwarz from our page checked in the
+YouTube app (user's go). Pill only under PlayerStageHost (not PlayerPageHost files from Stiahnuté/Hľadať, not PlayerActivity).
+Open for the user: plain bell vs YouTube's bell-off; the pill's download arrow next to the video's own download button.
+
+## 14 (spec). Views, likes and date under the title; the list under a video opened alone
+Measured 2026-12-21 (Opus; docs/yt-parity/14-lines-yt-yt-ours.png: YouTube Costa Rica, YouTube Denník N, ours Costa Rica).
+YouTube's line: the channel's **handle** ("@JacobKatieSchwarz", white, Medium), then grey #AAAAAA "336m views", likes
+("27 likes"), when ("4 hr ago"), separated by single spaces (handle to the rest ≈ 9 dp, as ours's 8 dp). Sizes, colours
+and places are already the same as ours (title and line ±3 px). When the line is too long it fades and a white Medium
+"more" stands at its right end (x 916–1035 of 1080); a line that fits has no "more". Ours: the channel's name and "Dnes"
+(wrong: it is from 2018).
+youtube.com's `next` (WEB, signed out is enough; with `hl: "sk"` the texts come in Slovak) gives all of it — checked for
+LXb3EKWsInQ: `videoPrimaryInfoRenderer.viewCount.videoViewCountRenderer.shortViewCount` "336 mil. zhliadnutí",
+`relativeDateText` "pred 8 rokmi", `videoOwnerRenderer.navigationEndpoint.browseEndpoint` {browseId "UCYq-…",
+canonicalBaseUrl "/@JacobKatieSchwarz"}, `videoOwnerRenderer.thumbnail` (picture), the like button's
+`likeButtonViewModel…defaultButtonViewModel.buttonViewModel.title` "1,1 mil.", and 20 related `lockupViewModel`s.
+
+Build exactly this:
+1. `YouTubeLists.ask` gets `hl: String = "en"`; `suspend fun watchFacts(videoId): YtWatchFacts` asks `next` with
+   `mapOf("videoId" to id)`, `hl = "sk"`, own = signed in (`YouTubeAccount.isSignedIn.value`), and reads (pure
+   `internal fun watchFactsIn(answer): YtWatchFacts`): `handle` ("@…" from canonicalBaseUrl, null if it isn't "/@…"),
+   `channelId`, `avatar` (largest thumbnail), `views` (shortViewCount), `likes` (the title above; null when blank or not a
+   number-like text), `ago` (relativeDateText simpleText), `related: List<FoundVideo>` (`videosIn(answer)` without Shorts).
+   Kept in memory per video id (a small LRU of 30), asked once per id; a failure is logged at debug and gives null.
+2. WatchFacts / WatchHeader, for YouTube videos only: `produceState` of `watchFacts` for the playing item's id. When it
+   lands: the white part is `handle` (else `name` as now); the grey part is
+   `listOfNotNull(views, likes?.let { "$it páči sa mi" }, ago).joinToString(" ")`, replacing `facts.line` (the old line
+   stays until it lands, then the text changes in place with `Motion.change()` crossfade — the row's height must not
+   change). `channelId`/`avatar` from it also feed the picture (after the ones WatchFacts already has) and issue 6's
+   channel id (after EXTRA_CHANNEL_ID).
+3. Overflow: when the grey text overflows (onTextLayout `hasVisualOverflow`), it fades as now and a white Medium "viac"
+   (13 sp, same line) stands at the right end, 12 dp from the screen's edge, with 8 dp before it; tapping it does what
+   tapping the title does (`onAbout`). No "viac" when the line fits.
+4. WatchSheet.rememberWatchLists: a YouTube video playing alone (queue size 1, not in `Playback.found`) whose watchFacts
+   have related videos: "Všetko" = those videos (as the found-list branch builds its cards, same picture rules, tapping
+   one plays it with the related list as `found`, as `Playback.playFound` does). Until they land the list is as today.
+5. Tests: `watchFactsIn` on a trimmed copy of the real answer (save it as a test resource: keep only the parts read),
+   in Slovak; the joined grey text with and without likes.
+Done when (Opus checks): tests green; clean release on the phone; our page of LXb3EKWsInQ opened by link reads
+"@JacobKatieSchwarz 336 mil. zhliadnutí 1,1 mil. páči sa mi pred 8 rokmi" with the fade and "viac"; a short-line video
+(a Denník N one from Odbery) shows no "viac"; under the link-opened video YouTube's related list (scroll 2 screens, every
+card with a channel picture); the row's height doesn't change when the facts land (two screenshots 0.3 s and 3 s after
+opening, title at the same y). Commit on feat/yt-parity.
 
 ## 2, what is left after commit 839aa26 (Opus checked 2026-12-21)
 - Glow read at the page's edges (Opus fixed glow.py): both apps have a glow; numbers in issue 16. `reach_dp` is unreliable (the
