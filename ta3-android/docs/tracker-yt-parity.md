@@ -29,7 +29,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 12 | Notifications and a Shorts tab (user wants both; no Messages, no Comments) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | research |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
-| 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | doing |
+| 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
 | 14 | A video opened by link: its page is bare | Opus | research |
 
 ## 1. Open YouTube links in our app
@@ -244,23 +244,39 @@ Build exactly this:
    `suspend fun shortsAfter(sequence: String): YtShortsPage`: `ask("reel/reel_watch_sequence", mapOf("sequenceParams" to sequence),
    own = YouTubeAccount.headers() != null)` (signed in when signed in, as the feed it came from; playback stays signed out as
    now). Parsing in `internal fun shortsIn(answer: JsonElement): YtShortsPage` (testable): for each entry, its
-   `command.reelWatchEndpoint`; skip entries without one (adverts) and entries without
-   `unserializedPrefetchData.playerResponse.videoDetails.title` (log how many were skipped with AppLogger.d). A Short:
-   `video(videoId, title, YtChannelRef(channelId, author) when both are there else null, published = null, seconds =
-   lengthSeconds, live = false)` with `short = true` and `tall` = the largest of `reelWatchEndpoint.thumbnail.thumbnails`
-   (fallback `https://i.ytimg.com/vi/<id>/oar2.jpg` as ofShort does). `next` = `continuationEndpoint.continuationCommand.token`.
+   `command.reelWatchEndpoint`; skip entries without one (adverts). **Changed 2026-12-21 after the subagent stopped:** real
+   answers have details (`unserializedPrefetchData.playerResponse.videoDetails` with a title) for only the first 1–3
+   entries of a page (measured: T------- / TTT----- / TTT-----), so every entry with a `videoId` is kept. With details:
+   title, `YtChannelRef(channelId, author)` when both are there, seconds = lengthSeconds. Without (no prefetch, or its
+   fields null): title "" (build the Episode directly; `video()` refuses a null title), `from` null, channel "", seconds 0.
+   Always `short = true`, `tall` = the largest of `reelWatchEndpoint.thumbnail.thumbnails` (fallback
+   `https://i.ytimg.com/vi/<id>/oar2.jpg`). `next` = `continuationEndpoint.continuationCommand.token`.
+3b. **Details for the ones without**: `YouTubeScraper.lookUp` already fetches each video's StreamInfo when its stream is
+   resolved (`PlayResolver.resolveShared`) and keeps its uploader (`uploaders`, `uploaderOf`). Keep its name and length the
+   same way: `names[videoUrl] = info.name`, `lengths[videoUrl] = info.duration.toInt()` with `fun nameOf(videoUrl): String?`
+   and `fun lengthOf(videoUrl): Int?`. No new network call.
    `ask` currently throws SignedOutException for own=true without headers: own is only true when headers exist.
 4. `player/Shorts.kt` `Pages`: when `opened.first.sequence != null`: the list is `[opened.first]` followed by
    `shortsAfter(sequence)` pages; read the next page (with the last `next`) whenever fewer than `READ_ON_BEFORE` Shorts
    remain after `front`; never twice at once; drop Shorts already in the list (by url); the feed is not read on for them.
    A failed read leaves the list as it is and is tried again at the next change of `front`. When `sequence` is null
    (Shorts from search, playlists, history), everything stays exactly as today.
-5. Tests (ShortsTest.kt or a new YouTubeShortsTest.kt): `shortsIn(reel_sequence.json)` gives the 2 Shorts with details,
-   in order, with title, channel id/name, seconds, tall picture, short = true, and `next` = the token; `ofShort` of
+   Filling in: the look-ahead (`LaunchedEffect(front)` that resolves ahead) covers `front + 1 … front + 3` (was +2, +3); and
+   the one at `front` is resolved there too when its title is blank (resolveShared is cached and locked per url, so it isn't
+   fetched twice). After each resolve, a Short of the list with a blank title is replaced in place (same index, same url)
+   by a copy with title = `nameOf`, `from`/`channel` = `uploaderOf`, durationSeconds = `lengthOf`, when known.
+5. Tests (ShortsTest.kt or a new YouTubeShortsTest.kt): `shortsIn(reel_sequence.json)` gives 3 Shorts in order
+   (Y212M2t_kYE with title "Levy shocks Jynxzi!", 77 s, channel UCx89jwK0RMcO8QBkwsPwpbA / TheSocialTickleChannel;
+   Xt5AhvvL-eo and 4Dsxa3ru6vE with title "", no channel, 0 s), each with a tall picture and short = true, the advert slot
+   skipped, and `next` = the token; `ofShort` of
    shorts_lockup.json gives a non-null `sequence`. Existing tests stay green.
 Done when (Opus checks): unit tests pass; clean release build on the phone; from Kanály → YouTube, a Shorts tile opened
 and swiped 30 times: never ends, no Short twice, each shows title and channel; `/flicker-check shorts` passes; gap checker
 `shorts` still runs. Commit on feat/yt-parity, don't push. Anything the spec doesn't settle: stop and report.
+
+17 done 2026-12-21 (ef2a5fc, Sonnet; Opus checked): 30 swipes gave 31 Shorts, none twice, all with title and channel;
+unit tests green; /flicker-check shorts PASS after its search for a Shorts block went from 14 to 45 swipes (ours's first
+block is that deep in Odporúčané: issue 4). Gap checker shorts ran (20261221-152957).
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
