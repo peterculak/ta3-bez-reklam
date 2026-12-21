@@ -27,7 +27,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 9 | Opening a video: motion | Sonnet | done |
 | 10 | YouTube page header and text colours | Sonnet | done |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | done |
-| 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done, Opus to check |
+| 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
@@ -487,6 +487,11 @@ Dest.NAZIVO had no other users (no deep links/notifications); channel pages' "Na
 Phone (release): docs/yt-parity/12a-ours-*.png (bar-home, shorts-tab, shorts-next, nazivo-grid, back-from-grid, tap-frames). Recording of the
 tap (30 fps, 540x1200): last Domov frame 46, the Short's picture is under it from frame 47, the page is gone by frame 50 (fade 3–4 frames;
 YouTube 6). First open with no Home feed read yet shows a spinner on black until the feed arrives (~1–3 s).
+
+Checked by Opus 2026-12-21 (1aec61d): bar, Shorts tab, Domov's "Naživo · Všetky" and the grid as specced. Back to the tab: the
+Short moves again 2 frames after the fade (the 3 s seen once didn't repeat). The fade is the app's usual tab blend, 3–4 frames
+against YouTube's 6: left as is. Open: the very first open after the app starts waits 1–3 s for YouTube's Home feed (spinner on
+black); the Shorts tab has no search/⋯ at the top right; with the grid open from Domov no tab is lit.
 
 ## 15. Save to playlists and create playlists
 User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →
