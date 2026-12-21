@@ -247,7 +247,10 @@ private fun rememberWatchLists(c: MediaController, s: PlayerSnapshot): List<Watc
         if (s.queue.size == 1 && found.any { it.episode.url == address }) {
             return@remember listOf(WatchList("Všetko", found.filter { it.episode.url != address && !it.short }.distinctBy { it.episode.url }.map { v ->
                 val said = if (v.live) "Naživo" else v.facts ?: com.ta3.downloader.ui.agoInSlovak(v.published)
-                WatchCard(v.episode, v.episode.title, v.channel, null, files[v.episode.url], said ?: "") { Playback.playFound(context, v, found) }
+                WatchCard(v.episode, v.episode.title, v.channel,
+                    Playback.avatarOf(v)?.let { com.ta3.downloader.ui.Avatar(com.ta3.downloader.YouTubeLists.larger(it)) }
+                        ?: v.from?.id?.let { com.ta3.downloader.ui.ChannelPicture("https://www.youtube.com/channel/$it") },
+                    files[v.episode.url], said ?: "") { Playback.playFound(context, v, found) }
             }))
         }
         // the ones that play next first, then those before

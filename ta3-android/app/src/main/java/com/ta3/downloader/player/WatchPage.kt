@@ -61,6 +61,14 @@ private fun Modifier.fadesOut() = graphicsLayer { compositingStrategy = Composit
     drawRect(Brush.horizontalGradient(0f to Color.Black, 1f to Color.Transparent, startX = size.width - 40.dp.toPx(), endX = size.width), blendMode = BlendMode.DstIn)
 }
 
+/** [about] with its first line left out when that is the channel's [name] again, which the title's row already says. */
+internal fun lineAbout(about: String?, name: String): String? {
+    if (about == null) return null
+    val lines = about.split("\n")
+    val rest = if (lines.first().trim().equals(name.trim(), ignoreCase = true)) lines.drop(1) else lines
+    return rest.joinToString("  ").takeIf { it.isNotBlank() }
+}
+
 /** What is said about the video that plays. */
 internal class WatchFacts(val item: MediaItem) {
     private val extras = item.mediaMetadata.extras
@@ -68,7 +76,15 @@ internal class WatchFacts(val item: MediaItem) {
     val channel = channelOf(show)
     private val onYouTube = com.ta3.downloader.ui.youTubeChannel(show)
     private val liveTv = com.ta3.downloader.LiveTv.channelOf(item.mediaId)
-    val logo: Any? = liveTv?.logo ?: channel?.logo ?: onYouTube?.let { com.ta3.downloader.ui.ChannelPicture(it.channelUrl) } ?: ChannelLogos.fixedLogo(show)
+    val logo: Any? = liveTv?.logo ?: channel?.logo ?: onYouTube?.let { com.ta3.downloader.ui.ChannelPicture(it.channelUrl) } ?: pictureOfVideo() ?: ChannelLogos.fixedLogo(show)
+    /** The picture of the video's own channel when it isn't one followed: what the list said, else what the look-up saw. */
+    private fun pictureOfVideo(): Any? {
+        extras?.getString(Playback.EXTRA_AVATAR)?.let { return com.ta3.downloader.ui.Avatar(com.ta3.downloader.YouTubeLists.larger(it)) }
+        extras?.getString(Playback.EXTRA_CHANNEL_ID)?.let { return com.ta3.downloader.ui.ChannelPicture("https://www.youtube.com/channel/$it") }
+        val up = com.ta3.downloader.YouTubeScraper.uploaderOf(Playback.addressOf(item)) ?: return null
+        return up.avatar?.let { com.ta3.downloader.ui.Avatar(com.ta3.downloader.YouTubeLists.larger(it)) }
+            ?: com.ta3.downloader.ui.ChannelPicture("https://www.youtube.com/channel/${up.id}")
+    }
     val title = item.mediaMetadata.title?.toString().orEmpty()
     val about = extras?.getString(Playback.EXTRA_ABOUT)?.takeIf { it.isNotBlank() }
     val date = extras?.getString(Playback.EXTRA_WHEN).orEmpty().substringBefore(" ")
@@ -78,7 +94,7 @@ internal class WatchFacts(val item: MediaItem) {
     val name = liveTv?.label ?: channel?.label ?: onYouTube?.displayName ?: item.mediaMetadata.subtitle?.toString()?.let(::readable)?.substringBefore(" · ").orEmpty()
     val showTitle = channel?.show(show)?.displayName?.takeIf { it != name }
     /** The grey rest of the line under the title. */
-    val line = listOfNotNull(about?.replace("\n", "  ") ?: com.ta3.downloader.ui.formatWhen(date, time).takeIf { date.isNotBlank() }, showTitle).joinToString("  ")
+    val line = listOfNotNull(lineAbout(about, name) ?: com.ta3.downloader.ui.formatWhen(date, time).takeIf { date.isNotBlank() }, showTitle).joinToString("  ")
 }
 
 /**

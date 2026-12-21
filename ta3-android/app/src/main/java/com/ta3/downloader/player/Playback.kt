@@ -359,8 +359,13 @@ object Playback {
             putString(EXTRA_ABOUT, about.joinToString("\n"))
             putBoolean(EXTRA_FOUND, true)
             putBoolean(EXTRA_LIVE, v.live)
+            avatarOf(v)?.let { putString(EXTRA_AVATAR, it) }
+            v.from?.id?.let { putString(EXTRA_CHANNEL_ID, it) }
         }).build()).build()
     }
+
+    /** The channel's picture a found video knows: its channel's, else its own. */
+    internal fun avatarOf(v: com.ta3.downloader.FoundVideo): String? = v.from?.avatar ?: v.avatar
 
     /** The address of the video [item] plays, online or from its file. */
     fun addressOf(item: MediaItem): String = item.mediaMetadata.extras?.getString(EXTRA_EPISODE) ?: item.mediaId
@@ -557,6 +562,8 @@ object Playback {
     const val EXTRA_SECONDS = "seconds"
     /** What a found video's row says in place of its date: channel and "pred 3 mesiacmi" (a Prehraj.to file: its dubbing, quality and size). */
     const val EXTRA_ABOUT = "about"
+    const val EXTRA_AVATAR = "avatar"
+    const val EXTRA_CHANNEL_ID = "channelId"
     private const val EXTRA_FOUND = "found"
     private const val EXTRA_LIVE = "live"
     private const val EXTRA_PENDING = "pending"
