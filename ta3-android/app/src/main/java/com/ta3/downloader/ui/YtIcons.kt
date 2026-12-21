@@ -78,6 +78,17 @@ object YtIcons {
             "M16.6 16.6 L20.8 20.8 M20.8 16.6 L16.6 20.8"
     )
 
+    /** Save: YouTube's bookmark, outline, and solid once the video is in a playlist. */
+    private const val BOOKMARK = "M6.4 3.4 H17.6 C18.3 3.4 18.8 3.9 18.8 4.6 V20.6 L12 15.8 L5.2 20.6 V4.6 C5.2 3.9 5.7 3.4 6.4 3.4 Z"
+    val Bookmark by icon("bookmark", BOOKMARK)
+    val BookmarkOn by icon("bookmark on", solid = BOOKMARK)
+    /** Watch later: a clock. */
+    val Clock by icon("clock", "M20.4 12 A8.4 8.4 0 1 1 3.6 12 A8.4 8.4 0 1 1 20.4 12 Z M12 7 V12 L15.4 14.2")
+    /** Public: a globe. */
+    val Globe by icon("globe", "M20.4 12 A8.4 8.4 0 1 1 3.6 12 A8.4 8.4 0 1 1 20.4 12 Z M3.6 12 H20.4 M12 3.6 C9.2 6.2 9.2 17.8 12 20.4 M12 3.6 C14.8 6.2 14.8 17.8 12 20.4")
+    val Plus by icon("plus", "M12 4.4 V19.6 M4.4 12 H19.6")
+    val Check by icon("check", "M4.8 12.6 L9.6 17.4 L19.2 7.4")
+
     val Down by icon("down", "M5.9 8.9 L12 15 L18.1 8.9")
     val Up by icon("up", "M5.9 15 L12 8.9 L18.1 15")
     /** To the whole screen: arrows to two corners. */

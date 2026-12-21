@@ -1,0 +1,66 @@
+{
+ "playlistId": "PLLB19VzEMwN4",
+ "actions": [
+  {
+   "showSnackbarCommand": {
+    "content": {
+     "snackbarViewModel": {
+      "image": {
+       "sources": [
+        {
+         "url": "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg?sqp=-oaymwEiCKgBEF5IWvKriqkDFQgBFQAAAAAYASUAAMhCPQCAokN4AQ==&rs=AOn4CLCGqzHzVIfKE5gbljQGZmbr3g4Lww",
+         "width": 168,
+         "height": 94
+        },
+        {
+         "url": "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg?sqp=-oaymwEiCMQBEG5IWvKriqkDFQgBFQAAAAAYASUAAMhCPQCAokN4AQ==&rs=AOn4CLDIXqYVFnC2-kKx4QXhHtaGQT9i4w",
+         "width": 196,
+         "height": 110
+        },
+        {
+         "url": "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg?sqp=-oaymwEjCPYBEIoBSFryq4qpAxUIARUAAAAAGAElAADIQj0AgKJDeAE=&rs=AOn4CLDEh2-Pgef84wsqGDCwIB-ffkfb7A",
+         "width": 246,
+         "height": 138
+        },
+        {
+         "url": "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg?sqp=-oaymwEjCNACELwBSFryq4qpAxUIARUAAAAAGAElAADIQj0AgKJDeAE=&rs=AOn4CLC5LfmCt40dMJ4S189kTNP2qYxXOQ",
+         "width": 336,
+         "height": 188
+        }
+       ]
+      },
+      "text": {
+       "content": "Playlist created"
+      },
+      "buttons": [
+       {
+        "buttonViewModel": {
+         "title": "See list",
+         "onTap": {
+          "innertubeCommand": {
+           "commandMetadata": {
+            "webCommandMetadata": {
+             "url": "/playlist?list=PLLB19VzEMwN4",
+             "webPageType": "WEB_PAGE_TYPE_PLAYLIST",
+             "rootVe": 5754,
+             "apiUrl": "/youtubei/v1/browse"
+            }
+           },
+           "browseEndpoint": {
+            "browseId": "VLPLLB19VzEMwN4"
+           }
+          }
+         },
+         "style": "BUTTON_VIEW_MODEL_STYLE_MONO",
+         "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+        }
+       }
+      ]
+     }
+    },
+    "animationStyle": "SNACKBAR_ANIMATION_STYLE_DEFAULT",
+    "durationSeconds": 3
+   }
+  }
+ ]
+}

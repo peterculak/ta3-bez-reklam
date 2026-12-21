@@ -19,9 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -152,12 +150,15 @@ class MenuAction(val icon: ImageVector, val label: String, val onClick: () -> Un
 @Composable
 fun GlassMenu(open: Boolean, onClose: () -> Unit, actions: List<MenuAction>) {
     DropdownMenu(open, onClose, containerColor = Yt.Menu, shape = RoundedCornerShape(12.dp)) {
-        for (a in actions) DropdownMenuItem(
-            text = { Text(a.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1) },
-            leadingIcon = { Icon(a.icon, null, tint = Yt.Light, modifier = Modifier.size(24.dp)) },
-            onClick = { onClose(); a.onClick() },
-            colors = MenuDefaults.itemColors()
-        )
+        // as Material's rows, without their 280 dp cap: YouTube's menu is as wide as its longest line ("Uložiť do Pozrieť neskôr")
+        for (a in actions) androidx.compose.foundation.layout.Row(
+            Modifier.clickable { onClose(); a.onClick() }.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(a.icon, null, tint = Yt.Light, modifier = Modifier.size(24.dp))
+            androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+            Text(a.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1)
+        }
     }
 }
 

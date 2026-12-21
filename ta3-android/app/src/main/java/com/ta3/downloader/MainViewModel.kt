@@ -143,6 +143,11 @@ data class UiState(
     val ytHistory: YtHistory = YtHistory(),
     val ytPlaylists: YtPlaylists = YtPlaylists(),
     val ytPlaylistVideos: Map<String, FoundResults> = emptyMap(),
+    /** Uložiť do playlistu: the video whose sheet is open, whose "Nový playlist" is open, each video's playlists as known, the message. */
+    val ytSave: YtSaveVideo? = null,
+    val ytNewPlaylist: YtSaveVideo? = null,
+    val ytSaveTargets: Map<String, List<YtSaveTarget>> = emptyMap(),
+    val ytSaved: YtSavedNote? = null,
     /** The channel of YouTube whose page is open. */
     val ytPage: YtPage? = null,
     /** What is being set up to download by itself (without a name yet: a new one). */
@@ -2201,6 +2206,110 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ─── YouTube: Uložiť do playlistu ──────────────────────────────────────────
+
+    private val ytSaveChanges = HashMap<String, MutableList<YtSaveChange>>()
+    private val ytSaveJobs = HashMap<Pair<String, String>, kotlinx.coroutines.Job>()
+    private val ytSaveReads = HashMap<String, kotlinx.coroutines.Job>()
+    private var ytSavedSerial = 0L
+
+    private fun setSaveTargets(videoId: String, targets: List<YtSaveTarget>) = _state.update { it.copy(ytSaveTargets = it.ytSaveTargets + (videoId to targets)) }
+
+    /** Reads which playlists [videoId] is in, once, or [again] (each time its sheet opens, as YouTube's does). */
+    fun loadYtSaveTargets(videoId: String, again: Boolean = false) {
+        if (!YouTubeAccount.isSignedIn.value || ytSaveReads[videoId]?.isActive == true) return
+        if (!again && _state.value.ytSaveTargets.containsKey(videoId)) return
+        ytSaveReads[videoId] = viewModelScope.launch {
+            try {
+                val read = YouTubeLists.saveTargets(videoId)
+                setSaveTargets(videoId, withChanges(read, ytSaveChanges[videoId].orEmpty(), System.currentTimeMillis()))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                val why = whyNot(e)
+                // an open sheet with nothing in it says why
+                if (_state.value.ytSave?.id == videoId && _state.value.ytSaveTargets[videoId] == null) {
+                    android.widget.Toast.makeText(getApplication(), why, android.widget.Toast.LENGTH_SHORT).show()
+                    closeYtSave()
+                }
+            }
+        }
+    }
+
+    /** The Save sheet of [video]; the playlists' pictures come from Vy's list. */
+    fun openYtSave(video: YtSaveVideo) {
+        _state.update { it.copy(ytSave = video) }
+        loadYtSaveTargets(video.id, again = true)
+        loadYtPlaylists()
+    }
+    fun closeYtSave() = _state.update { it.copy(ytSave = null) }
+
+    /**
+     * Puts [video] into [target], or takes it out. The sheet says so at once, and goes back with a short message when YouTube
+     * refuses. Put in, the light message says where.
+     */
+    fun setYtSaved(video: YtSaveVideo, target: YtSaveTarget, on: Boolean) {
+        val key = video.id to target.id
+        ytSaveJobs[key]?.cancel()
+        val now = target.copy(has = on)
+        val before = _state.value.ytSaveTargets[video.id]
+        setSaveTargets(video.id, savedIn(before.orEmpty(), now))
+        if (on) showYtSaved(video, "Uložené do", target.title, "Zmeniť", null)
+        ytSaveJobs[key] = viewModelScope.launch {
+            try {
+                YouTubeLists.setInPlaylist(target.id, video.id, on)
+                ytSaveChanges.getOrPut(video.id) { mutableListOf() }.apply { removeAll { it.target.id == target.id }; add(YtSaveChange(now, System.currentTimeMillis())) }
+                ytPlaylistsChanged(target.id)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                whyNot(e)
+                _state.update { st -> st.copy(
+                    ytSaveTargets = st.ytSaveTargets + (video.id to savedIn(st.ytSaveTargets[video.id].orEmpty(), target.copy(has = !on))),
+                    ytSaved = st.ytSaved?.takeIf { !(on && it.video.id == video.id && it.second == target.title) }
+                ) }
+                android.widget.Toast.makeText(getApplication(), "Uloženie sa nepodarilo", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** "Uložiť do Pozrieť neskôr" of a card's menu: straight in, with the message. */
+    fun saveToWatchLater(video: YtSaveVideo) {
+        if (!YouTubeAccount.isSignedIn.value) return
+        setYtSaved(video, YtSaveTarget(YtPlaylist.WATCH_LATER, "Pozrieť neskôr", "PRIVATE", false), true)
+    }
+
+    fun openYtNewPlaylist(video: YtSaveVideo) = _state.update { it.copy(ytNewPlaylist = video, ytSave = null) }
+    fun closeYtNewPlaylist() = _state.update { it.copy(ytNewPlaylist = null) }
+
+    /** A new playlist [title] with [video] in it; the message then leads to it. */
+    fun createYtPlaylist(video: YtSaveVideo, title: String, privacy: YtPrivacy) {
+        closeYtNewPlaylist()
+        viewModelScope.launch {
+            try {
+                val id = YouTubeLists.createPlaylist(title, privacy, video.id)
+                val made = YtSaveTarget(id, title, privacy.key, true)
+                ytSaveChanges.getOrPut(video.id) { mutableListOf() }.add(YtSaveChange(made, System.currentTimeMillis()))
+                _state.value.ytSaveTargets[video.id]?.let { setSaveTargets(video.id, savedIn(it, made)) }
+                ytPlaylistsChanged(id)
+                showYtSaved(video, "Playlist bol vytvorený", null, "Zobraziť", id)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                whyNot(e)
+                android.widget.Toast.makeText(getApplication(), "Playlist sa nepodarilo vytvoriť", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showYtSaved(video: YtSaveVideo, first: String, second: String?, button: String, playlistId: String?) =
+        _state.update { it.copy(ytSaved = YtSavedNote(++ytSavedSerial, video, first, second, button, playlistId)) }
+    fun dismissYtSaved(serial: Long) = _state.update { if (it.ytSaved?.serial == serial) it.copy(ytSaved = null) else it }
+
+    /** Vy reads its playlists again when next shown, keeping what it has meanwhile; the changed one's videos too. */
+    private fun ytPlaylistsChanged(id: String) {
+        ytPlaylistJobs.remove(id)?.cancel()
+        ytPlaylistMore.remove(id)
+        _state.update { it.copy(ytPlaylists = it.ytPlaylists.copy(loaded = false), ytPlaylistVideos = it.ytPlaylistVideos - id) }
+    }
+
     private var ytHistoryJob: kotlinx.coroutines.Job? = null
     private var ytHistoryMore: (suspend () -> YtHistoryPage)? = null
     private var ytHistoryAt = 0L
@@ -2299,7 +2408,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ytReadAt.clear()
         ytHistoryJob?.cancel(); ytPlaylistsJob?.cancel(); ytPlaylistJobs.values.forEach { it.cancel() }
         ytHistoryMore = null; ytHistoryAt = 0L; ytPlaylistMore.clear(); ytPlaylistJobs.clear()
-        _state.update { it.copy(ytHistory = YtHistory(), ytPlaylists = YtPlaylists(), ytPlaylistVideos = emptyMap(), ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytRefreshing = false) }
+        ytSaveJobs.values.forEach { it.cancel() }; ytSaveJobs.clear(); ytSaveReads.values.forEach { it.cancel() }; ytSaveReads.clear(); ytSaveChanges.clear()
+        _state.update { it.copy(ytHistory = YtHistory(), ytPlaylists = YtPlaylists(), ytPlaylistVideos = emptyMap(), ytSave = null, ytNewPlaylist = null, ytSaveTargets = emptyMap(), ytSaved = null, ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytRefreshing = false) }
     }
 
     fun openYtPage(ref: YtChannelRef) {

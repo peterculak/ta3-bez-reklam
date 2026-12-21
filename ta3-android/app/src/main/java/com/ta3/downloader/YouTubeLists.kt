@@ -61,6 +61,17 @@ data class YtPlaylist(val id: String, val title: String, val count: Int?, val pi
     }
 }
 
+/** A playlist a video can be saved to, as YouTube's Save sheet lists it: [privacy] is PRIVATE, UNLISTED or PUBLIC; [has]: the video is in it. */
+data class YtSaveTarget(val id: String, val title: String, val privacy: String, val has: Boolean)
+
+/** Who can see a new playlist, as YouTube's "Set visibility" says it; [key] is youtube.com's word. */
+enum class YtPrivacy(val key: String, val label: String, val line: String) {
+    PUBLIC("PUBLIC", "Verejné", "Ktokoľvek ho môže vyhľadať a pozrieť"),
+    UNLISTED("UNLISTED", "Nezaradené", "Ktokoľvek s odkazom ho môže pozrieť"),
+    PRIVATE("PRIVATE", "Súkromné", "Môžete ho pozrieť iba vy");
+    companion object { fun of(key: String): YtPrivacy = entries.firstOrNull { it.key == key } ?: PRIVATE }
+}
+
 /** Which of a channel's videos: [tab] is [YouTubeChannel.tab]. */
 enum class YtPart(val label: String, val tab: String, internal val params: String) {
     VIDEOS("Videá", "videos", "EgZ2aWRlb3PyBgQKAjoA"), STREAMS("Živé", "streams", "EgdzdHJlYW1z8gYECgJ6AA==")
@@ -273,6 +284,36 @@ object YouTubeLists {
     /** Whether the channel is followed after a subscribe or unsubscribe, as its answer says; null when it doesn't say. */
     internal fun subscribedIn(answer: JsonElement): Boolean? =
         find(answer, "updateSubscribeButtonAction")?.at("subscribed")?.text?.toBooleanStrictOrNull()
+
+    /** The playlists [videoId] can be saved to, Pozrieť neskôr first, in YouTube's order, and whether it is in each. */
+    suspend fun saveTargets(videoId: String): List<YtSaveTarget> =
+        saveTargetsIn(ask("playlist/get_add_to_playlist", mapOf("videoIds" to listOf(videoId)), own = true))
+
+    /**
+     * Puts [videoId] into the playlist [playlistId], or takes it out when not [on]. Only an answer that says it was done
+     * counts. youtube.com's list of playlists says so a little later, not at once (measured 2026-12-21).
+     */
+    suspend fun setInPlaylist(playlistId: String, videoId: String, on: Boolean) {
+        val action = if (on) mapOf("action" to "ACTION_ADD_VIDEO", "addedVideoId" to videoId)
+        else mapOf("action" to "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", "removedVideoId" to videoId)
+        val answer = ask("browse/edit_playlist", mapOf("playlistId" to playlistId, "actions" to listOf(action)), own = true)
+        if (!editedIn(answer)) throw java.io.IOException("YouTube didn't change the playlist")
+    }
+
+    /** A new playlist called [title] with [videoId] in it; its id. */
+    suspend fun createPlaylist(title: String, privacy: YtPrivacy, videoId: String): String =
+        createdIn(ask("playlist/create", mapOf("title" to title, "privacyStatus" to privacy.key, "videoIds" to listOf(videoId)), own = true))
+            ?: throw java.io.IOException("YouTube didn't create the playlist")
+
+    internal fun saveTargetsIn(answer: JsonElement): List<YtSaveTarget> = all(answer, "playlistAddToOptionRenderer").mapNotNull { p ->
+        val id = p.at("playlistId")?.text ?: return@mapNotNull null
+        val title = if (id == YtPlaylist.WATCH_LATER) "Pozrieť neskôr" else p.at("title").words() ?: return@mapNotNull null
+        YtSaveTarget(id, title, p.at("privacy")?.text ?: "PRIVATE", p.at("containsSelectedVideos")?.text == "ALL")
+    }
+
+    internal fun editedIn(answer: JsonElement): Boolean = answer.at("status")?.text == "STATUS_SUCCEEDED"
+
+    internal fun createdIn(answer: JsonElement): String? = answer.at("playlistId")?.text?.ifBlank { null }
 
     /** What youtube.com's page of a video says about it, in Slovak; null when it can't be read. Asked once for each video. */
     suspend fun watchFacts(videoId: String): YtWatchFacts? {

@@ -82,7 +82,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
     LaunchedEffect(Unit) { withFrameNanos { }; com.ta3.downloader.player.Playback.withController(context) { } }
 
     // rows and buttons that don't choose their own show no tap effect at all (no ripple, no grey ground)
-    CompositionLocalProvider(LocalOpenFreeSpace provides viewModel::openFreeSpace, LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse, androidx.compose.foundation.LocalIndication provides NoTapEffect) {
+    CompositionLocalProvider(LocalOpenFreeSpace provides viewModel::openFreeSpace, LocalYtSave provides viewModel, LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse, androidx.compose.foundation.LocalIndication provides NoTapEffect) {
     val stage = com.ta3.downloader.player.PlayerStage
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -151,6 +151,8 @@ fun DownloaderApp(viewModel: MainViewModel) {
 
         state.ytRule?.let { YouTubeRuleSheet(it, state, viewModel) }
         if (state.freeSpaceOpen) FreeSpaceSheet(state, viewModel)
+        // Uložiť do playlistu: over the players' pages too
+        YtSaveHost(state, viewModel, innerPadding.calculateBottomPadding())
 
         // Shared YouTube Video Prompt
         state.pendingShareUrl?.let { url ->

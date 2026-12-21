@@ -1,0 +1,57 @@
+{
+ "status": "STATUS_SUCCEEDED",
+ "actions": [
+  {
+   "openPopupAction": {
+    "popup": {
+     "notificationActionRenderer": {
+      "responseText": {
+       "runs": [
+        {
+         "text": "Removed from "
+        },
+        {
+         "text": "ta3 test"
+        }
+       ]
+      },
+      "actionButton": {
+       "buttonRenderer": {
+        "style": "STYLE_LIGHT_TEXT",
+        "size": "SIZE_DEFAULT",
+        "isDisabled": false,
+        "text": {
+         "runs": [
+          {
+           "text": "Undo"
+          }
+         ]
+        },
+        "command": {
+         "commandMetadata": {
+          "webCommandMetadata": {
+           "sendPost": true,
+           "apiUrl": "/youtubei/v1/browse/edit_playlist"
+          }
+         },
+         "playlistEditEndpoint": {
+          "playlistId": "PLLB19VzEMwN4",
+          "actions": [
+           {
+            "addedVideoId": "LXb3EKWsInQ",
+            "action": "ACTION_ADD_VIDEO"
+           }
+          ],
+          "params": "IAE%3D"
+         }
+        }
+       }
+      }
+     }
+    },
+    "popupType": "TOAST",
+    "durationHintMs": 5000
+   }
+  }
+ ]
+}

@@ -76,6 +76,8 @@ import com.ta3.downloader.Subscriptions
 import com.ta3.downloader.channelOf
 import com.ta3.downloader.ui.ChannelCircle
 import com.ta3.downloader.ui.GlassIcon
+import com.ta3.downloader.ui.SheetRow
+import com.ta3.downloader.ui.YtSheet
 import com.ta3.downloader.ui.Motion
 import com.ta3.downloader.ui.Yt
 import com.ta3.downloader.ui.shareVideo
@@ -196,6 +198,10 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
                 PlayerDownloadButton(c, item, {})
                 val online = remember(item.mediaId, item.localConfiguration?.uri?.scheme) { Playback.downloadOf(item) }
                 if (online != null) GlassIcon(YtIcons.Share, "Zdieľať", size = 41.dp) { scope.launch { shareVideo(context, Playback.episodeOf(item)) } }
+                // YouTube's Save, right after share
+                com.ta3.downloader.youTubeVideoId(Playback.addressOf(item))?.let { id ->
+                    com.ta3.downloader.ui.YtSaveButton(remember(id, facts.title) { com.ta3.downloader.YtSaveVideo(id, facts.title) })
+                }
                 TvButton(item, {}, 41.dp)
             }
         }
@@ -335,8 +341,6 @@ internal fun YtSubscribePill(subscribed: Boolean, downloads: Boolean, onSubscrib
     }
 }
 
-private val Handle = Color(0xFF4D4D4D)
-
 /**
  * What can be done for a followed YouTube channel, from its glass pill: YouTube's sheet (measured 2026-12-21), where the
  * app's download rule takes the place of YouTube's notifications, then "Zrušiť odber", which asks nothing.
@@ -349,35 +353,11 @@ internal fun YtChannelSheet(ref: YtChannelRef, state: UiState, vm: MainViewModel
     // the sheet goes first, then what was picked
     fun then(go: () -> Unit) { scope.launch { sheet.hide() }.invokeOnCompletion { onClose(); go() } }
     val rules = state.allYtChannels.filter { it.isOf(ref) }
-    ModalBottomSheet(
-        onDismissRequest = onClose, sheetState = sheet,
-        // a card floating 8 dp from the screen's sides and above the navigation bar
-        modifier = Modifier.navigationBarsPadding().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-        shape = RoundedCornerShape(12.dp), containerColor = Yt.Panel, contentColor = Yt.Light, scrimColor = Color.Black.copy(alpha = 0.6f),
-        dragHandle = { Box(Modifier.padding(top = 8.dp).size(40.dp, 4.dp).clip(RoundedCornerShape(50)).background(Handle)) },
-        contentWindowInsets = { WindowInsets(0) }
-    ) {
+    YtSheet(onClose, sheet) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)) {
             if (rules.isEmpty()) SheetRow(YtIcons.Download, "Sťahovať nové videá", "Nové videá kanála sa stiahnu samy") { then { vm.editYtRule(ref) } }
             else rules.forEach { rule -> SheetRow(YtIcons.Download, "Sťahuje sa", com.ta3.downloader.ui.ruleText(rule, state)) { then { vm.editYtRule(rule) } } }
             SheetRow(YtIcons.PersonOff, "Zrušiť odber", null) { then { vm.setYtSubscribed(ref, false) } }
-        }
-    }
-}
-
-/** A row of YouTube's sheets: 48 dp, the icon 17 dp in, the words at 65 dp. */
-@Composable
-private fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, second: String?, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(start = 17.dp, end = 16.dp, top = if (second != null) 8.dp else 0.dp, bottom = if (second != null) 8.dp else 0.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, Modifier.size(24.dp), tint = Yt.Light)
-        Spacer(Modifier.width(24.dp))
-        Column {
-            Text(title, fontSize = 16.sp, lineHeight = 22.sp, color = Yt.Light)
-            // YouTube's grey line is smaller: the same word 38 px high against the title's 49 (2026-12-21)
-            if (second != null) Text(second, fontSize = 12.sp, lineHeight = 15.sp, color = Yt.Grey)
         }
     }
 }

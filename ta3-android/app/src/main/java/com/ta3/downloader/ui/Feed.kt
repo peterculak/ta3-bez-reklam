@@ -335,7 +335,9 @@ private fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownlo
     val sub = remember(episode.showName) { Subscriptions.of(episode.showName) }
     val subscribed = remember(sub, changed) { sub != null && Subscriptions.isSubscribed(context, sub) }
     val running = active != null && active.status != DownloadStatus.DONE && active.status != DownloadStatus.FAILED
-    return listOfNotNull(
+    // a YouTube video can be saved to the user's playlists, as YouTube's menu does before Download
+    val save = ytSaveActions(remember(episode.url) { com.ta3.downloader.youTubeVideoId(episode.url) }, episode.title)
+    return save + listOfNotNull(
         when {
             running -> MenuAction(YtIcons.Close, "Zrušiť sťahovanie") { actions.onCancel(episode) }
             file == null || file.isCached() -> MenuAction(YtIcons.Download, "Stiahnuť") { actions.onDownload(episode) }

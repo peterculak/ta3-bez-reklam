@@ -1,0 +1,166 @@
+{
+ "contents": [
+  {
+   "addToPlaylistRenderer": {
+    "playlists": [
+     {
+      "playlistAddToOptionRenderer": {
+       "playlistId": "WL",
+       "title": {
+        "accessibility": {
+         "accessibilityData": {
+          "label": "Watch later Private"
+         }
+        },
+        "simpleText": "Watch later"
+       },
+       "privacy": "PRIVATE",
+       "containsSelectedVideos": "NONE",
+       "privacyIcon": {
+        "iconType": "PRIVACY_PRIVATE"
+       },
+       "addToPlaylistServiceEndpoint": {
+        "commandMetadata": {
+         "webCommandMetadata": {
+          "sendPost": true,
+          "apiUrl": "/youtubei/v1/browse/edit_playlist"
+         }
+        },
+        "playlistEditEndpoint": {
+         "playlistId": "WL",
+         "actions": [
+          {
+           "addedVideoId": "LXb3EKWsInQ",
+           "action": "ACTION_ADD_VIDEO"
+          }
+         ]
+        }
+       },
+       "removeFromPlaylistServiceEndpoint": {
+        "commandMetadata": {
+         "webCommandMetadata": {
+          "sendPost": true,
+          "apiUrl": "/youtubei/v1/browse/edit_playlist"
+         }
+        },
+        "playlistEditEndpoint": {
+         "playlistId": "WL",
+         "actions": [
+          {
+           "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID",
+           "removedVideoId": "LXb3EKWsInQ"
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "playlistAddToOptionRenderer": {
+       "playlistId": "PLLB19VzEMwN4",
+       "title": {
+        "accessibility": {
+         "accessibilityData": {
+          "label": "ta3 test Private"
+         }
+        },
+        "simpleText": "ta3 test"
+       },
+       "privacy": "PRIVATE",
+       "containsSelectedVideos": "ALL",
+       "privacyIcon": {
+        "iconType": "PRIVACY_PRIVATE"
+       },
+       "addToPlaylistServiceEndpoint": {
+        "commandMetadata": {
+         "webCommandMetadata": {
+          "sendPost": true,
+          "apiUrl": "/youtubei/v1/browse/edit_playlist"
+         }
+        },
+        "playlistEditEndpoint": {
+         "playlistId": "PLLB19VzEMwN4",
+         "actions": [
+          {
+           "addedVideoId": "LXb3EKWsInQ",
+           "action": "ACTION_ADD_VIDEO"
+          }
+         ]
+        }
+       },
+       "removeFromPlaylistServiceEndpoint": {
+        "commandMetadata": {
+         "webCommandMetadata": {
+          "sendPost": true,
+          "apiUrl": "/youtubei/v1/browse/edit_playlist"
+         }
+        },
+        "playlistEditEndpoint": {
+         "playlistId": "PLLB19VzEMwN4",
+         "actions": [
+          {
+           "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID",
+           "removedVideoId": "LXb3EKWsInQ"
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "playlistAddToOptionRenderer": {
+       "playlistId": "PLshare0000000000000000000000000000",
+       "title": {
+        "accessibility": {
+         "accessibilityData": {
+          "label": "Share Private"
+         }
+        },
+        "simpleText": "Share"
+       },
+       "privacy": "PRIVATE",
+       "containsSelectedVideos": "NONE",
+       "privacyIcon": {
+        "iconType": "PRIVACY_PRIVATE"
+       },
+       "addToPlaylistServiceEndpoint": {
+        "commandMetadata": {
+         "webCommandMetadata": {
+          "sendPost": true,
+          "apiUrl": "/youtubei/v1/browse/edit_playlist"
+         }
+        },
+        "playlistEditEndpoint": {
+         "playlistId": "PLshare0000000000000000000000000000",
+         "actions": [
+          {
+           "addedVideoId": "LXb3EKWsInQ",
+           "action": "ACTION_ADD_VIDEO"
+          }
+         ]
+        }
+       },
+       "removeFromPlaylistServiceEndpoint": {
+        "commandMetadata": {
+         "webCommandMetadata": {
+          "sendPost": true,
+          "apiUrl": "/youtubei/v1/browse/edit_playlist"
+         }
+        },
+        "playlistEditEndpoint": {
+         "playlistId": "PLshare0000000000000000000000000000",
+         "actions": [
+          {
+           "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID",
+           "removedVideoId": "LXb3EKWsInQ"
+          }
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

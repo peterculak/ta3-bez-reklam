@@ -435,6 +435,38 @@ Reference pictures in docs/yt-parity/15-yt-*.png; px of 1080x2400 at 2.875 px/dp
 a recording of tick → message timing; a real save to Pozrieť neskôr + untick, and a "ta3 test" create, then deleted in
 YouTube (user allowed); unit tests green.
 
+**Done 2026-12-21 (implementing agent, Opus; release build on the phone; not yet checked by Opus):**
+- Calls verified for real on the user's account, only against playlists named "ta3 test" (Private) with the Costa Rica video
+  (LXb3EKWsInQ), through a temporary debug receiver (removed): `playlist/create` {title, privacyStatus PRIVATE, videoIds}
+  answers `playlistId` + a "Playlist created" snackbar; `browse/edit_playlist` ACTION_REMOVE_VIDEO_BY_VIDEO_ID and
+  ACTION_ADD_VIDEO both answer `status: STATUS_SUCCEEDED`; `playlist/get_add_to_playlist` lists
+  `playlistAddToOptionRenderer`s (playlistId, title, privacy, containsSelectedVideos ALL/NONE; no pictures) in YouTube's
+  order with a new playlist right after Watch later. Then the same from the app (create from the dialog twice, untick,
+  tick, Zmeniť, Zobraziť). Every "ta3 test" (3 in all) was deleted with `playlist/delete` ("Playlist deleted"), and a
+  read afterwards lists none; Watch later and the other playlists were never touched (read: NONE before and after).
+- **Found:** get_add_to_playlist is one step behind right after a write (read 5 s after a remove still said ALL, after an
+  add still NONE; right 20 s later). So the app keeps its own changes of the last 2 min over YouTube's answer
+  (`withChanges`, YtSave.kt), and a playlist just made shows after Pozrieť neskôr until YouTube lists it.
+- Pictures: the sheet's answer has none; they come from Vy's playlists list (`state.ytPlaylists`, read when the sheet opens).
+- Code: YouTubeLists `saveTargets` / `setInPlaylist` / `createPlaylist` + parsers; MainViewModel `loadYtSaveTargets`,
+  `openYtSave`, `setYtSaved` (optimistic, Toast "Uloženie sa nepodarilo" and back), `saveToWatchLater`,
+  `createYtPlaylist` (Toast "Playlist sa nepodarilo vytvoriť"), `ytPlaylistsChanged` (Vy re-reads its playlists and the
+  changed one's videos, keeping what it shows meanwhile). UI in ui/YtSave.kt (`YtSaveButton`, `ytSaveActions`,
+  `YtSaveHost`: sheet, `YtSavedMessage`, dialog, visibility sheet); issue 6's sheet card + SheetRow moved to
+  ui/YtSheet.kt and reused by YtChannelSheet. `LocalYtSave` (the view model) is provided at the app's root, so the
+  watch page (stage or PlayerPage) and every card menu reach it.
+- Deviations: (a) GlassMenu rows are now its own Rows (same 48 dp, 12 dp paddings, 24 dp icon) instead of Material's
+  DropdownMenuItem, whose 280 dp cap cut "Uložiť do Pozrieť neskôr" — every ⋯ menu can now be as wide as its longest
+  line, as YouTube's. (b) The dialog's title field is drawn like YouTube's (name inside at the top, 2 dp white edge),
+  not Material's OutlinedTextField (its label jumps onto the edge). (c) A card's long-press menu shows the two save rows
+  only for YouTube videos while signed in; signed out the video page's bookmark leads to the sign-in.
+  (d) "Zobraziť" closes the player page to the corner (PlayerPage.close + the stage page's onLeave) and opens Vy's
+  playlist page.
+- Pictures (ours next to YouTube's): 15-ours-save-sheet.png (card top 1081 px vs 1088, rows/pill/bottom within 3 px),
+  15-ours-message.png, 15-ours-new-playlist.png, 15-ours-visibility.png, 15-ours-card-menu.png.
+- Not done here (Opus's check): the frame-by-frame recording of tick → message (screenshots show the sheet gone and the
+  message up at ~1 s and gone by ~4.4 s); a real save to Pozrieť neskôr (not allowed for this agent).
+
 ## 12 (old). Waiting for the user
 YouTube has Notifications, Messages (inbox), Comments and a Shorts tab; ours none. The user decides which we want; the rest goes
 into `.claude/skills/yt-gap/accepted.txt` with their reason.

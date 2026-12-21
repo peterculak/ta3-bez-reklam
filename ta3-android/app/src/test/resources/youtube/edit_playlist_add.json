@@ -1,0 +1,90 @@
+{
+ "status": "STATUS_SUCCEEDED",
+ "actions": [
+  {
+   "refreshPlaylistCommand": {
+    "listId": "PLLB19VzEMwN4"
+   }
+  },
+  {
+   "showSnackbarCommand": {
+    "content": {
+     "snackbarViewModel": {
+      "image": {
+       "sources": [
+        {
+         "url": "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg?sqp=-oaymwEiCKgBEF5IWvKriqkDFQgBFQAAAAAYASUAAMhCPQCAokN4AQ==&rs=AOn4CLCGqzHzVIfKE5gbljQGZmbr3g4Lww",
+         "width": 168,
+         "height": 94
+        },
+        {
+         "url": "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg?sqp=-oaymwEiCMQBEG5IWvKriqkDFQgBFQAAAAAYASUAAMhCPQCAokN4AQ==&rs=AOn4CLDIXqYVFnC2-kKx4QXhHtaGQT9i4w",
+         "width": 196,
+         "height": 110
+        },
+        {
+         "url": "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg?sqp=-oaymwEjCPYBEIoBSFryq4qpAxUIARUAAAAAGAElAADIQj0AgKJDeAE=&rs=AOn4CLDEh2-Pgef84wsqGDCwIB-ffkfb7A",
+         "width": 246,
+         "height": 138
+        },
+        {
+         "url": "https://i.ytimg.com/vi/LXb3EKWsInQ/hqdefault.jpg?sqp=-oaymwEjCNACELwBSFryq4qpAxUIARUAAAAAGAElAADIQj0AgKJDeAE=&rs=AOn4CLC5LfmCt40dMJ4S189kTNP2qYxXOQ",
+         "width": 336,
+         "height": 188
+        }
+       ]
+      },
+      "text": {
+       "content": "Added to ta3 test"
+      },
+      "buttons": [
+       {
+        "buttonViewModel": {
+         "title": "See list",
+         "onTap": {
+          "serialCommand": {
+           "commands": [
+            {
+             "innertubeCommand": {
+              "hideSnackbarCommand": {
+               "hack": true
+              }
+             }
+            },
+            {
+             "innertubeCommand": {
+              "commandMetadata": {
+               "webCommandMetadata": {
+                "url": "/playlist?list=PLLB19VzEMwN4",
+                "webPageType": "WEB_PAGE_TYPE_PLAYLIST",
+                "rootVe": 5754,
+                "apiUrl": "/youtubei/v1/browse"
+               }
+              },
+              "browseEndpoint": {
+               "browseId": "VLPLLB19VzEMwN4"
+              }
+             }
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    "animationStyle": "SNACKBAR_ANIMATION_STYLE_DEFAULT",
+    "durationSeconds": 3
+   }
+  }
+ ],
+ "playlistEditResults": [
+  {
+   "playlistEditVideoAddedResultData": {
+    "videoId": "LXb3EKWsInQ",
+    "setVideoId": "289F4A46DF0A30D2"
+   }
+  }
+ ]
+}
