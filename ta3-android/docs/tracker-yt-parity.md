@@ -28,7 +28,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 10 | YouTube page header and text colours | Haiku | research |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | research |
 | 12 | Notifications and a Shorts tab (user wants both; no Messages, no Comments) | Opus | research |
-| 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | research |
+| 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | spec written, implementing |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
 | 14 | A video opened by link: its page is bare (views, likes, date, related) | Sonnet | done |
@@ -377,6 +377,63 @@ under it, an outline bookmark (filled when the video is in it) at x 951–1001; 
 pill #3E3E3E "+ New playlist" (x 60–1020, rounded). Calls to verify signed in: `playlist/get_add_to_playlist`
 {videoIds:[id]}, `browse/edit_playlist` {playlistId, actions:[{action: ACTION_ADD_VIDEO|ACTION_REMOVE_VIDEO_BY_VIDEO_ID,
 addedVideoId|removedVideoId}]}, `playlist/create` {title, privacyStatus, videoIds}. Reuse issue 6's sheet card.
+
+## 15 (spec). Uložiť do playlistu (Opus, measured 2026-12-21 on the phone, user allowed real saves)
+Reference pictures in docs/yt-parity/15-yt-*.png; px of 1080x2400 at 2.875 px/dp.
+
+**What YouTube does (measured, with the user's go: Watch later ticked and unticked, "ta3 test" created and deleted):**
+- Where: the video page's bookmark (between share and ⋯; outline, solid when the video is in any playlist) and every
+  video card's ⋯ menu ("Save to Watch Later", "Save to playlist", 15-yt-card-menu.png).
+- The sheet (15-yt-save-sheet.png): issue 6's floating card; "Save to..." bold; rows every 194 px (67.5 dp): picture
+  78x48 dp rounded at x 80, title white at x 341, "Private" grey under it, bookmark at x 951–1001 (outline / solid);
+  the list scrolls; under it a full-width pill #3E3E3E "+ New playlist". Order is YouTube's (Watch later first, a new
+  playlist comes right after it).
+- **Ticking** a row: the sheet sinks away at once (~100 ms) and a light message rises from the bottom (~200 ms), stays
+  ~2.8 s, then slides off to the right (~270 ms) (15-yt-message-motion.png, 15-yt-save-tick.png). The page's bookmark
+  turns solid.
+- **Unticking** a row: the sheet stays open, the row's bookmark goes back to outline, no message (15-yt-save-untick.png).
+- The message (15-yt-message.png): card x 23–1057, 72 dp high, ~12 dp corners, ground #F1F1F1; the video's picture
+  85x48 dp flush at its left edge (left corners rounded); "Saved to / Watch later" black ~16 sp in two lines at x 305;
+  pill #E5E5E5 "Change" 108x40 dp bold-ish near the right edge; Change opens the sheet again.
+- **New playlist** (15-yt-new-playlist.png): a centred dialog card (#282828-ish, ~28 dp corners, x 92–988), "New
+  playlist" bold; an outlined "Title" field (focused, keyboard up); "Visibility" field showing Private with ▾ that opens
+  a "Set visibility" sheet: Public / Unlisted / Private (icons globe, link, lock; grey second lines "Anyone can search for
+  and view", "Anyone with the link can view", "Only you can view"; check on the chosen one) (15-yt-visibility.png); a
+  Collaborate switch (leave it out); "Cancel" outlined pill and "Create" pill (grey until a title is typed).
+- **Create**: the dialog and sheet close, the message reads "Playlist created" with "See list"; the video is in the new
+  playlist (15-yt-create.png).
+
+**Ours (Slovak words):**
+1. YouTubeLists: `saveTargets(videoId)` = `playlist/get_add_to_playlist` {videoIds:[id]} → list of (playlistId, title,
+   privacy words, picture, contains); `setInPlaylist(playlistId, videoId, on)` = `browse/edit_playlist` with
+   ACTION_ADD_VIDEO {addedVideoId} / ACTION_REMOVE_VIDEO_BY_VIDEO_ID {removedVideoId}, success only when the answer says
+   STATUS_SUCCEEDED; `createPlaylist(title, privacy, videoId)` = `playlist/create` {title, privacyStatus
+   PUBLIC|UNLISTED|PRIVATE, videoIds:[id]} → new id. All `own = true`. **Verify each call first** against a playlist
+   named "ta3 test" (user allowed), then delete it (`playlist/delete` {playlistId}) and say so in the done notes.
+   Parser tests from the real answers (trimmed fixtures), like issue 6's.
+2. Video page: a bookmark GlassIcon "Uložiť" (41 dp, like share) for YouTube videos while signed in, right after share;
+   new YtIcons Bookmark (outline) and BookmarkOn (solid), YouTube's shape. Solid when the last answer said the video is in
+   any playlist (ask once when the page opens; cache per video like watchFacts). Signed out: the tap opens the sign-in,
+   as the subscribe pill does.
+3. YouTube cards' ⋯ / long-press menu: "Uložiť do Pozrieť neskôr" (adds straight away, then the message) and "Uložiť do
+   playlistu" (opens the sheet). Only for YouTube videos and only signed in.
+4. The sheet `YtSaveSheet`: reuse YtChannelSheet's card (same ModalBottomSheet look, scrim, handle); title "Uložiť do…";
+   rows as measured; privacy line "Súkromné" / "Nezaradené" / "Verejné"; Watch later named "Pozrieť neskôr"; then the
+   pill "+ Nový playlist". A row's bookmark flips at once (optimistic) and back with a short Toast if the call fails.
+   Tick → sheet hides, then the message; untick → stays open, nothing else.
+5. The message `YtSavedMessage` (new, reusable): as measured; "Uložené do / <playlist>" and pill "Zmeniť" (reopens the
+   sheet); after create "Playlist bol vytvorený" and "Zobraziť" (opens the playlist in Vy's playlist page). Motion with
+   the Motion helpers: rise ~200 ms (StandardDecelerate), hold 2.8 s, slide off right ~270 ms. Above the navigation bar,
+   over everything on the page, one at a time (a new one replaces the old).
+6. "Nový playlist" dialog: as measured, Slovak: "Nový playlist", "Názov", "Viditeľnosť" (default Súkromné, ▾ opens a
+   sheet "Nastaviť viditeľnosť" with Verejné / Nezaradené / Súkromné and their lines "Ktokoľvek ho môže vyhľadať a
+   pozrieť", "Ktokoľvek s odkazom ho môže pozrieť", "Môžete ho pozrieť iba vy"), "Zrušiť", "Vytvoriť" (disabled until a
+   title). No Collaborate.
+7. After a save/create the Vy playlists cache is dropped, so Vy shows the change (like the Odbery cache after subscribe).
+
+**Check (Opus, on the phone, release build):** screenshots of sheet, message, dialog next to the YouTube pictures;
+a recording of tick → message timing; a real save to Pozrieť neskôr + untick, and a "ta3 test" create, then deleted in
+YouTube (user allowed); unit tests green.
 
 ## 12 (old). Waiting for the user
 YouTube has Notifications, Messages (inbox), Comments and a Shorts tab; ours none. The user decides which we want; the rest goes
