@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The gap between the YouTube app and ours, measured on the phone.
 
-  gap.py run [flow ...]        runs the flows of flows.txt (all without names) in both apps, then compares
+  gap.py run [--explore] [flow ...]   runs the flows of flows.txt (all without names) in both apps, then compares;
+                               --explore also taps each label of YouTube's snaps and records what opens
   gap.py compare RUN_DIR       compares an earlier run again (after editing words.tsv or accepted.txt)
   gap.py list                  the flows
 
@@ -11,16 +12,21 @@ features (YouTube's buttons and labels, through words.tsv), colours, gradients, 
 `snap NAME feed` also the videos listed. Every `rec`/`endrec` pair is compared as motion. accepted.txt silences findings.
 Results: ~/.cache/ta3-ytgap/<time>/report.html and report.txt.
 """
-import difflib, fnmatch, html, json, os, re, shlex, subprocess, sys, time, unicodedata
+import difflib, fnmatch, html, io, json, os, re, shlex, subprocess, sys, time, unicodedata
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+import shorts
+
 D = Path(__file__).resolve().parent
 ROOT = Path.home() / '.cache/ta3-ytgap'
 PKG = {'yt': 'com.google.android.youtube', 'ours': 'com.ta3.downloader'}
 SIDES = ('yt', 'ours')
+# Never tapped while exploring: they change the user's YouTube account (the last two, because they switch a setting)
+NEVER_TAP = re.compile(r"subscribe|unsubscribe|like|dislike|create|install|visit|buy|join|report|sign out|delete|remove|not interested|"
+                       r"don't recommend|clear|pause history|turn off|upload|go live|post|save|add to|new playlist|download|turn on|autoplay", re.I)
 
 # ─── the phone ────────────────────────────────────────────────────────────────
 
@@ -85,8 +91,9 @@ class Off(Exception):
     """A step that can't be done here: in ours that is a missing flow."""
 
 class Runner:
-    def __init__(self, side, out):
+    def __init__(self, side, out, explore=False):
         self.side, self.out, self.rec = side, out, None
+        self.explore, self.done, self.replaying = explore and side == 'yt', [], False
         self.log = []
 
     def find(self, text, where=None):
@@ -129,6 +136,30 @@ class Runner:
                 time.sleep(1.5)
             if not hits: raise Off(f"nothing like /{args[0]}/ to tap")
             b = hits[0]['box']; sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}')
+        elif cmd == 'link':   # a video's address opened in this side's app
+            sh(f"am start -a android.intent.action.VIEW -d '{args[0]}' {PKG[self.side]}")
+            time.sleep(4)
+        elif cmd == 'toshorts':   # on down the home page to the Shorts block, then so that its row gap (g) is at y 1512
+            tmp = self.out / f'_find.{self.side}.png'
+            def gap_at():
+                tmp.write_bytes(adb('exec-out', 'screencap -p', out=True))
+                b = shorts.find_block(Image.open(tmp))
+                return b['g'] if b else None
+            for i in range(13):
+                g = gap_at()
+                if g and 300 <= g <= 2150: break
+                if i < 12: sh('input swipe 540 1700 540 1000 600'); time.sleep(1.2)
+            else:
+                raise Off('no Shorts block on the home page after 12 swipes')
+            for _ in range(3):   # drag it into place, look again, correct once more
+                d = g - 1512
+                if 1412 <= g <= 1612: break
+                if _ == 2: raise Off(f'the Shorts block is at g={g}, not within 1412-1612')
+                y0 = 1700 if d >= 0 else 2100 - abs(d)   # a negative way is a drag down: start higher so it stays on the screen
+                sh(f'input swipe 540 {y0} 540 {y0 - d} 1000'); time.sleep(1.2)
+                g = gap_at()
+                if not g: raise Off('lost the Shorts block while moving it into place')
+        elif cmd == 'drag': sh('input swipe %s %s %s %s %s' % tuple(args[:5]))
         elif cmd == 'xy': sh(f'input tap {args[0]} {args[1]}')
         elif cmd == 'swipe':
             way = {'up': (540, 1700, 540, 700), 'down': (540, 700, 540, 1700), 'left': (900, 1200, 150, 1200), 'right': (150, 1200, 900, 1200)}[args[0]]
@@ -153,6 +184,7 @@ class Runner:
             png.write_bytes(adb('exec-out', 'screencap -p', out=True))
             nodes = read_screen()
             json.dump({'nodes': nodes, 'ocr': ocr(png), 'feed': 'feed' in args[1:]}, open(f'{base}.json', 'w'), ensure_ascii=False)
+            if self.explore and not self.replaying: self.explore_snap(args[0], png, nodes)
         elif cmd == 'rec':
             sh('rm -f /sdcard/gap.mp4')
             self.rec = (args[0], subprocess.Popen(['adb', '-s', SERIAL, 'shell', 'screenrecord', '--size', '540x1200', '--bit-rate', '12000000', '/sdcard/gap.mp4']))
@@ -166,6 +198,34 @@ class Runner:
         else:
             raise SystemExit(f'Unknown step: {cmd}')
 
+    def explore_snap(self, name, png, nodes):
+        """Taps each label of this snap, one at a time, and keeps what opened (NAME~n.yt.png/.json). Back to the snap before the next."""
+        small = lambda im: np.asarray(im.convert('RGB').resize((108, 240))).astype(int)
+        snap, ad, tried, todo = small(Image.open(png)), ads({'nodes': nodes}), set(), []
+        for x in nodes or []:
+            key = fold(x['text'])
+            if (x['clickable'] and x['pkg'] == PKG['yt'] and key not in tried and not inside(x['box'], ad)
+                    and zone(x['box']) in ('middle', 'top') and not NEVER_TAP.search(x['text'])):
+                tried.add(key); todo.append(x)
+        for n, x in enumerate(todo[:25], 1):
+            b = x['box']
+            sh(f'input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}'); time.sleep(1.5)
+            shot = self.out / f'{name}~{n}.yt.png'
+            shot.write_bytes(adb('exec-out', 'screencap -p', out=True))
+            json.dump({'label': x['text'], 'nodes': read_screen(), 'ocr': ocr(shot)}, open(self.out / f'{name}~{n}.yt.json', 'w'), ensure_ascii=False)
+            sh('input keyevent 4'); time.sleep(1.2)
+            here = small(Image.open(io.BytesIO(adb('exec-out', 'screencap -p', out=True))))
+            if float(np.abs(here - snap).mean()) >= 12: self.replay()   # not back where it was: do the flow's steps again
+
+    def replay(self):
+        self.replaying = True
+        try:
+            for w in list(self.done):
+                if w[0] in ('rec', 'endrec', 'snap'): continue
+                self.step(w)
+        except Off: pass
+        finally: self.replaying = False
+
     def run(self, flow, steps):
         """Returns None when every step was done, or which step couldn't be."""
         for raw in split_steps(steps):
@@ -173,6 +233,7 @@ class Runner:
             if not words: continue
             try:
                 self.step(words)
+                self.done.append(words)
                 self.log.append(f'{flow} {self.side}: {raw}')
             except Off as e:
                 if self.rec: sh('pkill -INT screenrecord'); self.rec[1].wait(timeout=20); self.rec = None
@@ -334,7 +395,94 @@ def ink(img, box):
     if not far.any(): return None, 0
     return hexc(np.median(a[far], 0)), float(far.mean())
 
-def compare_snap(name, yt, ours, imgs, dp, W):
+def shape(img, box):
+    """An icon as 32x32 light/dark pixels: grey, cut at the middle between the box's darkest and lightest 10 %."""
+    g = np.asarray(img.convert('L').crop(tuple(box))).astype(float)
+    if g.size == 0: return None
+    v = np.sort(g.ravel()); k = max(1, len(v) // 10)
+    cut = (v[:k].mean() + v[-k:].mean()) / 2
+    b = Image.fromarray(((g > cut) * 255).astype(np.uint8)).resize((32, 32), Image.BILINEAR)
+    return np.asarray(b) > 127
+
+def iou(a, b):
+    u = (a | b).sum()
+    return float((a & b).sum() / u) if u else 1.0
+
+def icon_mismatches(name, ynodes, onodes, yi, oi, dp, W, out):
+    """YouTube's small labelled buttons against ours' button of the same word in the same zone: shapes below 0.6 overlap."""
+    found, seen = [], set()
+    for x in ynodes:
+        f = fold(x['text'])
+        known, ours_name = word(W, f)
+        b = x['box']
+        if not known or not ours_name or f in seen or max(b[2] - b[0], b[3] - b[1]) > 72 * dp or b[2] <= b[0]: continue
+        mates = [o for o in onodes if any(fold(o['text']) == fold(w) for w in ours_name) and zone(o['box']) == zone(b)
+                 and max(o['box'][2] - o['box'][0], o['box'][3] - o['box'][1]) <= 72 * dp and o['box'][2] > o['box'][0]]
+        if not mates: continue
+        seen.add(f)
+        sy, so = shape(yi, b), shape(oi, mates[0]['box'])
+        if sy is None or so is None: continue
+        score = max(iou(sy, so), iou(sy, ~so))
+        if score < 0.6:
+            pic = None
+            if out:
+                w = 96; pic = f"icon-{name}-{re.sub(r'[^A-Za-z0-9]+', '_', x['text'])}.png"
+                im = Image.new('RGB', (2 * w + 8, w), (60, 60, 60))
+                im.paste(yi.convert('RGB').crop(tuple(b)).resize((w, w)), (0, 0)); im.paste(oi.convert('RGB').crop(tuple(mates[0]['box'])).resize((w, w)), (w + 8, 0))
+                im.save(out / pic)
+            found.append({'kind': 'icon', 'id': f"icon:{name}:{x['text']}", 'screen': name, 'pic': pic,
+                          'what': f"YouTube's icon “{x['text']}” and ours “{mates[0]['text']}” differ in shape (overlap {score:.2f}; YouTube left, ours right)"})
+    return found
+
+def circles(img, dp):
+    """Round pictures: [(x, y, r, colours)] in pixels. A circle where 90 % of 32 points just outside it (r + 2 dp) are the page's
+    colour and 90 % of 32 just inside (r - 2 dp) are not; the biggest per place wins. colours = distinct colours of the disc at 4 bits a channel."""
+    a = np.asarray(img.convert('RGB'))
+    h, w = a.shape[:2]
+    q = a.reshape(-1, 3)[::7] // 4
+    colours, counts = np.unique(q, axis=0, return_counts=True)
+    page = colours[counts.argmax()] * 4 + 2   # the page's most common colour
+    bg = np.linalg.norm(lab(a) - lab(page), axis=-1) < 4
+    gy, gx = np.mgrid[128:h:8, 0:w:8]
+    ang = np.linspace(0, 2 * np.pi, 32, endpoint=False)
+    found = []
+    for r in np.arange(12, 28.1, 2) * dp:
+        ro, ri = r + 2 * dp, max(r - 2 * dp, 1)
+        ok = (gy >= ro) & (gy < h - ro) & (gx >= ro) & (gx < w - ro)
+        ys, xs = gy[ok], gx[ok]
+        out_ = bg[(ys[:, None] + ro * np.sin(ang)).round().astype(int), (xs[:, None] + ro * np.cos(ang)).round().astype(int)].mean(1) >= 0.9
+        inn = (~bg[(ys[:, None] + ri * np.sin(ang)).round().astype(int), (xs[:, None] + ri * np.cos(ang)).round().astype(int)]).mean(1) >= 0.9
+        found += [(int(x), int(y), float(r)) for x, y in zip(xs[out_ & inn], ys[out_ & inn])]
+    keep = []
+    for x, y, r in sorted(found, key=lambda c: -c[2]):
+        if not any(np.hypot(x - k[0], y - k[1]) < max(r, k[2]) for k in keep): keep.append((x, y, r))
+    res = []
+    for x, y, r in keep:
+        yy, xx = np.mgrid[max(0, int(y - r)):min(h, int(y + r) + 1), max(0, int(x - r)):min(w, int(x + r) + 1)]
+        disc = a[yy, xx][np.hypot(yy - y, xx - x) <= r - 2 * dp] // 16
+        res.append((x, y, r, len({tuple(c) for c in disc})))
+    return res
+
+def placeholders(name, yi, oi, dp, out):
+    """Ours' round pictures with fewer than 6 colours (a letter or plain circle) where YouTube, within 40 dp, shows one with 6 or more."""
+    yc = circles(yi, dp)
+    found = []
+    for x, y, r, n in circles(oi, dp):
+        if n >= 6: continue
+        near = [c for c in yc if np.hypot(c[0] - x, c[1] - y) <= 40 * dp and c[3] >= 6]
+        if near:
+            pic = None
+            if out:
+                pic = f'placeholder-{name}-{x},{y}.png'
+                s = int(2 * 36 * dp); im = Image.new('RGB', (2 * s + 8, s), (60, 60, 60))
+                for i, (img_, cx, cy) in enumerate(((yi, near[0][0], near[0][1]), (oi, x, y))):
+                    im.paste(img_.convert('RGB').crop((cx - s // 2, cy - s // 2, cx + s // 2, cy + s // 2)), (i * (s + 8), 0))
+                im.save(out / pic)
+            found.append({'kind': 'placeholder', 'id': f'placeholder:{name}:{x},{y}', 'screen': name, 'pic': pic,
+                          'what': f'Ours shows a stand-in ({n} colours) where YouTube shows a picture ({near[0][3]} colours), at y {y} (YouTube left, ours right)'})
+    return found
+
+def compare_snap(name, yt, ours, imgs, dp, W, out=None):
     found = []
     def add(kind, key, what, **more): found.append({'kind': kind, 'id': f'{kind}:{name}:{key}', 'screen': name, 'what': what, **more})
 
@@ -359,6 +507,10 @@ def compare_snap(name, yt, ours, imgs, dp, W):
         elif any(f == w for w, _ in ours_words): continue   # a name both show
         elif len(t) <= 40 and not CONTENT.search(t) and not t.startswith('Sponsored'):
             add('unknown', t, f"YouTube's label “{t}” isn't in words.tsv: add what ours calls it, or '-' if it doesn't matter")
+
+    # icons and stand-in pictures
+    found += icon_mismatches(name, ynodes, onodes, yi, oi, dp, W, out)
+    found += placeholders(name, yi, oi, dp, out)
 
     # colours of plain surfaces
     yi, oi = masked(yi, yt), masked(oi, ours)
@@ -475,6 +627,7 @@ def strip(mp4, m, out_png, n=8):
     s.save(out_png); return True
 
 KINDS = [('flow', 'Missing flows'), ('feature', 'Missing features'), ('feed', 'Different videos'), ('motion', 'Motion'), ('glow', 'Glow behaviour'),
+         ('shorts', 'Shorts block'), ('explore', 'Explored'), ('icon', 'Icons'), ('placeholder', 'Stand-in pictures'),
          ('colour', 'Colours'), ('gradient', 'Gradients'), ('font', 'Text sizes'), ('weight', 'Text weight'),
          ('textcolour', 'Text colours'), ('place', 'Places'), ('unknown', 'Labels to classify (words.tsv)')]
 
@@ -483,15 +636,26 @@ def compare(run):
     dp = json.load(open(run / 'phone.json'))['dp']
     W, acc = words_map(), accepted()
     found = json.load(open(run / 'flows.json'))   # missing flows found while running
-    screens = sorted({p.name.split('.')[0] for p in run.glob('*.yt.json')})
+    screens = sorted({p.name.split('.')[0] for p in run.glob('*.yt.json') if '~' not in p.name})
     for s in screens:
         if not (run / f'{s}.ours.json').exists():
             continue
         found += compare_snap(s, json.load(open(run / f'{s}.yt.json')), json.load(open(run / f'{s}.ours.json')),
-                              (Image.open(run / f'{s}.yt.png'), Image.open(run / f'{s}.ours.png')), dp, W)
+                              (Image.open(run / f'{s}.yt.png'), Image.open(run / f'{s}.ours.png')), dp, W, run)
     moves = sorted({p.name.split('.')[0] for p in run.glob('*.yt.mp4')})
     import glow
     for m in moves:
+        if m.startswith('shorts'):   # YouTube's alone is still worth the table when ours has no block (its missing flow is reported)
+            res = {}
+            for side in SIDES:
+                if not (run / f'{m}.{side}.mp4').exists(): res[side] = None; continue
+                first = run / f'{m}.{side}.first.png'
+                subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(run / f'{m}.{side}.mp4'), '-frames:v', '1', str(first)])
+                res[side] = shorts.analyse(run / f'{m}.{side}.mp4', Image.open(first)) if first.exists() else None
+            json.dump(res, open(run / f'{m}.shorts.json', 'w'))
+            print(f'{m}: YouTube {res["yt"]}\n{m}: ours    {res["ours"]}')
+            if res['ours']: found += shorts.compare(m, res['yt'], res['ours'])
+            continue
         if not (run / f'{m}.ours.mp4').exists(): continue
         if m.startswith('glow'):
             per_row = 2400 / glow.H / dp
@@ -503,12 +667,27 @@ def compare(run):
         my, mo = motion(run / f'{m}.yt.mp4'), motion(run / f'{m}.ours.mp4')
         strip(run / f'{m}.yt.mp4', my, run / f'{m}.yt.strip.png'); strip(run / f'{m}.ours.mp4', mo, run / f'{m}.ours.strip.png')
         found += compare_motion(m, my, mo)
+    found += explored(run, W)
     open_, silenced = [], []
     for f in found:
         why = next((w for k, w in acc if fnmatch.fnmatchcase(f['id'], k)), None)
         (silenced if why is not None else open_).append({**f, 'accepted': why})
     report(run, open_, silenced, screens, moves)
     return open_
+
+def explored(run, W):
+    """What each tapped label of an explored snap opened: unless words.tsv says '-' or a flow taps it already."""
+    tapped = {fold(t) for t in re.findall(r"\btap\s+'([^']*)'", open(D / 'flows.txt').read())}
+    found = []
+    for p in sorted(run.glob('*~*.yt.json'), key=lambda p: (p.name.split('~')[0], int(p.name.split('~')[1].split('.')[0]))):
+        j = json.load(open(p))
+        name, label = p.name.split('~')[0], j['label']
+        known, ours_name = word(W, fold(label))
+        if (known and ours_name is None) or fold(label) in tapped: continue
+        lines = [l['text'] for l in sorted(j['ocr'], key=lambda l: l['box'][1]) if l['box'][1] > 120][:3]
+        found.append({'kind': 'explore', 'id': f'explore:{name}:{label}', 'screen': name, 'pic': p.name.replace('.json', '.png'),
+                      'what': f"YouTube's {label} on {name} opens: " + ' / '.join(lines)})
+    return found
 
 def report(run, open_, silenced, screens, moves):
     merged, at = [], {}
@@ -525,6 +704,8 @@ def report(run, open_, silenced, screens, moves):
         if fs:
             txt.append(f'\n## {title} ({len(fs)})')
             txt += [f"- [{f['screen']}] {f['what']}\n    id: {f['id']}" for f in fs]
+    rows = shorts.table(run, sorted({m for m in moves if m.startswith('shorts')}))
+    if len(rows) > 1: txt += ['\n## Shorts block, per position'] + rows
     txt.append(f'\n{len(open_)} open, {len(silenced)} accepted (accepted.txt). Pictures: {run / "report.html"}')
     (run / 'report.txt').write_text('\n'.join(txt))
     print('\n'.join(txt))
@@ -535,13 +716,16 @@ def report(run, open_, silenced, screens, moves):
          f'<h1>YouTube gap</h1><p>{len(open_)} open, {len(silenced)} accepted</p>']
     for k, title in KINDS:
         fs = [f for f in open_ if f['kind'] == k]
-        if fs: h.append(f'<h2>{e(title)} ({len(fs)})</h2><ul>' + ''.join(f"<li>[{e(f['screen'])}] {e(f['what'])}<br><code>{e(f['id'])}</code></li>" for f in fs) + '</ul>')
+        if fs: h.append(f'<h2>{e(title)} ({len(fs)})</h2><ul>' + ''.join(f"<li>[{e(f['screen'])}] {e(f['what'])}<br><code>{e(f['id'])}</code>" + (f"<br><img src=\"{e(f['pic'])}\">" if f.get('pic') else '') + '</li>' for f in fs) + '</ul>')
+    if len(rows) > 1: h.append('<h2>Shorts block, per position</h2><pre>' + e('\n'.join(rows)) + '</pre>')
     h.append('<h2>Screens</h2>')
     for s in screens:
         h.append(f'<h3>{e(s)}</h3><div class=pair><div>YouTube<br><img src="{s}.yt.png"></div><div>Ours<br>'
                  + (f'<img src="{s}.ours.png">' if (run / f'{s}.ours.png').exists() else 'not reached') + '</div></div>')
     if moves: h.append('<h2>Motion</h2>')
     for m in moves:
+        if m.startswith('shorts'):
+            h.append(f'<h3>{e(m)}</h3><div class=pair><div>YouTube<br><img src="{m}.yt.first.png"></div><div>Ours<br>' + (f'<img src="{m}.ours.first.png">' if (run / f'{m}.ours.first.png').exists() else 'not reached') + '</div></div>'); continue
         h.append(f'<h3>{e(m)}</h3><div class=strip>YouTube<br><img src="{m}.yt.strip.png"><br>Ours<br><img src="{m}.ours.strip.png"></div>')
     if silenced:
         h.append('<h2>Accepted</h2><ul>' + ''.join(f"<li>[{e(f['screen'])}] {e(f['what'])} — <i>{e(f['accepted'])}</i></li>" for f in silenced) + '</ul>')
@@ -559,7 +743,8 @@ def main():
     SERIAL = serial()
     if 'mDreamingLockscreen=true' in sh('dumpsys window'): sys.exit('The phone is locked: ask the user to unlock it')
     fl = flows()
-    names = a[1:] or list(fl)
+    explore = '--explore' in a
+    names = [x for x in a[1:] if x != '--explore'] or list(fl)
     for n in names:
         if n not in fl: sys.exit(f'No flow {n}. There are: {", ".join(fl)}')
     run = ROOT / time.strftime('%Y%m%d-%H%M%S'); run.mkdir(parents=True)
@@ -573,7 +758,7 @@ def main():
                 if side not in fl[n]:
                     if side == 'ours': missing.append({'kind': 'flow', 'id': f'flow:{n}', 'screen': n, 'what': 'No steps for ours in flows.txt'})
                     continue
-                r = Runner(side, run)
+                r = Runner(side, run, explore)
                 print(f'{n} {side}…', flush=True)
                 fail = r.run(n, fl[n][side])
                 sh(f'am force-stop {PKG[side]}')   # else YouTube's picture-in-picture floats over ours

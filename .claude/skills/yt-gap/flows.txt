@@ -1,5 +1,6 @@
 # name side | steps. Sides: yt = the YouTube app (English), ours = our app. Both start fresh with `start`.
 # Steps: start [seconds]; tap 'text' (the phone's reading first, then text recognition); tapre 'regex' [min y]; xy X Y;
+# link URL (opens a video in the side's own app); toshorts (to the Shorts block, its row gap at y 1512); drag X1 Y1 X2 Y2 MS; skipads;
 # swipe up|down|left|right [y] [ms]; back; wait S; expect 'text'; snap NAME [feed]; rec NAME ... endrec [seconds after].
 # `snap` pairs screens of the same name; `feed` also compares the videos listed. `rec`..`endrec` pairs are compared as motion.
 # A step ours can't do is reported as a missing flow. Positions are for the user's Pixel 6 (1080x2400, large font).
@@ -15,9 +16,20 @@ podcasts yt | start; swipe left 332; wait 1; tap 'Podcasts'; wait 4; snap podcas
 podcasts ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; swipe left 332; wait 1; tap 'Podcasty' top; wait 4; snap podcasts feed
 more yt | start; swipe left 332; wait 1; tap 'More'; wait 2; snap more
 more ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; swipe left 332; wait 1; tap 'Viac' top; wait 2; snap more
-# a video from Odbery: its opening, then its page
-watch yt | start; tap 'Subs'; wait 4; rec open; tapre 'pred \d|ago|\d+ (hr|min|day)|watching' 1000; endrec 2; skipads; wait 2; snap watch; swipe up; wait 1.5; snap watch2
-watch ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; tap 'Odbery'; wait 4; rec open; tapre 'pred \d|pred (hod|min|d)|sleduj' 1000; endrec 2; wait 2; snap watch; swipe up; wait 1.5; snap watch2
+# a video opening from the list in Odbery: the motion of the tap
+open yt | start; tap 'Subs'; wait 4; rec open; tapre 'pred \d|ago|\d+ (hr|min|day)|watching' 1000; endrec 2
+open ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; tap 'Odbery'; wait 4; rec open; tapre 'pred \d|pred (hod|min|d)|sleduj' 1000; endrec 2
+# the same video in both (a link, so recommendations don't matter): its page
+watch yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; snap watch; swipe up; wait 1.5; snap watch2
+watch ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 3; snap watch; swipe up; wait 1.5; snap watch2
 # the glow while a video plays: where it reaches, how often and how fast it changes, whether it follows the picture
-glow yt | start; tap 'Subs'; wait 4; tapre 'pred \d|ago|\d+ (hr|min|day)|watching' 1000; skipads; wait 4; rec glow; endrec 20
-glow ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; tap 'Odbery'; wait 4; tapre 'pred \d|pred (hod|min|d)|sleduj' 1000; wait 4; rec glow; endrec 20
+glow yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 4; rec glow; endrec 20
+glow ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 4; rec glow; endrec 20
+# the Shorts block of the home page (four tiles) at five places on the screen: which of them move
+shorts yt | start; wait 2; toshorts; rec shorts1; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts2; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts3; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts4; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts5; endrec 8
+shorts ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 4; toshorts; rec shorts1; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts2; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts3; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts4; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts5; endrec 8
+you yt | start; tap 'You' bottom; wait 3; snap you; swipe up; wait 1.5; snap you2
+you ours | start; xy 972 2262; wait 2; snap you; swipe up; wait 1.5; snap you2
+# ours has no Uložiť: this flow is meant to report it as missing
+save yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; tap 'Save' middle; wait 2; snap save
+save ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 3; tap 'Uložiť' middle; wait 2; snap save
