@@ -5,6 +5,7 @@ import com.ta3.downloader.player.pageAfter
 import com.ta3.downloader.player.shortsIn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +35,36 @@ class ShortsTest {
     @Test fun neverPastTheEnds() {
         assertEquals(9, pageAfter(9f, 5000f, 144f, 9))
         assertEquals(0, pageAfter(0f, -5000f, 144f, 9))
+    }
+
+    private fun saved(name: String) = com.google.gson.JsonParser.parseString(javaClass.getResource("/youtube/$name.json")!!.readText())
+
+    @Test fun endlessListKeepsEveryShortAndSkipsAdverts() {
+        val page = YouTubeLists.shortsIn(saved("reel_sequence"))
+        assertEquals(
+            listOf("Y212M2t_kYE", "Xt5AhvvL-eo", "4Dsxa3ru6vE").map { "https://www.youtube.com/watch?v=$it" },
+            page.shorts.map { it.episode.url }
+        )
+        val first = page.shorts[0]
+        assertEquals("Levy shocks Jynxzi!", first.episode.title)
+        assertEquals("UCx89jwK0RMcO8QBkwsPwpbA", first.from!!.id)
+        assertEquals("TheSocialTickleChannel", first.from!!.name)
+        assertEquals("TheSocialTickleChannel", first.channel)
+        assertEquals(77, first.episode.durationSeconds)
+        for (blank in page.shorts.drop(1)) {
+            assertEquals("", blank.episode.title)
+            assertNull(blank.from)
+            assertEquals("", blank.channel)
+            assertEquals(0, blank.episode.durationSeconds)
+        }
+        assertTrue(page.shorts.all { it.short && it.tall!!.startsWith("https://i.ytimg.com/vi/") })
+        assertEquals("https://i.ytimg.com/vi/Y212M2t_kYE/frame0.jpg", first.tall)
+        assertTrue(page.next!!.startsWith("CgtvSW15dFVpNXktdx"))
+    }
+
+    @Test fun aFeedShortSaysWhereTheEndlessListGoesOn() {
+        val short = YouTubeLists.ofShort(saved("shorts_lockup").asJsonObject.getAsJsonObject("shortsLockupViewModel"))!!
+        assertTrue(!short.sequence.isNullOrBlank())
     }
 
     @Test fun onlyWhatMayBeAShortLeavesTheOldHistory() {

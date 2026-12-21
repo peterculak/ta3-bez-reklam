@@ -92,6 +92,7 @@ import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.PlayResolver
 import com.ta3.downloader.UiState
 import com.ta3.downloader.YouTubeScraper
+import com.ta3.downloader.YouTubeLists
 import com.ta3.downloader.YtChannelRef
 import com.ta3.downloader.YtFeed
 import com.ta3.downloader.ui.Avatar
@@ -150,6 +151,18 @@ object ShortsPage {
 /** All Shorts of a feed in its order, after those [before] which are being looked through: they keep their places. */
 internal fun shortsIn(videos: List<FoundVideo>, before: List<FoundVideo> = emptyList()): List<FoundVideo> =
     (before + videos.flatMap { it.shorts }).distinctBy { it.episode.url }
+
+/** A Short of the endless list that came without a title, with what the player's look-up found out about it. */
+private fun FoundVideo.named(): FoundVideo {
+    if (episode.title.isNotBlank()) return this
+    val url = episode.url
+    val title = YouTubeScraper.nameOf(url) ?: return this
+    val by = YouTubeScraper.uploaderOf(url)
+    return copy(
+        episode = episode.copy(title = title, showName = by?.name ?: episode.showName, durationSeconds = YouTubeScraper.lengthOf(url) ?: episode.durationSeconds),
+        channel = by?.name ?: channel, from = by ?: from
+    )
+}
 
 /** The page to settle on when let go at [here] (3.2: a fifth of the way from page 3 to 4) with [speed], forward above zero. */
 internal fun pageAfter(here: Float, speed: Float, flick: Float, last: Int): Int = when {
@@ -225,8 +238,14 @@ internal fun ShortsHost(state: UiState, vm: MainViewModel, bottomBar: Dp) {
 @Composable
 private fun Pages(opened: ShortsPage.Opened, state: UiState, vm: MainViewModel) {
     val feed = state.ytFeeds[opened.feed]
-    var shorts by remember { mutableStateOf(shortsIn(feed?.videos.orEmpty()).let { all -> if (all.any { it.episode.url == opened.first.episode.url }) all else listOf(opened.first) + all }) }
-    LaunchedEffect(feed?.videos) { feed?.videos?.let { shorts = shortsIn(it, before = shorts) } }
+    // YouTube's endless list when the Short says where it goes on; otherwise the feed's Shorts
+    val endless = opened.first.sequence != null
+    var shorts by remember {
+        mutableStateOf(if (endless) listOf(opened.first) else shortsIn(feed?.videos.orEmpty()).let { all -> if (all.any { it.episode.url == opened.first.episode.url }) all else listOf(opened.first) + all })
+    }
+    if (!endless) LaunchedEffect(feed?.videos) { feed?.videos?.let { shorts = shortsIn(it, before = shorts) } }
+    var nextPage by remember { mutableStateOf(opened.first.sequence) }
+    var reading by remember { mutableStateOf(false) }
     val pager = rememberPagerState(shorts.indexOfFirst { it.episode.url == opened.first.episode.url }) { shorts.size }
     // the one that plays: the next one goes as soon as the finger lets go
     var front by remember { mutableIntStateOf(pager.currentPage) }
@@ -234,15 +253,32 @@ private fun Pages(opened: ShortsPage.Opened, state: UiState, vm: MainViewModel) 
     LaunchedEffect(pager) {
         snapshotFlow { if (dragged) null else pager.targetPage }.filterNotNull().collect { front = it }
     }
-    // the next ones are looked up ahead, for quick swipes
+    // the next ones are looked up ahead, for quick swipes; those of the endless list without a title get it from the look-up
     LaunchedEffect(front) {
-        for (v in shorts.drop(front + 2).take(2)) try {
+        val ahead = if (endless) shorts.drop(front + 1).take(3) else shorts.drop(front + 2).take(2)
+        for (v in (if (endless) listOfNotNull(shorts.getOrNull(front)?.takeIf { it.episode.title.isBlank() }) else emptyList()) + ahead) try {
             withContext(Dispatchers.IO) { PlayResolver.resolveShared(v.episode) }
+            if (endless) shorts = shorts.map { it.named() }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }   // said once it is its turn
+    }
+    // the endless list is read on before the last one; a failed read is tried again at the next change of front
+    if (endless) LaunchedEffect(front) {
+        while (nextPage != null && !reading && shorts.size - 1 - front < READ_ON_BEFORE) {
+            reading = true
+            try {
+                val page = withContext(Dispatchers.IO) { YouTubeLists.shortsAfter(nextPage!!) }
+                val have = shorts.map { it.episode.url }.toSet()
+                shorts = shorts + page.shorts.filter { it.episode.url !in have }.distinctBy { it.episode.url }
+                nextPage = page.next
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                AppLogger.d(TAG, "Shorts read on: ${e.message}")
+                return@LaunchedEffect
+            } finally { reading = false }
+        }
     }
     // the feed is read on before the last one
     val now by rememberUpdatedState(feed)
-    LaunchedEffect(front) {
+    if (!endless) LaunchedEffect(front) {
         repeat(READ_ON_PARTS) {
             val f = now ?: return@LaunchedEffect
             if (shortsIn(f.videos, before = shorts).size - front > READ_ON_BEFORE || !f.more) return@LaunchedEffect

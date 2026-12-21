@@ -47,6 +47,9 @@ data class YtAccount(val name: String, val handle: String, val avatar: String?)
 data class YtDay(val day: LocalDate?, val videos: List<FoundVideo>, val shorts: List<FoundVideo>)
 
 /** What was watched on YouTube, newest first; [more] brings the next page, null at the end. */
+/** Some Shorts of YouTube's endless list and the token for the next page; null at its end. */
+class YtShortsPage(val shorts: List<FoundVideo>, val next: String?)
+
 class YtHistoryPage(val days: List<YtDay>, val more: (suspend () -> YtHistoryPage)?)
 
 /** A playlist in the user's library. [owner]: whose it is when they only saved it; null for their own. */
@@ -183,6 +186,39 @@ object YouTubeLists {
         })
     }
 
+    /** The Shorts that YouTube goes on with after the one whose feed gave [sequence] (or after a page's token): endlessly, and not the block's. */
+    suspend fun shortsAfter(sequence: String): YtShortsPage =
+        shortsIn(ask("reel/reel_watch_sequence", mapOf("sequenceParams" to sequence), own = YouTubeAccount.headers() != null))
+
+    /**
+     * Every entry with a video is a Short; YouTube gives details for only the first of a page, so the others have no title
+     * until the player has looked them up. Adverts have no video and are left out.
+     */
+    internal fun shortsIn(answer: JsonElement): YtShortsPage {
+        var adverts = 0
+        val shorts = ((answer.at("entries") as? JsonArray) ?: JsonArray()).mapNotNull { entry ->
+            val watch = entry.at("command", "reelWatchEndpoint") as? JsonObject
+            val id = watch?.at("videoId")?.text
+            if (id == null) { adverts++; return@mapNotNull null }
+            val about = watch.at("unserializedPrefetchData", "playerResponse", "videoDetails")
+            val title = about?.at("title")?.text
+            val channelId = about?.at("channelId")?.text
+            val author = about?.at("author")?.text
+            val tall = pictureIn(watch.at("thumbnail", "thumbnails")) ?: "https://i.ytimg.com/vi/$id/oar2.jpg"
+            if (title == null) {
+                FoundVideo(
+                    Episode("", "", url = "https://www.youtube.com/watch?v=$id", showName = "YouTube", thumbnailUrl = YouTubeScraper.thumbnailFor(id)),
+                    channel = "", short = true, tall = tall
+                )
+            } else {
+                video(id, title, if (channelId != null && author != null) YtChannelRef(channelId, author) else null, published = null,
+                    seconds = about.at("lengthSeconds")?.text?.toIntOrNull() ?: 0, live = false)?.copy(short = true, tall = tall)
+            }
+        }
+        AppLogger.d(TAG, "Shorts page: ${shorts.size} Shorts, ${shorts.count { it.episode.title.isBlank() }} without title, $adverts adverts")
+        return YtShortsPage(shorts, answer.at("continuationEndpoint", "continuationCommand", "token")?.text)
+    }
+
     private suspend fun ask(what: String, about: Map<String, String>, own: Boolean = false): JsonObject = withContext(Dispatchers.IO) {
         val account = if (own) YouTubeAccount.headers() ?: throw SignedOutException() else emptyMap()
         val body = mapOf("context" to mapOf("client" to mapOf("clientName" to "WEB", "clientVersion" to CLIENT, "hl" to "en", "gl" to "SK") + (if (own) hereAndNow() else emptyMap()))) + about
@@ -277,10 +313,11 @@ object YouTubeLists {
         return videos.distinctBy { it.episode.url }
     }
 
-    private fun ofShort(v: JsonObject): FoundVideo? {
-        val id = find(v.get("onTap"), "reelWatchEndpoint")?.at("videoId")?.text
+    internal fun ofShort(v: JsonObject): FoundVideo? {
+        val watch = find(v.get("onTap"), "reelWatchEndpoint")
+        val id = watch?.at("videoId")?.text
         return video(id, v.at("overlayMetadata", "primaryText").words(), channel = null, published = null, seconds = 0, live = false)
-            ?.copy(short = true, tall = pictureIn(find(v.get("thumbnailViewModel"), "image")?.get("sources") ?: v.at("thumbnail", "sources")) ?: "https://i.ytimg.com/vi/$id/oar2.jpg")
+            ?.copy(sequence = watch?.at("sequenceParams")?.text, short = true, tall = pictureIn(find(v.get("thumbnailViewModel"), "image")?.get("sources") ?: v.at("thumbnail", "sources")) ?: "https://i.ytimg.com/vi/$id/oar2.jpg")
     }
 
     private fun ofLockup(v: JsonObject, channel: YtChannelRef?): FoundVideo? {

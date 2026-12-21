@@ -58,7 +58,9 @@ data class FoundVideo(
     /** How much of it the user has seen on YouTube, in percent (it never says less than 10); null when not started or not known. */
     val seen: Int? = null,
     /** The channel's picture where the list doesn't say which channel it is ([from] is null): YouTube's history. */
-    val avatar: String? = null
+    val avatar: String? = null,
+    /** Where YouTube's endless Shorts go on after this one (its sequenceParams); null when the list didn't say. */
+    val sequence: String? = null
 )
 
 /** Where Hľadať looks for videos online. */

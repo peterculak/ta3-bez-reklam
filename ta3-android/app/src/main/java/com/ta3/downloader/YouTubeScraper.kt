@@ -401,8 +401,15 @@ object YouTubeScraper {
     /** Whose each video looked up is: the list of Shorts doesn't say. */
     private val uploaders = java.util.concurrent.ConcurrentHashMap<String, YtChannelRef>()
     fun uploaderOf(videoUrl: String): YtChannelRef? = uploaders[videoUrl]
+    /** Title and length as the player's look-up saw them: the Shorts of YouTube's endless list come without. */
+    private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val lengths = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    fun nameOf(videoUrl: String): String? = names[videoUrl]
+    fun lengthOf(videoUrl: String): Int? = lengths[videoUrl]
 
     private fun lookUp(videoUrl: String): StreamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl).also { info ->
+        info.name?.takeIf { it.isNotBlank() }?.let { names[videoUrl] = it }
+        if (info.duration > 0) lengths[videoUrl] = info.duration.toInt()
         val id = info.uploaderUrl?.substringAfter("/channel/", "")?.substringBefore('/').orEmpty()
         if (id.isNotBlank() && !info.uploaderName.isNullOrBlank())
             uploaders[videoUrl] = YtChannelRef(id, info.uploaderName, avatar = info.uploaderAvatars.maxByOrNull { it.width }?.url)
