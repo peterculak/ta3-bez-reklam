@@ -29,7 +29,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | done |
 | 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
-| 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | doing |
+| 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | done |
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Opus | research |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
@@ -504,6 +504,12 @@ black); the Shorts tab has no search/⋯ at the top right; with the grid open fr
    Signed in or out alike.
 Check: grid open → Domov lit (screenshot); cold start (open the app from the launcher after swiping it away from recents, not
 force-stop), wait 5 s, tap Shorts: the Short's picture within 2 frames of the tap (recording, 30 fps).
+
+12c done 2026-12-21 (Sonnet; Opus to check): `BottomNav` gets Dest.HOME as current while Dest.NAZIVO shows (Domov lit; tapping Domov then goes home).
+`DownloaderApp`: a `LaunchedEffect(Unit)` waits one frame (`withFrameNanos`) then calls `viewModel.loadYtFeed(YtFeed.HOME)` — the same call
+and `ytFeeds` cache `ShortsTab` uses (network is already on IO inside `YouTubeLists.ask`; failure sets the feed's error only, the tab's retry stays).
+Phone (release): docs/yt-parity/12c-ours-grid-domov-lit.png. Cold start (app swiped from recents, new pid, opened from launcher, 5 s, tap Shorts,
+540x1200 30 fps): tap shows in the bar at frame 37, the Short's picture is under the fading Domov at frame 38 (1 frame after), Domov gone by frame 40.
 
 ## 15. Save to playlists and create playlists
 User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →

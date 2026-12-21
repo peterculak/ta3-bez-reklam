@@ -71,6 +71,11 @@ fun DownloaderApp(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // YouTube's Home feed is read once in the background after the first screen is drawn, so the Shorts tab has a Short at once
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { viewModel.loadYtFeed(YtFeed.HOME) }
+    }
 
     // The old collapsing header is gone (bottom bar instead); the helper stays off for screens that still use it
     val headerCollapse = remember { HeaderCollapse() }
@@ -97,7 +102,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
-                BottomNav(state.dest, state.activeDownloads.values) { dest ->
+                BottomNav(if (state.dest == Dest.NAZIVO) Dest.HOME else state.dest, state.activeDownloads.values) { dest ->
                     if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
                     viewModel.goTo(dest)
                 }

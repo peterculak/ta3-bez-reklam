@@ -11,6 +11,7 @@
 12a-ours-tap-frames.png f7f75e43
 12a-yt-shorts-open-frames.png 26b59fa6
 12a-yt-shorts-tab.png 6b36a102
+12c-ours-grid-domov-lit.png 8bad86b8
 14-lines-yt-yt-ours.png 3723e9aa
 14-ours-a-early.png 72c16201
 14-ours-b-late.png 5514184a
