@@ -1,3 +1,6 @@
+10-ours-header.png d0e65a33
+10-yt-header.png 09a31935
+10-yt-subs-names.png e676df10
 14-lines-yt-yt-ours.png 3723e9aa
 14-ours-a-early.png 72c16201
 14-ours-b-late.png 5514184a
@@ -34,3 +37,5 @@
 6-yt-sheet.png b8a5eb4c
 6-yt-subscribe-tap-strip.png 66fb5e3e
 6-yt-subscribed.png a3d3fc37
+9-ours-open-frames.png ea280bc3
+9-yt-open-frames.png a92c5a03

@@ -24,9 +24,9 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | done |
 | 7 | Auto-download setup from the video page | Opus | done (in 6) |
 | 8 | New-video dots on Odbery's channel pictures | Haiku | research |
-| 9 | Opening a video: motion | Opus | research |
-| 10 | YouTube page header and text colours | Haiku | research |
-| 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | research |
+| 9 | Opening a video: motion | Sonnet | ready |
+| 10 | YouTube page header and text colours | Sonnet | ready |
+| 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | ready |
 | 12 | Notifications and a Shorts tab (user wants both; no Messages, no Comments) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
@@ -351,14 +351,47 @@ YouTube marks channels with new videos by a blue dot on their picture in the Sub
 Gap checker `open`: YouTube 1085 ms, moving from the first frame (way 0.23 at a tenth); ours 2450 ms, still for most of it,
 then a jump. Measure YouTube's frame by frame (`docs/measure`), find what ours waits for, match the curve.
 
+### 9 (spec, Opus 2026-12-21)
+Measured again with a plain recording and the tap shown (docs/yt-parity/9-*-open-frames.png; tool docs/measure/slide.py).
+The old "2450 ms, still, then a jump" was the gap checker's own reading before its tap, not the app. Now, frames at 30 fps,
+the picture slides from the card up to the player place in both apps:
+- YouTube: moves 4 frames after the tap; reaches the top in 8 frames (~270 ms); way done per frame 0.16 0.29 0.44 0.60
+  0.74 0.86 0.95 1.00 (fast from the first frame, slowing at the end). During the 4 frames its card's picture is pressed
+  dark (not copied: no blank moments, user's rule).
+- Ours: moves 5 frames after the tap; 10 frames (~330 ms); 0.03 0.12 0.33 0.57 0.74 0.86 0.91 0.96 0.99 1.00 (eases in).
+To do: find the open transition (card picture → player) and make its timing match YouTube's: start on the next frame after
+the tap if anything delays it, duration ~270 ms, an easing whose way per frame is within 0.05 of YouTube's list above
+(build it with the Motion helpers; add a named one there if none fits, e.g. a cubic-bezier fitted to the list). Everything
+that moves together with the picture (title, page, fade) uses the same timing. Check: record ours the same way
+(screenrecord --size 540x1200, tap a card in Domov/YouTube, ffmpeg fps=30), run slide.py and list the way per frame.
+
 ## 10. YouTube page header and text colours
 Ours shows a back arrow, a YouTube logo with the word and "YouTube" again; YouTube: logo only, at the left, and on its right
 messages, notifications and search. Channel names under the Subs row's pictures: white in YouTube (#F1F1F1), grey in ours
 (#AAAAAA). Copy YouTube's header; leave the icons ours can't use out (issue 12).
 
+### 10 (spec, Opus 2026-12-21)
+docs/yt-parity/10-yt-header.png vs 10-ours-header.png (px of 1080x2400, 2.875 px/dp). YouTube's header row y 128–266
+(48 dp): its logo only at the left — red box #FF0033 x 46–128, y 169–224, the word "YouTube" white up to x 311, so the
+logo is 92x19 dp at 16 dp from the left, centred in the row; at the right, 48 dp cells for messages [666–804], notifications
+[804–942] and search [942–1080]. Ours: back arrow, a small logo, "YouTube" again in big letters, search.
+To do on our YouTube page (Kanály → YouTube, not other sources' pages): no back arrow (the system back stays), no "YouTube"
+words; the app's existing YouTube logo drawable at YouTube's place and size; search in the right-most 48 dp cell as now.
+Messages: never. Notifications: later (issue 12), leave its place empty (search stays at the edge).
+Odbery's channel row: the names under the pictures #F1F1F1 (YouTube: 10-yt-subs-names.png), ours are #AAAAAA. Same size.
+Check: screenshots of ours at the same places, logo box within 3 px of YouTube's.
+
 ## 11. "Iba zvuk" turns on by itself
 In the glow recording of 2026-12-21 our page switched a playing video (.týždeň podcast) to "Iba zvuk" after about 5 s with
 nobody touching the phone. Find why; if it is meant (e.g. a podcast), say so in this tracker.
+
+### 11 (spec, Opus 2026-12-21)
+No measuring needed: a bug hunt. Reproduce: play a .týždeň podcast video (YouTube, channel .týždeň, from Odbery) on its page
+and leave the phone alone for 15 s; seen 2026-12-21: after ~5 s the page switched to "Iba zvuk" by itself. Find in the code
+what can turn sound-only on without a tap (e.g. a rule for podcasts or long videos, a stream with no picture, a fallback
+when the video track fails, the screen going off, the glow/page logic) with AppLogger lines on the phone (adb logcat).
+If it is a fallback that is meant, say exactly when in this tracker and ask; if it is a bug, fix it so only the user's tap
+turns sound-only on. Check: the same video plays 60 s with picture, nobody touching.
 
 ## 12. Notifications and a Shorts tab
 User decided 2026-12-21: YES to Notifications and a Shorts tab; NO to Messages and Comments (add those two to accepted.txt:
