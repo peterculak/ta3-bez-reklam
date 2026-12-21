@@ -240,10 +240,14 @@ private fun YtSavedMessage(note: YtSavedNote, modifier: Modifier, onButton: () -
                 Picture(note.video.picture, Modifier.fillMaxSize())
             }
             Spacer(Modifier.width(13.dp))
-            Column(Modifier.weight(1f)) {
-                Text(note.first, fontSize = 14.sp, lineHeight = 16.sp, color = Yt.Page, maxLines = if (note.second == null) 2 else 1, overflow = TextOverflow.Ellipsis)
-                note.second?.let { Text(it, fontSize = 14.sp, lineHeight = 16.sp, color = Yt.Page, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
+            // one sentence over two lines, as YouTube's; a Slovak name too long for them ("Pozrieť neskôr" at large text)
+            // gets a little smaller rather than cut
+            var size by remember(note) { mutableStateOf(14f) }
+            Text(
+                listOfNotNull(note.first, note.second).joinToString(" "), Modifier.weight(1f),
+                fontSize = size.sp, lineHeight = (size + 2).sp, color = Yt.Page, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (it.hasVisualOverflow && size > 11f) size -= 1f }
+            )
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier.height(40.dp).clip(RoundedCornerShape(50)).background(ChangePill).clickable(onClick = onButton).padding(horizontal = 18.dp),

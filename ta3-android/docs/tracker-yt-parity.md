@@ -28,7 +28,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 10 | YouTube page header and text colours | Haiku | research |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | research |
 | 12 | Notifications and a Shorts tab (user wants both; no Messages, no Comments) | Opus | research |
-| 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | spec written, implementing |
+| 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
 | 14 | A video opened by link: its page is bare (views, likes, date, related) | Sonnet | done |
@@ -466,6 +466,12 @@ YouTube (user allowed); unit tests green.
   15-ours-message.png, 15-ours-new-playlist.png, 15-ours-visibility.png, 15-ours-card-menu.png.
 - Not done here (Opus's check): the frame-by-frame recording of tick → message (screenshots show the sheet gone and the
   message up at ~1 s and gone by ~4.4 s); a real save to Pozrieť neskôr (not allowed for this agent).
+
+Checked by Opus 2026-12-21 on the phone (release build): sheet, dialog, visibility sheet and card menu match YouTube's
+pictures; a real save to Pozrieť neskôr from our page: the message rises at the same frames as YouTube's (34–39 of 30 fps
+vs 34–40) and is gone at 130 (YouTube 131); unticking keeps the sheet open, no message, as YouTube. Fix: the message cut
+"Pozrieť nesk…" at the phone's large text; it is now one sentence over two lines that shrinks a little (down to 11 sp)
+when it doesn't fit. Watch later checked in the YouTube app afterwards: 478 videos as before, Costa Rica not in it.
 
 ## 12 (old). Waiting for the user
 YouTube has Notifications, Messages (inbox), Comments and a Shorts tab; ours none. The user decides which we want; the rest goes

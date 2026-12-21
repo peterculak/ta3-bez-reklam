@@ -10,7 +10,7 @@
 14-ours-i-short-line.png d0f46644
 14a-letter-T.png ca4701bb
 15-ours-card-menu.png 364ca3eb
-15-ours-message.png 64dc4eda
+15-ours-message.png 40ed85ce
 15-ours-new-playlist.png 2092e1b4
 15-ours-save-sheet.png 052b88ee
 15-ours-visibility.png 108ba000
