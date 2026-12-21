@@ -205,6 +205,8 @@ internal class CardVideo {
     var opensSound by mutableStateOf(false)
     /** A finger is on its line. */
     var scrubbed by mutableStateOf(false)
+    /** Its stream was asked for again after it failed (a Short's often fails cold and plays a moment later). */
+    var tries by mutableStateOf(0)
 
     fun letGo() {
         player?.let { heldAt = if (over) 0 else it.currentPosition; it.release() }
@@ -448,7 +450,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         }
     }
     // the cards beside the one that plays have theirs loaded, standing at its first picture, so that it goes at once
-    LaunchedEffect(video, ready) {
+    LaunchedEffect(video, ready, video.tries) {
         if (!ready) {
             if (video.player == null) return@LaunchedEffect
             delay((if (inFront) Motion.GROW + 150L else 0L) + FADE_MS)
@@ -489,7 +491,10 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
             override fun onPlayerError(error: PlaybackException) {
                 AppLogger.e(TAG, "Card's video failed: ${error.message}")
                 if (tv != null) com.ta3.downloader.LiveTv.forget(tv) else PlayResolver.forget(episode)
-                if (video.player === p) { video.showing = false; video.over = true }
+                if (video.player !== p) return
+                // a tile's Short is asked for once more, with a fresh address; then it stays a picture
+                if (tile && video.tries == 0) { video.letGo(); video.tries = 1; return }
+                video.showing = false; video.over = true
             }
         })
         video.player = p

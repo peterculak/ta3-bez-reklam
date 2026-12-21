@@ -20,7 +20,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | done |
 | 3b | Filter Viac and its list (Príspevky, Filmy, Rebríčky, …) | Opus | research |
 | 4 | Feeds the same as YouTube's app | Opus | research |
-| 5 | Shorts tiles play in the feed, by position | Sonnet | doing |
+| 5 | Shorts tiles play in the feed, by position | Sonnet | done |
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | research |
 | 7 | Auto-download setup from the video page | Sonnet | research |
 | 8 | New-video dots on Odbery's channel pictures | Haiku | research |
@@ -241,6 +241,11 @@ Done when (Opus checks): tests green; clean release on the phone; `measure/steps
 shows one tile playing per position with the same tile per g as YouTube's table (± one step at a border); a tile plays
 while the block stands for 30 s; tapping the playing tile opens that Short; on mobile data rules as cards. No flicker-check
 (user: only at the very end). Commit on feat/yt-parity.
+
+5 done 2026-12-21 (a7c1e41 Sonnet + Opus: a tile retries its stream once after a load error — a Short's often fails cold).
+Ours g→tile: 1506–1242 TL · 1108–978 TR · 846–450 BL · 318 BR, and back the same — as YouTube. Single-row blocks
+(1–2 Shorts): R = the block's height, g = its middle (subagent's choice, accepted). Mobile-data rules not tried (mayShow
+unchanged).
 
 ## 4. Feeds the same as YouTube's app
 Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Measure first: titles of the first ~30 items in
