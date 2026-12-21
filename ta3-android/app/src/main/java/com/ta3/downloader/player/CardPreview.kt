@@ -680,7 +680,7 @@ internal fun ScrollWatcher() {
             val c = Playback.controllerOrNull()?.takeIf { it.isPlaying } ?: continue
             val item = c.currentMediaItem ?: continue
             if (Playback.isLive(item) || c.isCurrentMediaItemLive) continue
-            val episode = ScrollDownload.episodeAt(Playback.addressOf(item)) ?: continue
+            val episode = ScrollDownload.episodeAt(Playback.onlineEpisodeOf(item)?.url ?: Playback.addressOf(item)) ?: continue
             ScrollDownload.watched(context, episode, WATCH_TICK_MS)
         }
     }

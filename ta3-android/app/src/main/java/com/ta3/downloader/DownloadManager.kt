@@ -47,6 +47,15 @@ class DownloadManager(private val context: Context) {
         internal fun recordingKey(url: String): String =
             if (MarkizaScraper.isEpisodeUrl(url)) episodeIdOf(url).takeIf { it > 0 }?.let { "markiza:$it" } ?: url else url
 
+        /** The video of [episode] is among [registry]: a sound-only copy (an mp3 of the same recording) doesn't count. [want]: its file-name form. */
+        internal fun hasVideoIn(registry: List<DownloadedFile>, episode: Episode, want: String): Boolean {
+            val key = recordingKey(episode.url)
+            return registry.any {
+                it.localPath.endsWith(".mp4", ignoreCase = true) &&
+                    (recordingKey(it.episodeUrl) == key || (it.showName == episode.showName && File(it.localPath).nameWithoutExtension == want))
+            }
+        }
+
         /** After how many days an automatic download goes. */
         internal fun daysToKeep(entry: DownloadedFile, days: Int, videoDays: Int): Int =
             if (entry.localPath.endsWith(".mp4", ignoreCase = true)) videoDays else days
@@ -373,6 +382,9 @@ class DownloadManager(private val context: Context) {
                 .orEmpty().any { it.length() > 0 }
         }
     }
+
+    /** [episode]'s video is downloaded (see [hasVideoIn]). */
+    suspend fun hasVideo(episode: Episode): Boolean = hasVideoIn(loadRegistry(), episode, safeFileTitle(episode.title))
 
     suspend fun isDownloaded(episodeUrl: String): Boolean {
         val entry = loadRegistry().find { it.episodeUrl == episodeUrl } ?: return false

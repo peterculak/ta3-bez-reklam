@@ -127,10 +127,10 @@ internal object ScrollDownload {
         val key = DownloadManager.recordingKey(episode.url)
         val skip = scrollSkip(
             wanted = settings.scrollDownload, unmetered = OnWifi.isThere(context), roomy = manager.hasRoomForVideo(),
-            have = manager.isDownloaded(episode),
+            have = if (PlayResolver.isYoutube(episode)) manager.hasVideo(episode) else manager.isDownloaded(episode),
             running = DownloadStateTracker.activeDownloads.value.keys.any { DownloadManager.recordingKey(it) == key },
             forgotten = manager.loadDeletedUrls().any { DownloadManager.recordingKey(it) == key },
-            live = false, weekly = channelOf(episode.showName) === TyzdenChannel, today = settings.scrollToday()
+            live = false, weekly = channelOf(episode.showName) === TyzdenChannel && !PlayResolver.isYoutube(episode), today = settings.scrollToday()
         )
         if (skip != ScrollSkip.NONE) {
             AppLogger.d(TAG, "Watched, not downloaded ($skip): ${episode.title}")

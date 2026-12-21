@@ -348,8 +348,16 @@ object Playback {
         foundFiles = downloads
         if (!video.live && !video.short) FoundHistory.record(context, video)
         val file = com.ta3.downloader.SameRecording.find(video, downloads)?.takeIf { File(it.localPath).exists() }
-        start(context, listOf(file?.let(::itemFor) ?: foundItemFor(video)), 0)
+        start(context, listOf(file?.let { f -> itemFor(f, online = video.episode.takeIf { keepsOnline(f.localPath, video) }) } ?: foundItemFor(video)), 0)
     }
+
+    /**
+     * A YouTube video played from its sound-only download (the same recording's mp3, say) keeps the video as its online
+     * episode, so that its picture is shown over the sound ([VideoSwap]). A podcast opened from its own channel isn't one.
+     */
+    internal fun keepsOnline(localPath: String, video: com.ta3.downloader.FoundVideo): Boolean =
+        !video.live && com.ta3.downloader.PlayResolver.isYoutube(video.episode) &&
+            localPath.substringAfterLast('.').lowercase() in setOf("mp3", "m4a", "aac", "ogg", "opus")
 
     internal fun foundItemFor(v: com.ta3.downloader.FoundVideo): MediaItem {
         val item = pendingItemFor(v.episode)
@@ -420,6 +428,7 @@ object Playback {
         val ex = item.mediaMetadata.extras ?: return null
         val url = ex.getString(EXTRA_EPISODE)?.takeIf { it.startsWith("http") } ?: return null
         val show = ex.getString(EXTRA_SHOW).orEmpty()
+        ex.getString(EXTRA_ONLINE)?.let { return Episode(title = item.mediaMetadata.title?.toString() ?: "", date = "", url = it, showName = ex.getString(EXTRA_ONLINE_SHOW).orEmpty()) }
         if (com.ta3.downloader.channelOf(show)?.soundOnly == true) return null
         if (item.mediaId.endsWith(".mp3", ignoreCase = true)) return null
         return Episode(title = item.mediaMetadata.title?.toString() ?: "", date = "", url = url, showName = show)
@@ -535,7 +544,7 @@ object Playback {
         else -> null
     }
 
-    private fun itemFor(file: DownloadedFile): MediaItem = MediaItem.Builder()
+    private fun itemFor(file: DownloadedFile, online: Episode? = null): MediaItem = MediaItem.Builder()
         .setMediaId(File(file.localPath).absolutePath)
         .setUri(Uri.fromFile(File(file.localPath)))
         .setMediaMetadata(
@@ -549,6 +558,7 @@ object Playback {
                     putLong(EXTRA_SIZE, file.fileSizeBytes)
                     putString(EXTRA_SHOW, file.showName)
                     putString(EXTRA_EPISODE, file.episodeUrl)
+                    online?.let { putString(EXTRA_ONLINE, it.url); putString(EXTRA_ONLINE_SHOW, it.showName) }
                 })
                 .build()
         )
@@ -569,6 +579,9 @@ object Playback {
     private const val EXTRA_PENDING = "pending"
     /** The online episode a downloaded file came from (its page address), to fetch its picture ([VideoSwap]). */
     private const val EXTRA_EPISODE = "episode"
+    /** The YouTube video a sound-only file is played for, and its channel: its picture is shown over the sound. */
+    private const val EXTRA_ONLINE = "online"
+    private const val EXTRA_ONLINE_SHOW = "onlineShow"
     const val EXTRA_SHOW = "show"
     private const val EXTRA_DIRECT = "direct"
     /** A film: its picture stands in for the video until it is played ([showsPoster]). */

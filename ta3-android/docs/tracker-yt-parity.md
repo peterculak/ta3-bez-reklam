@@ -434,6 +434,16 @@ To do:
 Check: Odbery → the .týždeň video "Bezpečnostný radar…" (mp3 is on the phone) plays 60 s with its moving picture, untouched;
 the sound is the mp3's (the page's details are the download's); on Wi-Fi after 30 s its video download starts.
 
+Done (Sonnet 2026-12-21): (1) `Playback.playFound` puts the YouTube video on the item of its sound-only (mp3/m4a…) download as
+`EXTRA_ONLINE` (`keepsOnline`, only a YouTube video, not live); `onlineEpisodeOf` returns it first, so `VideoSwap` takes the
+card picture over. A podcast opened from Kanály → .týždeň carries no such extra and stays sound-only. `ScrollWatcher`
+(CardPreview.kt) counts the played item by its online episode. (2) `ScrollDownload.consider`: for a YouTube video `have` is
+`DownloadManager.hasVideo` (an .mp4 only, mp3 doesn't count) and the "weekly" skip no longer hits a YouTube video of .týždeň;
+`PlayResolver.hasPicture` is true for YouTube whatever the channel, so the worker downloads the video. Tests: SoundOnlyCopyTest.
+Phone (release, Wi-Fi): Odbery → "Bezpečnostný radar…" untouched shows the moving picture at 3/15/30/60 s, no "Iba zvuk"; the
+download started at ~30 s ("Watched for a while, downloads" + UI download START, network=WIFI). The .týždeň podcast from Kanály
+stays "Iba zvuk".
+
 ## 12. Notifications and a Shorts tab
 User decided 2026-12-21: YES to Notifications and a Shorts tab; NO to Messages and Comments (add those two to accepted.txt:
 `feature:*:Messages inbox | user: not wanted (2026-12-21)`, `feature:*:Comments | user: not wanted (2026-12-21)`).

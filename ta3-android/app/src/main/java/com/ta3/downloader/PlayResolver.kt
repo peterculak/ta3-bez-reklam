@@ -8,7 +8,7 @@ object PlayResolver {
             CustomChannelManager.known().any { it.name == episode.showName })
 
     /** Whether a download of it can have a picture; Prehraj.to's films are whole files anyway, on any network. */
-    fun hasPicture(episode: Episode): Boolean = channelOf(episode.showName)?.soundOnly != true &&
+    fun hasPicture(episode: Episode): Boolean = (isYoutube(episode) || channelOf(episode.showName)?.soundOnly != true) &&
         !com.ta3.downloader.player.Playback.isFilmKey(episode.url) && !com.ta3.downloader.player.Playback.isSeriesKey(episode.url)
 
     private class Found(val address: String, val at: Long)
