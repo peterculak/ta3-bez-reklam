@@ -511,6 +511,10 @@ and `ytFeeds` cache `ShortsTab` uses (network is already on IO inside `YouTubeLi
 Phone (release): docs/yt-parity/12c-ours-grid-domov-lit.png. Cold start (app swiped from recents, new pid, opened from launcher, 5 s, tap Shorts,
 540x1200 30 fps): tap shows in the bar at frame 37, the Short's picture is under the fading Domov at frame 38 (1 frame after), Domov gone by frame 40.
 
+Checked by Opus 2026-12-21 (d56a800): grid open → Domov lit; cold start, Shorts tapped: the Short under the fading Domov in the
+next frame, no spinner. Open: signed out, YouTube's Home feed is read with the sign-in only (`own = true`), so the prefetch and
+the Shorts tab fail there and show the retry (not tested; the user is signed in).
+
 ## 15. Save to playlists and create playlists
 User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →
 Save opens a sheet with Watch later, the playlists and New playlist. To research: the sheet's look and motion, youtube.com's
