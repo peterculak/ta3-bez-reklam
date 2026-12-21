@@ -36,8 +36,9 @@ data class YtChannelRef(val id: String, val name: String, val handle: String = "
 data class YtChannelInfo(val ref: YtChannelRef, val banner: String?, val subscribers: String?, val hasStreams: Boolean)
 
 /** The user's own lists of videos; both need the sign-in. */
-enum class YtFeed(val label: String, internal val browseId: String) {
-    HOME("Odporúčané", "FEwhat_to_watch"), SUBSCRIPTIONS("Odbery", "FEsubscriptions")
+enum class YtFeed(val label: String, internal val browseId: String, internal val chip: String? = null) {
+    HOME("Domov", "FEwhat_to_watch"), SUBSCRIPTIONS("Odbery", "FEsubscriptions"),
+    MUSIC("Hudba", "FEwhat_to_watch", "Music"), LIVE("Naživo", "FEwhat_to_watch", "Live"), PODCASTS("Podcasty", "FEwhat_to_watch", "Podcasts")
 }
 
 /** Who is signed in. */
@@ -85,7 +86,36 @@ object YouTubeLists {
         .followRedirects(false).build()
     private val gson = Gson()
 
-    suspend fun feed(feed: YtFeed): FoundPage = page(ask("browse", mapOf("browseId" to feed.browseId), own = true), own = true, channel = null)
+    /** The tokens of Home's filters (its chips) from the last read of Home's first page. */
+    @Volatile private var chips: Map<String, String> = emptyMap()
+
+    /** Whether [feed] can be read: not a filter, or one Home's last answer had. */
+    fun has(feed: YtFeed): Boolean = feed.chip == null || chips.containsKey(feed.chip)
+
+    suspend fun feed(feed: YtFeed): FoundPage {
+        val chip = feed.chip
+        if (chip == null) {
+            val answer = ask("browse", mapOf("browseId" to feed.browseId), own = true)
+            if (feed == YtFeed.HOME) chips = chipsIn(answer)
+            return page(answer, own = true, channel = null)
+        }
+        if (chips[chip] == null) feed(YtFeed.HOME)
+        val token = chips[chip] ?: return FoundPage(emptyList(), null)
+        val page = page(ask("browse", mapOf("continuation" to token), own = true), own = true, channel = null)
+        AppLogger.d(TAG, "Filter $chip: ${page.videos.size} videos on the first page, more=${page.more != null}")
+        return page
+    }
+
+    /** Home's filters: the chip's words → the token that reads its list; only chips that have one. */
+    internal fun chipsIn(answer: JsonElement): Map<String, String> {
+        val found = LinkedHashMap<String, String>()
+        for (c in all(answer, "chipCloudChipRenderer")) {
+            val label = c.at("text").words() ?: continue
+            val token = find(c, "continuationCommand")?.at("token")?.text ?: continue
+            found.putIfAbsent(label, token)
+        }
+        return found
+    }
 
     /** Every channel the user follows. */
     suspend fun subscriptions(): List<YtChannelRef> {

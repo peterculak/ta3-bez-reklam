@@ -36,9 +36,9 @@ import com.ta3.downloader.player.Playback
 import com.ta3.downloader.player.cardsPage
 import kotlinx.coroutines.launch
 
-/** YouTube's pills: the user's own two lists. The followed channels and what is downloaded live on Vy. */
+/** YouTube's pills: the user's own lists and Home's filters. The followed channels and what is downloaded live on Vy. */
 private enum class YtView(val feed: YtFeed) {
-    HOME(YtFeed.HOME), SUBSCRIPTIONS(YtFeed.SUBSCRIPTIONS)
+    HOME(YtFeed.HOME), SUBSCRIPTIONS(YtFeed.SUBSCRIPTIONS), MUSIC(YtFeed.MUSIC), LIVE(YtFeed.LIVE), PODCASTS(YtFeed.PODCASTS)
 }
 
 /** The cards' actions for videos of YouTube: the round picture opens the channel, ⋯ also sets up its downloading. */
@@ -73,6 +73,8 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
     LaunchedEffect(signedIn, view) {
         if (!signedIn) return@LaunchedEffect
         vm.loadYtFeed(view.feed)
+        // the filters' pills come from Home's answer
+        if (view != YtView.HOME) vm.loadYtFeed(YtFeed.HOME)
         vm.loadYtSubscriptions()
     }
     val lists = YtView.entries.associateWith { LocalScroll.current.list("youtube:${it.name}") }
@@ -122,7 +124,9 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
             Text("YouTube", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
             GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
         }) { row ->
-            items(YtView.entries, key = { it.name }) { v ->
+            // the filters Home's last answer had; read in the composition of the list that read it
+            val shown = YtView.entries.filter { state.ytFeeds[YtFeed.HOME]; YouTubeLists.has(it.feed) }
+            items(shown, key = { it.name }) { v ->
                 Pill(v.feed.label, view == v, { if (view == v) scope.launch { list.runToTop() } else view = v }, row, glass = true)
             }
         }

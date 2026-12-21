@@ -253,4 +253,19 @@ class YouTubeListsTest {
         assertTrue(next.videos.all { it.from?.name == "Marker" })
         println("LIVE streams=${YouTubeLists.videos(info.ref, YtPart.STREAMS).videos.size}")
     }
+
+    @Test fun homeFiltersHaveTheirTokens() {
+        val chips = YouTubeLists.chipsIn(saved("home_chips"))
+        assertEquals("TOKEN_1", chips["Podcasts"])
+        assertEquals("TOKEN_3", chips["Music"])
+        assertEquals("TOKEN_9", chips["Live"])
+        assertFalse("the chosen one has none", chips.containsKey("All"))
+        assertEquals(12, chips.size)
+    }
+
+    @Test fun filterPageGivesVideosAndTheNextPage() {
+        val page = saved("chip_page")
+        assertEquals(3, YouTubeLists.videosIn(page).size)
+        assertEquals("TOKEN_13", YouTubeLists.continuationIn(page))
+    }
 }

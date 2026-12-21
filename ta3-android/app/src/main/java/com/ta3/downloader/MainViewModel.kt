@@ -2110,6 +2110,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         setFeed(feed, now.copy(loading = true, error = null))
         ytJobs[feed] = viewModelScope.launch {
             try {
+                // a filter is read again from fresh tokens: Home's first page first, which feed() does when it has none
+                if (again && feed.chip != null) YouTubeLists.feed(YtFeed.HOME)
                 val page = if (again && feed == YtFeed.HOME && now.videos.isNotEmpty()) YouTubeLists.newRecommendations(now.videos) else YouTubeLists.feed(feed)
                 ytReadAt[feed] = System.currentTimeMillis()
                 if (page.more != null) ytMore[feed] = page.more else ytMore.remove(feed)
