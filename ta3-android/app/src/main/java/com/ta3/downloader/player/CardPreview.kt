@@ -127,7 +127,7 @@ internal class Takeover(
 }
 
 /** As the player's own way between the corner and its page (YouTube's, measured: [PlayerStage]). */
-private const val TAKEOVER_MS = 270
+private const val TAKEOVER_MS = 250
 /** The page is there, over the one left, well before the picture arrives. */
 internal const val TAKEOVER_PAGE_MS = 160
 

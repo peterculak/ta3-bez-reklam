@@ -366,6 +366,20 @@ the tap if anything delays it, duration ~270 ms, an easing whose way per frame i
 that moves together with the picture (title, page, fade) uses the same timing. Check: record ours the same way
 (screenrecord --size 540x1200, tap a card in Domov/YouTube, ffmpeg fps=30), run slide.py and list the way per frame.
 
+Done (Sonnet 2026-12-21): the open is CardPreview's takeover (player/CardPreview.kt, `t.way`); it was 350 ms on FastOutSlowIn.
+Now 250 ms on a new `Motion.Open` (cubic-bezier 0.1, 0.3, 0.75, 1 — ui/Motion.kt), fitted so that frames that land about half a
+frame into the movement (the first drawn frame has not moved yet) give YouTube's list. The page fade (160 ms) and the sheet that hangs
+on the picture follow `way`, so they stay with it; other transitions untouched. Start: the picture moves 3-4 frames after the tap
+(as YouTube's 4); the two-frame wait for the page is kept.
+Measured on the phone, release APK, Domov/YouTube, a card low on the screen (picture travel ~670 px of 1200), screenrecord 540x1200.
+The recording is variable-rate (~90 Hz), so the picture was tracked on the real frame times and read at 33 ms steps from the first
+moving frame (docs/measure/way2.py: `way2.py NAME TREF Y0 Y1 TA TB`; frames at the grid 30 fps repeat and skip frames):
+  YouTube: 0.16 0.29 0.44 0.60 0.74 0.86 0.95 1.00
+  ours   : 0.10 0.30 0.47 0.62 0.74 0.89 0.95 1.00   (250 ms; ends 232 ms after the first moving frame)
+Largest difference 0.06 (first frame, which depends on where the frame falls: one frame 11 ms later reads 0.17); all others <= 0.03.
+Earlier on 270 ms / bezier .55 .65 .8 1: 0.09 0.27 0.46 0.58 0.70 0.82 0.91 0.99 (later than YouTube by 0.04-0.05) — hence the shorter 250 ms.
+Not measured: the "lifts" open (card already playing in the corner/list) uses another path and is unchanged.
+
 ## 10. YouTube page header and text colours
 Ours shows a back arrow, a YouTube logo with the word and "YouTube" again; YouTube: logo only, at the left, and on its right
 messages, notifications and search. Channel names under the Subs row's pictures: white in YouTube (#F1F1F1), grey in ours
