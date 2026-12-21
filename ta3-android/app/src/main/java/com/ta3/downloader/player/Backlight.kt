@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -40,18 +41,18 @@ internal object Glow {
     const val ROWS = 24
     /** How far it shines over and under the picture on the dark screen, and on the page's sheet. */
     val REACH = 278.dp
-    val SHEET_REACH = 122.dp
+    val SHEET_REACH = 480.dp
 
     // how much is left of it on the way out, from the picture to the end of the reach
     private val DARK_AT = floatArrayOf(0f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1f)
     private val DARK = floatArrayOf(1f, 1f, 0.88f, 0.66f, 0.42f, 0.22f, 0.08f, 0f)
-    private val SHEET_AT = floatArrayOf(0f, 0.17f, 0.34f, 0.57f, 0.86f, 1f)
-    private val SHEET = floatArrayOf(1f, 0.86f, 0.68f, 0.43f, 0.12f, 0f)
+    private val SHEET_AT = floatArrayOf(0f, 0.55f, 0.75f, 0.9f, 1f)
+    private val SHEET = floatArrayOf(1f, 0.95f, 0.6f, 0.25f, 0f)
     private const val OVER = 0.34f
     private const val UNDER = 0.26f
-    private const val SHEET_STRENGTH = 0.42f
+    private const val SHEET_STRENGTH = 0.5f
     /** On the sheet colours come out stronger than greys. */
-    private const val SHEET_COLOUR = 1.4f
+    private const val SHEET_COLOUR = 1.2f
 
     private fun curve(x: Float, at: FloatArray, v: FloatArray): Float {
         val i = at.indexOfLast { it <= x }.coerceIn(0, at.size - 2)
@@ -100,11 +101,24 @@ internal object Glow {
 }
 
 /** The three pieces of one picture's light. */
-internal class Light(val over: ImageBitmap, val under: ImageBitmap, val sheet: ImageBitmap) {
+internal class Light(private val px: Array<IntArray>) {
+    val over = image(px[0])
+    val under = image(px[1])
+    val sheet = image(px[2])
+
     companion object {
-        fun of(picture: IntArray) = Light(
-            image(Glow.of(picture, up = true)), image(Glow.of(picture, up = false)), image(Glow.of(picture, up = false, sheet = true))
-        )
+        fun of(picture: IntArray) = Light(arrayOf(Glow.of(picture, up = true), Glow.of(picture, up = false), Glow.of(picture, up = false, sheet = true)))
+
+        /** What shows when [a] has been blended [t] of the way into [b]. */
+        fun mix(a: Light, b: Light, t: Float) = Light(Array(3) { k ->
+            IntArray(a.px[k].size) { i ->
+                val p = a.px[k][i]; val q = b.px[k][i]
+                var o = 255 shl 24
+                for (sh in intArrayOf(16, 8, 0)) { val x = p shr sh and 255; val y = q shr sh and 255; o = o or ((x + (y - x) * t).roundToInt() shl sh) }
+                o
+            }
+        })
+
         private fun image(px: IntArray) = Bitmap.createBitmap(px, Glow.COLS, Glow.ROWS, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 }
@@ -117,7 +131,9 @@ internal class Backlight {
     private val way = Animatable(1f)
 
     suspend fun change(to: Light?) {
-        before = now
+        // a change that comes while one is running starts from where the glow is now
+        val a = now; val b = before; val t = way.value
+        before = if (a != null && b != null && t < 1f) Light.mix(b, a, t) else a
         way.snapTo(0f)
         now = to
         way.animateTo(1f, tween(CHANGE_MS, easing = LinearEasing))
@@ -156,12 +172,15 @@ internal fun rememberBacklight(picture: String?, live: Boolean, frame: () -> Bit
     LaunchedEffect(live, picture) {
         if (!live) return@LaunchedEffect
         delay(FIRST_FRAME_MS)
+        // a change is blended while the next frame is waited for: the rhythm is the frame's, not frame + blend
+        var running: kotlinx.coroutines.Job? = null
         while (true) {
             val b = grab()
             if (b != null) {
                 val px = IntArray(Glow.W * Glow.H).also { b.getPixels(it, 0, Glow.W, 0, 0, Glow.W, Glow.H) }
                 b.recycle()
-                light.change(withContext(Dispatchers.Default) { Light.of(px) })
+                running?.cancel()
+                running = launch { light.change(withContext(Dispatchers.Default) { Light.of(px) }) }
             }
             delay(FRAME_EVERY_MS)
         }
@@ -180,6 +199,6 @@ private suspend fun small(context: Context, address: String): IntArray? = try {
     }
 } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-private const val CHANGE_MS = 900
+private const val CHANGE_MS = 250
 private const val FIRST_FRAME_MS = 600L
-private const val FRAME_EVERY_MS = 10_000L
+private const val FRAME_EVERY_MS = 570L

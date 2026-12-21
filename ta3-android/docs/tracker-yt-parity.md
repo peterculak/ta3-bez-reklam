@@ -740,6 +740,18 @@ doesn't drop frames (adb shell dumpsys gfxinfo com.ta3.downloader before/after).
 Check: run `gap.py run glow` (cd .claude/skills/yt-gap; ~/.cache/ta3-flicker/venv/bin/python gap.py run glow): rate, fade,
 follows and reach within 20 % of YouTube's; report its numbers.
 
+### 16 (done, Sonnet 2026-12-21, not fully converged)
+Changed in player/Backlight.kt: `FRAME_EVERY_MS` 10 000 → 570, `CHANGE_MS` 900 → 250, a change that arrives mid-blend starts from
+the blended colour now (`Light.mix`), the loop no longer waits for the blend (`launch`, else period = 570 + 250), `Glow.SHEET_REACH`
+122 → 480 dp, sheet curve (0 .17 .34 .57 .86 1 / 1 .86 .68 .43 .12 0) → (0 .55 .75 .9 1 / 1 .95 .6 .25 0), `SHEET_STRENGTH` 0.42 → 0.5,
+`SHEET_COLOUR` 1.4 → 1.2. The glow under the picture on the page is the sheet's, so `UNDER`/`REACH` (cinema mode only) are unchanged.
+GlowTest's blue-studio numbers updated (they were for the old strength). Gap checker `glow` (ours vs YouTube; YouTube itself varies
+between runs: reach 237–480 dp, change 233–367 ms, 10–14 changes per 10 s), last run 20261221-211733:
+rate 8.5 vs 12.8 per 10 s (every 0.60 vs 0.57 s; the run before 11.3 vs 13.7), fade 267 vs 267 ms, follows 0.72 vs 0.84, reach 424 vs 355 dp
+(earlier runs 417–431 vs 237–480), above: tinted both. Not within 20 % in every run: colour strength (0.45–1.3 vs 0.82) and lightness
+(0.28–0.66 vs 0.38) swing between runs with the video's position, so they could not be tuned; follows dropped to 0.45 once.
+gfxinfo (Costa Rica playing 30 s on its page, release): before 1.21 % janky (23 of 1902), after 1.47–1.97 % (29–42 of ~2000–2140).
+
 ## 17. Shorts never run out
 User 2026-12-21: "i want shorts also work same way … have same feeds in them; yesterday i run out of short movies quite quick".
 This replaces the user's earlier choice (2026-12-19: after a block's last Short come the next block's): YouTube's way now.
