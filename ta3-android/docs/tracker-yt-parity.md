@@ -25,7 +25,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 7 | Auto-download setup from the video page | Opus | done (in 6) |
 | 8 | New-video dots on Odbery's channel pictures | Haiku | research |
 | 9 | Opening a video: motion | Sonnet | ready |
-| 10 | YouTube page header and text colours | Sonnet | ready |
+| 10 | YouTube page header and text colours | Sonnet | done |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | ready |
 | 12 | Notifications and a Shorts tab (user wants both; no Messages, no Comments) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
@@ -385,6 +385,8 @@ Done (Sonnet 2026-12-21): YouTubeHome's header is now only the existing logo_you
 37.4 dp high, placed so the red box starts at 16 dp), search in the right-most 48 dp cell, no back arrow, no words; Odbery
 names Yt.Light (#F1F1F1). Measured on the phone (R>200,G<60,B<70 — the picture's red is #EA333D, so B<60 finds nothing):
 ours x 46–126, y 169–224, YouTube x 46–128, y 169–224. Pictures: 10-ours-header-after.png, 10-ours-subs-names.png.
+
+Checked by Opus 2026-12-21: header and Odbery names match YouTube's pictures. Left: our logo drawable's red is #EA333D, YouTube's #FF0033 (polish).
 
 ## 11. "Iba zvuk" turns on by itself
 In the glow recording of 2026-12-21 our page switched a playing video (.týždeň podcast) to "Iba zvuk" after about 5 s with
