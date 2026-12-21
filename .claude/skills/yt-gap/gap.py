@@ -167,6 +167,7 @@ class Runner:
                 y = int(args[1]); way = (way[0], y if args[0] in ('left', 'right') else way[1], way[2], y if args[0] in ('left', 'right') else way[3])
             sh('input swipe %d %d %d %d %s' % (*way, args[2] if len(args) > 2 else 400))
         elif cmd == 'back': sh('input keyevent 4')
+        elif cmd == 'pause': sh('input keyevent 85'); time.sleep(1)   # a playing video can't be read; paused, its buttons can
         elif cmd == 'skipads':   # YouTube's adverts before a video: skip them when it allows, else wait them out
             end = time.time() + (float(args[0]) if args else 60)
             while time.time() < end:
@@ -257,6 +258,11 @@ def flows():
         name, side = head.split()
         fl.setdefault(name, {})[side] = steps.strip()
     return fl
+
+def linked_snaps():
+    """Names of the snaps of flows that open the same video in both apps (a `link` step)."""
+    return {w[1] for fl in flows().values() for steps in fl.values() if re.search(r'(^|;)\s*link\b', steps)
+            for w in (shlex.split(x) for x in split_steps(steps)) if w and w[0] == 'snap'}
 
 # ─── comparing ────────────────────────────────────────────────────────────────
 
@@ -435,14 +441,12 @@ def icon_mismatches(name, ynodes, onodes, yi, oi, dp, W, out):
     return found
 
 def circles(img, dp):
-    """Round pictures: [(x, y, r, colours)] in pixels. A circle where 90 % of 32 points just outside it (r + 2 dp) are the page's
-    colour and 90 % of 32 just inside (r - 2 dp) are not; the biggest per place wins. colours = distinct colours of the disc at 4 bits a channel."""
+    """Round pictures: [(x, y, r, disc)] in pixels (disc = the picture inside r - 2 dp, 16x16 grey). A circle where 90 % of 32 points
+    just outside it (r + 2 dp) agree with each other (within ΔE 6 of their median) and 90 % of 32 just inside (r - 2 dp) don't agree
+    with that ring; the biggest per place wins."""
     a = np.asarray(img.convert('RGB'))
     h, w = a.shape[:2]
-    q = a.reshape(-1, 3)[::7] // 4
-    colours, counts = np.unique(q, axis=0, return_counts=True)
-    page = colours[counts.argmax()] * 4 + 2   # the page's most common colour
-    bg = np.linalg.norm(lab(a) - lab(page), axis=-1) < 4
+    L = lab(a)
     gy, gx = np.mgrid[128:h:8, 0:w:8]
     ang = np.linspace(0, 2 * np.pi, 32, endpoint=False)
     found = []
@@ -450,36 +454,47 @@ def circles(img, dp):
         ro, ri = r + 2 * dp, max(r - 2 * dp, 1)
         ok = (gy >= ro) & (gy < h - ro) & (gx >= ro) & (gx < w - ro)
         ys, xs = gy[ok], gx[ok]
-        out_ = bg[(ys[:, None] + ro * np.sin(ang)).round().astype(int), (xs[:, None] + ro * np.cos(ang)).round().astype(int)].mean(1) >= 0.9
-        inn = (~bg[(ys[:, None] + ri * np.sin(ang)).round().astype(int), (xs[:, None] + ri * np.cos(ang)).round().astype(int)]).mean(1) >= 0.9
+        ring = L[(ys[:, None] + ro * np.sin(ang)).round().astype(int), (xs[:, None] + ro * np.cos(ang)).round().astype(int)]
+        med = np.median(ring, axis=1)
+        out_ = (np.linalg.norm(ring - med[:, None], axis=-1) < 6).mean(1) >= 0.9
+        inn = L[(ys[:, None] + ri * np.sin(ang)).round().astype(int), (xs[:, None] + ri * np.cos(ang)).round().astype(int)]
+        inn = (np.linalg.norm(inn - med[:, None], axis=-1) >= 6).mean(1) >= 0.9
         found += [(int(x), int(y), float(r)) for x, y in zip(xs[out_ & inn], ys[out_ & inn])]
     keep = []
     for x, y, r in sorted(found, key=lambda c: -c[2]):
         if not any(np.hypot(x - k[0], y - k[1]) < max(r, k[2]) for k in keep): keep.append((x, y, r))
+    g = img.convert('L')
     res = []
     for x, y, r in keep:
-        yy, xx = np.mgrid[max(0, int(y - r)):min(h, int(y + r) + 1), max(0, int(x - r)):min(w, int(x + r) + 1)]
-        disc = a[yy, xx][np.hypot(yy - y, xx - x) <= r - 2 * dp] // 16
-        res.append((x, y, r, len({tuple(c) for c in disc})))
+        q = int(r - 2 * dp)
+        res.append((x, y, r, np.asarray(g.crop((x - q, y - q, x + q, y + q)).resize((16, 16), Image.BILINEAR), float)))
     return res
 
+def corr(p, q):
+    """Correlation of two 16x16 pictures; 0 when one is flat."""
+    p, q = p - p.mean(), q - q.mean()
+    d = np.sqrt((p * p).sum() * (q * q).sum())
+    return float((p * q).sum() / d) if d > 1e-6 else 0.0
+
 def placeholders(name, yi, oi, dp, out):
-    """Ours' round pictures with fewer than 6 colours (a letter or plain circle) where YouTube, within 40 dp, shows one with 6 or more."""
-    yc = circles(yi, dp)
+    """In a snap of a flow that opens the same video in both apps: each round picture of YouTube's needs one of ours within 40 dp
+    whose disc correlates >= 0.6 with it (at 16x16 grey); else ours shows a stand-in."""
+    oc = circles(oi, dp)
     found = []
-    for x, y, r, n in circles(oi, dp):
-        if n >= 6: continue
-        near = [c for c in yc if np.hypot(c[0] - x, c[1] - y) <= 40 * dp and c[3] >= 6]
-        if near:
-            pic = None
-            if out:
-                pic = f'placeholder-{name}-{x},{y}.png'
-                s = int(2 * 36 * dp); im = Image.new('RGB', (2 * s + 8, s), (60, 60, 60))
-                for i, (img_, cx, cy) in enumerate(((yi, near[0][0], near[0][1]), (oi, x, y))):
-                    im.paste(img_.convert('RGB').crop((cx - s // 2, cy - s // 2, cx + s // 2, cy + s // 2)), (i * (s + 8), 0))
-                im.save(out / pic)
-            found.append({'kind': 'placeholder', 'id': f'placeholder:{name}:{x},{y}', 'screen': name, 'pic': pic,
-                          'what': f'Ours shows a stand-in ({n} colours) where YouTube shows a picture ({near[0][3]} colours), at y {y} (YouTube left, ours right)'})
+    for x, y, r, d in circles(yi, dp):
+        near = [(corr(d, c[3]), c) for c in oc if np.hypot(c[0] - x, c[1] - y) <= 40 * dp]
+        best = max(near, key=lambda t: t[0], default=None)
+        if best and best[0] >= 0.6: continue
+        ox, oy = (best[1][0], best[1][1]) if best else (x, y)
+        pic = None
+        if out:
+            pic = f'placeholder-{name}-{x},{y}.png'
+            s = int(2 * 36 * dp); im = Image.new('RGB', (2 * s + 8, s), (60, 60, 60))
+            for i, (img_, cx, cy) in enumerate(((yi, x, y), (oi, ox, oy))):
+                im.paste(img_.convert('RGB').crop((cx - s // 2, cy - s // 2, cx + s // 2, cy + s // 2)), (i * (s + 8), 0))
+            im.save(out / pic)
+        found.append({'kind': 'placeholder', 'id': f'placeholder:{name}:{x},{y}', 'screen': name, 'pic': pic,
+                      'what': f"Ours shows " + (f'a stand-in (correlation {best[0]:.2f})' if best else 'no round picture') + f" where YouTube shows a picture, at y {y} (YouTube left, ours right)"})
     return found
 
 def compare_snap(name, yt, ours, imgs, dp, W, out=None):
@@ -510,7 +525,7 @@ def compare_snap(name, yt, ours, imgs, dp, W, out=None):
 
     # icons and stand-in pictures
     found += icon_mismatches(name, ynodes, onodes, yi, oi, dp, W, out)
-    found += placeholders(name, yi, oi, dp, out)
+    if name in linked_snaps(): found += placeholders(name, yi, oi, dp, out)
 
     # colours of plain surfaces
     yi, oi = masked(yi, yt), masked(oi, ours)

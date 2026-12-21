@@ -1,5 +1,5 @@
 # name side | steps. Sides: yt = the YouTube app (English), ours = our app. Both start fresh with `start`.
-# Steps: start [seconds]; tap 'text' (the phone's reading first, then text recognition); tapre 'regex' [min y]; xy X Y;
+# Steps: start [seconds]; pause (play/pause key, then 1 s: a paused video's screen can be read); tap 'text' (the phone's reading first, then text recognition); tapre 'regex' [min y]; xy X Y;
 # link URL (opens a video in the side's own app); toshorts (to the Shorts block, its row gap at y 1512); drag X1 Y1 X2 Y2 MS; skipads;
 # swipe up|down|left|right [y] [ms]; back; wait S; expect 'text'; snap NAME [feed]; rec NAME ... endrec [seconds after].
 # `snap` pairs screens of the same name; `feed` also compares the videos listed. `rec`..`endrec` pairs are compared as motion.
@@ -30,6 +30,7 @@ shorts yt | start; wait 2; toshorts; rec shorts1; endrec 8; drag 540 1500 540 12
 shorts ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 4; toshorts; rec shorts1; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts2; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts3; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts4; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts5; endrec 8
 you yt | start; tap 'You' bottom; wait 3; snap you; swipe up; wait 1.5; snap you2
 you ours | start; xy 972 2262; wait 2; snap you; swipe up; wait 1.5; snap you2
+# YouTube's Save is a bookmark with no text: its description is 'Save to playlist'. Only snapped, never tapped in the sheet.
 # ours has no Uložiť: this flow is meant to report it as missing
-save yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; tap 'Save' middle; wait 2; snap save
+save yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; pause; tap 'Save to playlist' middle; wait 2; snap save
 save ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 3; tap 'Uložiť' middle; wait 2; snap save
