@@ -171,8 +171,13 @@ internal fun FollowedRow(channels: List<YtChannelRef>, onAll: () -> Unit, onOpen
             }
         }
     }
-    Text("Všetky", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onAll).padding(horizontal = 14.dp, vertical = 12.dp))
+    AllLink(onAll)
 }
+
+/** The blue "Všetky" at the right of a row: opens the whole list. */
+@Composable
+internal fun AllLink(onClick: () -> Unit) =
+    Text("Všetky", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp))
 
 /** Every channel the user follows, to open one or set up its downloading. */
 internal fun LazyListScope.followed(state: UiState, vm: MainViewModel, filter: String, onFilter: (String) -> Unit) {

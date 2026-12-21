@@ -3,6 +3,12 @@
 10-ours-subs-names.png 00f7d8d7
 10-yt-header.png 09a31935
 10-yt-subs-names.png e676df10
+12a-ours-back-from-grid.png e1b8030d
+12a-ours-bar-home.png 88c1f225
+12a-ours-nazivo-grid.png 3541c510
+12a-ours-shorts-next.png 80b8dc23
+12a-ours-shorts-tab.png e592523e
+12a-ours-tap-frames.png f7f75e43
 12a-yt-shorts-open-frames.png 26b59fa6
 12a-yt-shorts-tab.png 6b36a102
 14-lines-yt-yt-ours.png 3723e9aa

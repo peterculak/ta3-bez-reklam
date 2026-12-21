@@ -402,12 +402,14 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
         val opens = screen.page != null && viewModel.intoShow || opensChannel
         val closes = screen.page == null && before.screen.page != null && sameTab && screen.channel == before.screen.channel || closesChannel
         val fresh = top == null
+        // the Shorts tab shows its Short at once under the page it came from, which fades out over it
+        val underOthers = screen.dest == Dest.SHORTS && !covered
         if (top == null) {
-            top = Layer(screen, Frame(latest, viewModel), 0f, layers.maxOf { it.z } + 1f)
+            top = Layer(screen, Frame(latest, viewModel), 0f, if (underOthers) layers.minOf { it.z } - 1f else layers.maxOf { it.z } + 1f)
             top.placed = !covered && (opens || closes)
             layers.add(top)
             withFrameNanos { }   // built and measured, unseen
-        } else if (top.shown == 0f) { top.z = layers.maxOf { it.z } + 1f; top.placed = !covered && opens }
+        } else if (top.shown == 0f) { top.z = if (underOthers) layers.minOf { it.z } - 1f else layers.maxOf { it.z } + 1f; top.placed = !covered && opens }
         val blended = top
         if (blended.placed && blended.shown == 0f) withFrameNanos {
             if (!fresh && blended.pictures.page?.seen != true) return@withFrameNanos
@@ -424,6 +426,7 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
             }
         }
         target = blended
+        if (underOthers) blended.shown = 1f
         // left again before they were done: what is above goes away from where it is
         val above = layers.filter { it.z > blended.z && it.shown > 0f }
         fun snap() { blended.shown = 1f; above.forEach { it.shown = 0f } }
@@ -530,6 +533,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             )
         }
         Dest.NAZIVO -> NazivoScreen(state, viewModel, pad)
+        Dest.SHORTS -> com.ta3.downloader.player.ShortsTab(state, viewModel)
         Dest.VY -> VyScreen(state, viewModel, pad)
         Dest.SEARCH -> SearchScreen(state, viewModel, pad, onYouTube = state.searchOnYouTube)
         Dest.SETTINGS -> Column(pad) {
@@ -583,7 +587,7 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
     val items = listOf(
         Triple(Dest.HOME, "Domov", YtIcons.Home to YtIcons.HomeOn),
         Triple(Dest.CHANNELS, "Kanály", YtIcons.Tv to YtIcons.TvOn),
-        Triple(Dest.NAZIVO, "Naživo", YtIcons.Live to YtIcons.LiveOn),
+        Triple(Dest.SHORTS, "Shorts", YtIcons.Shorts to YtIcons.ShortsOn),
         Triple(Dest.DOWNLOADED, "Stiahnuté", YtIcons.Download to YtIcons.Download),
         Triple(Dest.VY, "Vy", YtIcons.Person to YtIcons.PersonOn)
     )

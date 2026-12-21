@@ -133,13 +133,17 @@ object ShortsPage {
     var leaving by mutableStateOf(false)
         private set
     val open get() = opened != null && !leaving
+    /** The Shorts tab is on show. */
+    var inTab by mutableStateOf(false)
+    /** A Short plays: over a page, or in the tab. */
+    val playing get() = open || inTab
 
     /** The dot on the line of the Short that plays: where it is across the screen and how large, both in px; 0 = none. */
     internal var dotAt: () -> Float = { 0f }
     internal var dotSize by mutableStateOf<() -> Float>({ 0f })
     /** The line lies on the tabs' upper edge, so the lower half of its dot is drawn by them. */
     fun DrawScope.dotOnTabs() {
-        val r = if (open) dotSize() else 0f
+        val r = if (playing) dotSize() else 0f
         if (r > 0f) drawCircle(Yt.Red, r, Offset(dotAt(), -1.dp.toPx()))
     }
 
@@ -230,6 +234,40 @@ internal fun ShortsHost(state: UiState, vm: MainViewModel, bottomBar: Dp) {
                 // the arrow is to be seen on a white picture too
                 Box(Modifier.fillMaxWidth().height(88.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
                 GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", Modifier.padding(start = 4.dp), size = 48.dp) { ShortsPage.close() }
+            }
+        }
+    }
+}
+
+/**
+ * The Shorts tab of the bottom bar: the same pages as [ShortsHost] gives, but as a screen of their own above the bar (nothing opens
+ * or closes them). It starts on the first Short of YouTube Home's Shorts block, then goes on with YouTube's endless list. A hidden tab
+ * pauses its Short and finds it again where it was.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ShortsTab(state: UiState, vm: MainViewModel) {
+    val shown = com.ta3.downloader.ui.LocalScreenShown.current
+    val feed = state.ytFeeds[YtFeed.HOME]
+    LaunchedEffect(shown) {
+        if (!shown) return@LaunchedEffect
+        Playback.controllerOrNull()?.pause()
+        vm.loadYtFeed(YtFeed.HOME)
+    }
+    DisposableEffect(shown) {
+        if (shown) ShortsPage.inTab = true
+        onDispose { if (shown) ShortsPage.inTab = false }
+    }
+    val found = shortsIn(feed?.videos.orEmpty())
+    // the first one is chosen once: a feed read again doesn't change which Short the tab is on
+    val first = remember(found.isEmpty()) { found.firstOrNull { it.sequence != null } ?: found.firstOrNull() }
+    val top = with(LocalDensity.current) { WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp() }
+    Box(Modifier.fillMaxSize().padding(bottom = com.ta3.downloader.ui.LocalBottomBar.current).background(Color.Black).padding(top = top).clipToBounds()) {
+        when {
+            first != null -> key(first.episode.url) { Pages(ShortsPage.Opened(first, YtFeed.HOME), state, vm) }
+            feed == null || feed.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(40.dp), color = Color.White, strokeWidth = 3.dp)
+            else -> Box(Modifier.align(Alignment.Center)) {
+                com.ta3.downloader.ui.Empty("Shorts sa nepodarilo načítať", feed.error ?: "YouTube teraz nedal žiadne Shorts.") { vm.loadYtFeed(YtFeed.HOME, again = true) }
             }
         }
     }
@@ -361,7 +399,7 @@ private fun ShortPage(v: FoundVideo, from: Int, still: () -> Boolean, state: UiS
     }
 
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val plays = front && !paused && ShortsPage.open && lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    val plays = front && !paused && ShortsPage.playing && lifecycle.isAtLeast(Lifecycle.State.STARTED)
     LaunchedEffect(player, plays, front) {
         val p = player ?: return@LaunchedEffect
         if (plays) {
@@ -481,7 +519,7 @@ private fun BoxScope.ShortLine(p: ExoPlayer, front: Boolean, paused: Boolean, st
     val tell by rememberUpdatedState(onScrub)
     val density = LocalDensity.current
     var wide by remember { mutableIntStateOf(0) }
-    DisposableEffect(p, front) {
+    DisposableEffect(p, front, ShortsPage.inTab) {
         val size = { if (still()) dot * density.density else 0f }
         if (front) { ShortsPage.dotAt = { wide * (finger ?: at) }; ShortsPage.dotSize = size }
         onDispose { if (ShortsPage.dotSize === size) ShortsPage.dotSize = { 0f } }

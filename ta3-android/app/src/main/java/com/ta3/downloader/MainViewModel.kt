@@ -233,7 +233,7 @@ object VyPage {
 data class YtPage(val key: String, val ref: YtChannelRef, val info: YtChannelInfo? = null, val part: YtPart = YtPart.VIDEOS, val found: FoundResults = FoundResults(loading = true))
 
 /** The bottom bar's places. */
-enum class Dest { HOME, CHANNELS, NAZIVO, DOWNLOADED, SEARCH, SETTINGS, VY }
+enum class Dest { HOME, CHANNELS, SHORTS, NAZIVO, DOWNLOADED, SEARCH, SETTINGS, VY }
 
 /** One show of a channel, whatever the source: its key (Episode.showName) and its name on screen. */
 data class ShowRef(val channel: Tab, val name: String, val title: String)

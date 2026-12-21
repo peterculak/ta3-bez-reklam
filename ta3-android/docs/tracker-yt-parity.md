@@ -27,7 +27,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 9 | Opening a video: motion | Sonnet | done |
 | 10 | YouTube page header and text colours | Sonnet | done |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | done |
-| 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | doing |
+| 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done, Opus to check |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
@@ -476,6 +476,17 @@ To do:
    before (deep links, notifications, "Naživo" buttons) still reaches the grid or live playback.
 Check: phone screenshots of the bar (both states), the Shorts tab, Domov's heading and the grid opened from it; a recording of
 tapping the Shorts tab (picture within 2 frames, fade ~6 frames); back from the grid; unit tests green.
+
+12a done 2026-12-21 (Sonnet; Opus to check): bar Domov · Kanály · Shorts · Stiahnuté · Vy (YtIcons.Shorts/ShortsOn, Material's Shorts mark).
+`Dest.SHORTS` shows `ShortsTab` (player/Shorts.kt): the same `Pages` as the overlay, as a screen above the bar; first Short of YouTube Home's
+Shorts block (one with a `sequence`), then the endless list; hidden = paused (`ShortsPage.inTab`/`playing`), coming back resumes the same Short.
+No Shorts: "Shorts sa nepodarilo načítať" + "Skúsiť znova". Motion: in `Screens` the Shorts layer goes *under* the others at once
+(shown = 1, z below) and the old page fades out over it with the usual blend. Domov: `HomeLiveCard` has a heading row "Naživo" + blue
+`AllLink` ("Všetky", extracted from YouTubeHome's FollowedRow); it opens `Dest.NAZIVO` (kept, off the bar) with the usual back to Domov.
+Dest.NAZIVO had no other users (no deep links/notifications); channel pages' "Naživo" button and Domov's card play via `Playback.playLive`, untouched.
+Phone (release): docs/yt-parity/12a-ours-*.png (bar-home, shorts-tab, shorts-next, nazivo-grid, back-from-grid, tap-frames). Recording of the
+tap (30 fps, 540x1200): last Domov frame 46, the Short's picture is under it from frame 47, the page is gone by frame 50 (fade 3–4 frames;
+YouTube 6). First open with no Home feed read yet shows a spinner on black until the feed arrives (~1–3 s).
 
 ## 15. Save to playlists and create playlists
 User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →

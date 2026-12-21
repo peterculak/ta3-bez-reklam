@@ -65,6 +65,10 @@ object YtIcons {
     private const val WAVES = "M7.6 8.2 A5.6 5.6 0 0 0 7.6 15.8 M16.4 8.2 A5.6 5.6 0 0 1 16.4 15.8 M4.6 5.4 A9.6 9.6 0 0 0 4.6 18.6 M19.4 5.4 A9.6 9.6 0 0 1 19.4 18.6"
     val Live by icon("live", "$WAVES M13.6 12 A1.6 1.6 0 1 1 10.4 12 A1.6 1.6 0 1 1 13.6 12 Z")
     val LiveOn by icon("live on", WAVES, "M14.4 12 A2.4 2.4 0 1 1 9.6 12 A2.4 2.4 0 1 1 14.4 12 Z")
+    /** YouTube's Shorts mark: two turned ribbons round a play triangle (outline when not chosen, filled when chosen). */
+    private const val SHORTS = "M17.77 10.32 L16.57 9.82 L18 9.06 C19.84 8.1 20.53 5.83 19.56 4 C18.59 2.17 16.32 1.47 14.49 2.44 L6 6.94 C4.71 7.62 3.93 8.98 4 10.43 C4.07 11.85 4.93 13.1 6.22 13.68 C6.25 13.69 7.42 14.18 7.42 14.18 L6 14.93 C4.17 15.9 3.47 18.17 4.44 20 C5.41 21.83 7.68 22.53 9.51 21.56 L18.01 17.06 C19.3 16.38 20.07 15.02 20 13.57 C19.93 12.15 19.06 10.89 17.77 10.32 Z M10 14.65 V9.35 L15 12 Z"
+    val Shorts by icon("shorts", SHORTS, line = 1.5f)
+    val ShortsOn by icon("shorts on", solid = SHORTS, line = 0.6f, evenOdd = true)
     val Settings by icon("settings", "$wheel $HUB")
     val SettingsOn by icon("settings on", solid = "$wheel M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12 Z", evenOdd = true)
 
