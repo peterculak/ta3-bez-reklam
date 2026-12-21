@@ -386,7 +386,8 @@ ours within 2 frames of YouTube's. REAL subscribe + unsubscribe of Jacob + Katie
 YouTube app (user's go). Pill only under PlayerStageHost (not PlayerPageHost files from Stiahnuté/Hľadať, not PlayerActivity).
 User checked on the phone 2026-12-21: subscribing, setting up downloads and cancelling all work.
 User decided 2026-12-21: Zrušiť odber also stops the channel's download rules (toast "Odber zrušený, sťahovanie
-zastavené"), only after YouTube confirmed the unsubscribe. In MainViewModel.setYtSubscribed (Opus), went into f7f2c62; real-subscribe phone check pending (ask the user).
+zastavené"), only after YouTube confirmed the unsubscribe. In MainViewModel.setYtSubscribed (Opus), went into f7f2c62; checked on the phone 2026-12-21 with the user's go: a leftover Jacob + Katie rule was
+stopped by Zrušiť odber (toast shown), re-subscribing offered "Sťahovať nové videá", left unsubscribed (YouTube app agrees).
 Open for the user: plain bell vs YouTube's bell-off; the pill's download arrow next to the video's own download button.
 
 ## 14 (spec). Views, likes and date under the title; the list under a video opened alone
