@@ -30,10 +30,10 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | done |
-| 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Opus | research |
+| 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | ready |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
-| 16 | The glow under the video behaves like YouTube's | Opus | research |
+| 16 | The glow under the video behaves like YouTube's | Sonnet | doing |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
 | 14 | A video opened by link: its page is bare (views, likes, date, related) | Sonnet | done |
 | 14a | Channel pictures instead of letters; channel name once (video page + list under it) | Sonnet | done |
@@ -721,6 +721,25 @@ every 0.6 s, each change 233 ms, colour strength 0.83 of the picture's, lightnes
 (`player/Backlight.kt`) doesn't follow (0.33), changes about every 11 s, each change 883 ms, strength 0.46, lightness 0.21.
 To research before the spec: how often YouTube samples the frame, and whether its fade is linear.
 
+### 16 (spec, Opus 2026-12-21)
+Measured again (gap checker `glow`, run 20261221-203411, Costa Rica video both sides; 16-glow-yt-ours.png):
+| | YouTube | ours (player/Backlight.kt) |
+|---|---|---|
+| new colour from the picture | every ~0.57 s (11.4 per 10 s) | every 10 s (`FRAME_EVERY_MS` 10 000) |
+| one change | ~250 ms, in even steps (linear) | 533–900 ms (`CHANGE_MS` 900, linear) |
+| follows the picture | yes (0.83) | no (−0.02) |
+| reach under the picture | ~480 dp, nearly even, then fading (falloff 1.0 1.0 1.0 1.0 1.0 0.77 0.73 0.82 1.0) | ~90 dp, falling off at once (1.0 … 0.43) |
+| strength / lightness (earlier run) | 0.83 of the picture's colour / 0.39 | 0.46 / 0.21 |
+| above the picture (status bar) | tinted | (check) |
+To do in player/Backlight.kt (and where its constants are used): take a new frame every 570 ms (`FRAME_EVERY_MS`), blend
+each change linearly in 250 ms (`CHANGE_MS`); a change that comes while one is running starts from where the glow is now (no
+jump); reach ~480 dp under the picture, even for most of it and fading at the end (`UNDER` and the curve in `Glow.of`);
+strength and lightness up to YouTube's (`SHEET_STRENGTH`, `SHEET_COLOUR` / the colour curve); tint above the picture as YouTube.
+Taking a frame twice a second must stay cheap (the frame is already scaled to 32x18): measure on the release build that playback
+doesn't drop frames (adb shell dumpsys gfxinfo com.ta3.downloader before/after).
+Check: run `gap.py run glow` (cd .claude/skills/yt-gap; ~/.cache/ta3-flicker/venv/bin/python gap.py run glow): rate, fade,
+follows and reach within 20 % of YouTube's; report its numbers.
+
 ## 17. Shorts never run out
 User 2026-12-21: "i want shorts also work same way … have same feeds in them; yesterday i run out of short movies quite quick".
 This replaces the user's earlier choice (2026-12-19: after a block's last Short come the next block's): YouTube's way now.
@@ -774,6 +793,18 @@ and swiped 30 times: never ends, no Short twice, each shows title and channel; `
 17 done 2026-12-21 (ef2a5fc, Sonnet; Opus checked): 30 swipes gave 31 Shorts, none twice, all with title and channel;
 unit tests green; /flicker-check shorts PASS after its search for a Shorts block went from 14 to 45 swipes (ours's first
 block is that deep in Odporúčané: issue 4). Gap checker shorts ran (20261221-152957).
+
+### 18 (spec, Opus 2026-12-21)
+YouTube Home → You (18-yt-tab-switch-frames.png, 30 fps): the old page dims at once (one frame); the new page comes in
+rising from ~35 dp below and fading in over ~6 frames (~200 ms), slowing at the end (its top line at 62, 48, 43, 41 px of
+500 in frames 37, 39, 41, 43). Home → Shorts (12a): the page fades out over the Short in ~6 frames.
+Ours: every tab change is one blend of 3–4 frames.
+To do (ui/DownloaderApp.kt `Screens`, the tab change only, not pages opened inside a tab): the new tab fades in and rises
+35 dp → 0 in 200 ms with Motion.StandardDecelerate; the old tab fades out fast (~67 ms, 2 frames) under it, never leaving a
+blank frame between them (user's rule: pages blend directly); the Shorts tab keeps its Short at once with the old page fading
+out over it in 200 ms. Use the Motion helpers.
+Check: recordings of Domov → Vy and Domov → Shorts (screenrecord 540x1200, ffmpeg fps=30): frames per step and the rise,
+next to YouTube's; no frame where neither page shows.
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
