@@ -17,7 +17,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 |---|-------|-------|--------|
 | 1 | Open YouTube links in our app | Opus | done |
 | 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | done |
-| 3 | Filter chips as YouTube's | Opus | research |
+| 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | doing |
+| 3b | Filter Viac and its list (Príspevky, Filmy, Rebríčky, …) | Opus | research |
 | 4 | Feeds the same as YouTube's app | Opus | research |
 | 5 | Shorts tiles play in the feed, by position | Sonnet | research |
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | research |
@@ -128,6 +129,43 @@ shows personal pages under the chips (Music: the user's Mixes; Live: a row of li
 "Continue watching" of podcasts), so they are most likely the chips of the signed-in Home (`feedFilterChipBarRenderer` in
 the `header` that `YouTubeLists.walk` leaves out). Next: log the chips' titles (never cookies) from the signed-in Home in a
 release build, compare with the app's, then each chip's first page with the app's page (gap checker `feed`).
+
+## 3a. Filters Domov · Odbery · Hudba · Naživo · Podcasty
+Measured 2026-12-21 (Opus, release build with a log): the signed-in Home answer (`FEwhat_to_watch`) carries YouTube's
+filters as `chipCloudChipRenderer`s: 'All' (chosen, no endpoint) and, each with a `continuationCommand` token: Podcasts, News,
+Music, Mixes, Gaming, topics (AI, …), Live, Recently uploaded, Watched, New to you. YouTube's app shows Home · Subs · Music ·
+Live · Podcasts · More; its Music/Live/Podcasts pages are personal (Mixes, live channels, Continue watching), i.e. these
+chips. Labels (Opus decided; YouTube's app follows the Google account's language, so its Slovak words couldn't be read):
+Domov (was Odporúčané), Odbery, Hudba, Naživo, Podcasty.
+
+Build exactly this:
+1. `YtFeed` (YouTubeLists.kt): `enum class YtFeed(val label: String, internal val browseId: String, internal val chip: String? = null)`
+   with HOME("Domov", "FEwhat_to_watch"), SUBSCRIPTIONS("Odbery", "FEsubscriptions"), MUSIC("Hudba", "FEwhat_to_watch",
+   "Music"), LIVE("Naživo", "FEwhat_to_watch", "Live"), PODCASTS("Podcasty", "FEwhat_to_watch", "Podcasts"), in this order.
+2. `chipsIn(answer): Map<String, String>`: label (the chip's `text` words) → its `continuationCommand.token`, only chips that
+   have one. (Opus's temporary research code was removed again.)
+3. `YouTubeLists` keeps the tokens of the last Home answer (`@Volatile private var chips: Map<String, String>`), set in
+   every read of HOME's first page. `feed(feed)` for a chip feed: token = `chips[feed.chip]`, reading HOME's first page first
+   when there is none; no token after that → `FoundPage(emptyList(), null)`. Its first page:
+   `page(ask("browse", mapOf("continuation" to token), own = true), own = true, channel = null)` (the parsers already walk
+   continuation answers; check with a test). Its next pages through `page`'s own `more` as now.
+   **Check before building on it (stop and report if not so):** the chip answer's videos parse with `videosIn` and its next
+   page with `continuationIn`. Log, without cookies, how many videos the first page had.
+4. A pull to refresh of a chip feed (`loadYtFeed(feed, again = true)`): read HOME's first page again (fresh tokens), then the
+   chip's first page. HOME's own refresh stays as it is (`newRecommendations`).
+5. `ui/YouTubeHome.kt`: `YtView` gets an entry per `YtFeed` in the same order; the pills are those whose feed is HOME,
+   SUBSCRIPTIONS, or a chip feed whose chip was in the last Home answer (hide the others). Everything else of the page
+   (pull to refresh, run to top, header lift, Shorts with `view.feed`, FollowedRow only on Odbery) works for every pill
+   the same way. Pills scroll sideways when they don't fit, as `Pill`s in GlassHeader's row already do.
+6. Gap checker words.tsv: `Home` → `Domov|Odporúčané` stays; flows.txt `music`, `live`, `podcasts` already tap
+   'Hudba'/'Naživo'/'Podcasty' in the top part.
+7. Tests: `chipsIn` on a trimmed sample of a real answer, and `videosIn`/`continuationIn` on a chip's first page. Samples (saved by Opus
+   from a real signed-in answer, anonymised: titles "Text n", ids made up, tokens TOKEN_n, unknown strings "x"):
+   `app/src/test/resources/youtube/home_chips.json` (the chip bar: All + 12 chips, Music's token is TOKEN_4 — check) and
+   `chip_page.json` (Music's first page: 3 videos and the next-page continuation).
+Done when (Opus checks): unit tests green; clean release on the phone; each pill opens its list, pulls to refresh, runs to
+top on a second tap, opens a video and a Short; gap checker `music`, `live`, `podcasts` give no missing flow, and their
+`feed` findings are read; `/flicker-check` `tabs` and `shorts` pass; screenshots of each pill. Commit on feat/yt-parity.
 
 ## 4. Feeds the same as YouTube's app
 Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Measure first: titles of the first ~30 items in

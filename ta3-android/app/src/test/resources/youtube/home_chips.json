@@ -1,0 +1,492 @@
+{
+ "header": {
+  "feedFilterChipBarRenderer": {
+   "contents": [
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "All"
+        }
+       ]
+      },
+      "isSelected": true
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Podcasts"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_1",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      },
+      "targetId": "feed_filter_chip_bar_second_chip"
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "News"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_2",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Music"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_3",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Mixes"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_4",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Gaming"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_5",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Text 1"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_6",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Text 2"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_7",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Text 3"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_8",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Live"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_9",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Recently uploaded"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_10",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "Watched"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_11",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      }
+     }
+    },
+    {
+     "chipCloudChipRenderer": {
+      "style": {
+       "styleType": "STYLE_HOME_FILTER"
+      },
+      "text": {
+       "runs": [
+        {
+         "text": "New to you"
+        }
+       ]
+      },
+      "navigationEndpoint": {
+       "commandMetadata": {
+        "webCommandMetadata": {
+         "sendPost": true,
+         "apiUrl": "/youtubei/v1/browse"
+        }
+       },
+       "continuationCommand": {
+        "token": "TOKEN_12",
+        "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+        "command": {
+         "showReloadUiCommand": {
+          "targetId": "browse-feedFEwhat_to_watch",
+          "content": {
+           "ghostGridViewModel": {
+            "numRows": 4
+           }
+          }
+         }
+        },
+        "invalidationGroupId": "browse-feedFEwhat_to_watch"
+       }
+      },
+      "uniqueId": "ATTRIBUTE_FILTER_TYPE_EXPLORE"
+     }
+    }
+   ],
+   "nextButton": {
+    "buttonRenderer": {
+     "style": "STYLE_DEFAULT",
+     "size": "SIZE_DEFAULT",
+     "isDisabled": false,
+     "icon": {
+      "iconType": "CHEVRON_RIGHT"
+     },
+     "tooltip": "x"
+    }
+   },
+   "previousButton": {
+    "buttonRenderer": {
+     "style": "STYLE_DEFAULT",
+     "size": "SIZE_DEFAULT",
+     "isDisabled": false,
+     "icon": {
+      "iconType": "CHEVRON_LEFT"
+     },
+     "tooltip": "x"
+    }
+   },
+   "styleType": "FEED_FILTER_CHIP_BAR_STYLE_TYPE_DEFAULT"
+  }
+ }
+}
