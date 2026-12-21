@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.net.Uri
 import android.os.PowerManager
@@ -136,6 +138,17 @@ class MainActivity : PipActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val id = intent.dataString?.let(::youTubeVideoId) ?: return
+            val url = "https://www.youtube.com/watch?v=$id"
+            lifecycleScope.launch {
+                // its title and channel for the page; without them it still plays
+                val episode = runCatching { YouTubeScraper.resolveSharedVideoDetails(url) }.getOrElse { Episode("YouTube", "", url = url, showName = "YouTube") }
+                    .copy(thumbnailUrl = YouTubeScraper.thumbnailFor(id))
+                com.ta3.downloader.player.Playback.playFound(this@MainActivity, FoundVideo(episode, channel = episode.showName))
+            }
+            return
+        }
         if (intent?.action == ACTION_OPEN_PLAYER) {
             viewModel.openPlayer()
             return
@@ -175,3 +188,7 @@ class MainActivity : PipActivity() {
         }
     }
 }
+
+/** The video's id in a YouTube link: watch?v=, youtu.be/, /shorts/, /live/ or /embed/; null for any other link. */
+internal fun youTubeVideoId(link: String): String? =
+    Regex("""(?:[?&]v=|youtu\.be/|/(?:shorts|live|embed)/)([A-Za-z0-9_-]{11})""").find(link)?.groupValues?.get(1)
