@@ -29,6 +29,9 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | done |
 | 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
+| 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | doing |
+| 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Opus | research |
+| 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
@@ -492,6 +495,15 @@ Checked by Opus 2026-12-21 (1aec61d): bar, Shorts tab, Domov's "Naživo · Všet
 Short moves again 2 frames after the fade (the 3 s seen once didn't repeat). The fade is the app's usual tab blend, 3–4 frames
 against YouTube's 6: left as is. Open: the very first open after the app starts waits 1–3 s for YouTube's Home feed (spinner on
 black); the Shorts tab has no search/⋯ at the top right; with the grid open from Domov no tab is lit.
+
+### 12c (spec, Opus 2026-12-21; user's answers to 12a's open points)
+1. While the Naživo grid is open (from Domov's "Všetky"), the bottom bar lights Domov (ui/DownloaderApp.kt `BottomNav`).
+2. When the app starts, read YouTube's Home feed once in the background (the same call and cache the Shorts tab and Domov's
+   YouTube filter use), so the first open of the Shorts tab shows a Short at once. No splash screen (issue 19). Don't slow
+   the start: after the first screen is drawn, on the IO dispatcher; a failure is silent (the tab's own retry stays).
+   Signed in or out alike.
+Check: grid open → Domov lit (screenshot); cold start (open the app from the launcher after swiping it away from recents, not
+force-stop), wait 5 s, tap Shorts: the Short's picture within 2 frames of the tap (recording, 30 fps).
 
 ## 15. Save to playlists and create playlists
 User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →
