@@ -17,7 +17,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 |---|-------|-------|--------|
 | 1 | Open YouTube links in our app | Opus | done |
 | 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | done |
-| 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | doing |
+| 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | done |
 | 3b | Filter Viac and its list (Príspevky, Filmy, Rebríčky, …) | Opus | research |
 | 4 | Feeds the same as YouTube's app | Opus | research |
 | 5 | Shorts tiles play in the feed, by position | Sonnet | research |
@@ -166,6 +166,12 @@ Build exactly this:
 Done when (Opus checks): unit tests green; clean release on the phone; each pill opens its list, pulls to refresh, runs to
 top on a second tap, opens a video and a Short; gap checker `music`, `live`, `podcasts` give no missing flow, and their
 `feed` findings are read; `/flicker-check` `tabs` and `shorts` pass; screenshots of each pill. Commit on feat/yt-parity.
+
+3a done 2026-12-21 (9c4eec4, Sonnet; Opus checked screenshots): Hudba 36 videos, Naživo 6, Podcasty 19 on the first page;
+refresh and second tap work; a Podcasty video plays. Accepted beyond the spec: the page reads Home when opened on another pill
+(else no filter pills). Flicker tabs + shorts PASS (scenario now waits for 'Domov'). Gap run 20261221-160453: Viac missing (3b),
+'Podcasts' reported missing while that pill is off-screen (checker should scroll the pill row — todo), live/podcasts list
+different videos (issue 4).
 
 ## 4. Feeds the same as YouTube's app
 Ours reads Home and Subs as the WEB client; the phone app's lists may differ. Measure first: titles of the first ~30 items in
