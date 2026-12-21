@@ -27,7 +27,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 9 | Opening a video: motion | Sonnet | ready |
 | 10 | YouTube page header and text colours | Sonnet | done |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | ready |
-| 12 | Notifications and a Shorts tab (user wants both; no Messages, no Comments) | Opus | research |
+| 12a | Shorts tab: one tap into the endless Shorts player (split from 12 by the user) | Opus | research |
+| 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Opus | research |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
@@ -405,6 +406,9 @@ User decided 2026-12-21: YES to Notifications and a Shorts tab; NO to Messages a
 `feature:*:Messages inbox | user: not wanted (2026-12-21)`, `feature:*:Comments | user: not wanted (2026-12-21)`).
 To research: YouTube's notifications list (bell, its page, the unread count) and what of it youtube.com gives signed in;
 the Shorts tab (its place in the bottom bar, the endless player, what it opens on). Our Shorts player is `player/Shorts.kt`.
+Split by the user 2026-12-21 into two issues, done one after the other: **12a Shorts tab** (its place in our bottom bar, what
+it opens on, reusing the Shorts player and issue 17's endless sequence) and **12b Notifications** (the bell in the header's
+empty cell left by issue 10, its page, the unread count).
 
 ## 15. Save to playlists and create playlists
 User decided 2026-12-21: yes, like YouTube, through the sign-in (another write, like subscribing). YouTube: More actions →

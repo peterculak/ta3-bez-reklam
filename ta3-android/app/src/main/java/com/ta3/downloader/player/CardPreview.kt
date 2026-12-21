@@ -127,7 +127,7 @@ internal class Takeover(
 }
 
 /** As the player's own way between the corner and its page (YouTube's, measured: [PlayerStage]). */
-private const val TAKEOVER_MS = 350
+private const val TAKEOVER_MS = 270
 /** The page is there, over the one left, well before the picture arrives. */
 internal const val TAKEOVER_PAGE_MS = 160
 
@@ -716,7 +716,7 @@ private fun TakeoverFlight(t: Takeover, statusTop: Int, width: Int) {
                 withTimeoutOrNull(600) { snapshotFlow { t.page }.first { it } }
                 withFrameNanos { }
                 withFrameNanos { }
-                t.way.animateTo(1f, tween(TAKEOVER_MS, easing = FastOutSlowInEasing))
+                t.way.animateTo(1f, tween(TAKEOVER_MS, easing = Motion.Open))
                 t.landed = true
             }
             // a still picture is the one the player shows itself until it has a video

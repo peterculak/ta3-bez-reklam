@@ -33,6 +33,9 @@ object Motion {
     /** Leaves the screen. */
     val StandardAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
 
+    /** YouTube's card-to-player slide, fitted to its measured way per frame (8 frames at 30 fps: .16 .29 .44 .60 .74 .86 .95 1; within 0.012). */
+    val Open: Easing = CubicBezierEasing(0.55f, 0.65f, 0.8f, 1f)
+
     // The app's movements
     /** One screen blending into the next. */
     const val BLEND = SHORT3
