@@ -74,6 +74,23 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private var watch: com.ta3.downloader.YouTubeWatch.Watch? = null
+
+    /** Once a second: tells the YouTube account what the phone's player plays, if it is a YouTube video and somebody is signed in. */
+    private val watcher = object : Runnable {
+        override fun run() {
+            try {
+                val p = phone
+                val item = p?.currentMediaItem
+                val id = if (p != null && item != null && com.ta3.downloader.YouTubeAccount.isSignedIn.value && !Playback.isPending(item) && !Playback.isLive(item))
+                    com.ta3.downloader.youTubeVideoId(Playback.addressOf(item))?.takeIf { com.ta3.downloader.PlayResolver.isYoutube(Playback.episodeOf(item)) } else null
+                if (watch?.videoId != id) { watch?.stop(); watch = id?.let { com.ta3.downloader.YouTubeWatch.Watch(it) } }
+                if (p != null) watch?.tick(p.isPlaying, p.currentPosition)
+            } catch (e: Exception) { com.ta3.downloader.AppLogger.d("YouTubeWatch", "tick: ${e.javaClass.simpleName}") }
+            handler.postDelayed(this, 1000)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Some servers (e.g. Prehraj.to's) want a Referer: Playback keeps those per host
@@ -98,6 +115,7 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, face).setSessionActivity(open).build()
         handler.post(saver)
         handler.post(bufferTick)
+        handler.post(watcher)
         phone = player
         keeper = LiveKeeper(this, player, face, scope) { resolve(player, player.currentMediaItemIndex) }
         Tv.connect(this, tvSessions)
@@ -239,6 +257,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         handler.removeCallbacks(saver)
+        handler.removeCallbacks(watcher)
+        watch?.stop()
         keeper?.release()
         keeper = null
         scope.cancel()
