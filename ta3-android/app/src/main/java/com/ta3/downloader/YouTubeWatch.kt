@@ -95,7 +95,7 @@ object YouTubeWatch {
      * What one video's watch has sent so far. Driven from the main thread: [tick] every second with whether it plays and
      * where it is, [stop] when it pauses, ends or another video comes.
      */
-    class Watch(val videoId: String) {
+    class Watch(val videoId: String, val live: Boolean = false) {
         private val cpn = newCpn()
         @Volatile private var tracking: Tracking? = null
         private var lookedUp = false
@@ -105,12 +105,15 @@ object YouTubeWatch {
         private var lastMs = 0L
         private var sinceReport = 0L
 
-        /** [positionMs]: where the video is (live: how long it has played). */
+        /** [positionMs]: where the video is (ignored for a live one: how long it has played counts). */
         fun tick(playing: Boolean, positionMs: Long, stepMs: Long = 1000) {
-            if (!playing) return stop(positionMs)
+            if (!playing) return stop(if (live) lastMs else positionMs)
             if (!lookedUp) { lookedUp = true; scope.launch { tracking = runCatching { tracking(videoId) }.getOrElse { AppLogger.d(TAG, "tracking look-up: ${it.javaClass.simpleName}"); null } } }
-            if (segmentFrom < 0) segmentFrom = positionMs
-            playedMs += stepMs; sinceReport += stepMs; lastMs = positionMs
+            playedMs += stepMs; sinceReport += stepMs
+            // live: seconds since it started playing
+            val positionMs = if (live) playedMs else positionMs
+            if (segmentFrom < 0) segmentFrom = if (live) playedMs - stepMs else positionMs
+            lastMs = positionMs
             val t = tracking ?: return
             if (!started && playedMs >= 1000) {
                 started = true

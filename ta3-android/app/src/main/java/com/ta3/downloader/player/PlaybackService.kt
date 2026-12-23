@@ -82,9 +82,10 @@ class PlaybackService : MediaSessionService() {
             try {
                 val p = phone
                 val item = p?.currentMediaItem
-                val id = if (p != null && item != null && com.ta3.downloader.YouTubeAccount.isSignedIn.value && !Playback.isPending(item) && !Playback.isLive(item))
-                    com.ta3.downloader.youTubeVideoId(Playback.addressOf(item))?.takeIf { com.ta3.downloader.PlayResolver.isYoutube(Playback.episodeOf(item)) } else null
-                if (watch?.videoId != id) { watch?.stop(); watch = id?.let { com.ta3.downloader.YouTubeWatch.Watch(it) } }
+                val episode = if (p != null && item != null && com.ta3.downloader.YouTubeAccount.isSignedIn.value && !Playback.isPending(item))
+                    Playback.tvEpisodeOf(item)?.takeIf { com.ta3.downloader.PlayResolver.isYoutube(it) } else null
+                val id = episode?.let { com.ta3.downloader.youTubeVideoId(it.url) }
+                if (watch?.videoId != id) { watch?.stop(); watch = id?.let { com.ta3.downloader.YouTubeWatch.Watch(it, Playback.isLive(item)) } }
                 if (p != null) watch?.tick(p.isPlaying, p.currentPosition)
             } catch (e: Exception) { com.ta3.downloader.AppLogger.d("YouTubeWatch", "tick: ${e.javaClass.simpleName}") }
             handler.postDelayed(this, 1000)

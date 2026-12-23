@@ -92,7 +92,10 @@ import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.PlayResolver
 import com.ta3.downloader.UiState
 import com.ta3.downloader.YouTubeScraper
+import com.ta3.downloader.YouTubeAccount
 import com.ta3.downloader.YouTubeLists
+import com.ta3.downloader.YouTubeWatch
+import com.ta3.downloader.youTubeVideoId
 import com.ta3.downloader.YtChannelRef
 import com.ta3.downloader.YtFeed
 import com.ta3.downloader.ui.Avatar
@@ -424,6 +427,17 @@ private fun ShortPage(v: FoundVideo, from: Int, still: () -> Boolean, state: UiS
         }
     }
     LaunchedEffect(view, plays) { view?.keepScreenOn = plays }
+
+    // tells the YouTube account it was watched, while it is the Short on show (the report of what was left goes out when it leaves)
+    LaunchedEffect(player, front) {
+        val p = player ?: return@LaunchedEffect
+        if (!front || !YouTubeAccount.isSignedIn.value) return@LaunchedEffect
+        val id = youTubeVideoId(url) ?: return@LaunchedEffect
+        val watch = YouTubeWatch.Watch(id)
+        try {
+            while (true) { watch.tick(p.isPlaying, p.currentPosition); delay(1000) }
+        } finally { watch.stop() }
+    }
 
     // the pause sign, for a moment
     val sign = remember { Animatable(0f) }
