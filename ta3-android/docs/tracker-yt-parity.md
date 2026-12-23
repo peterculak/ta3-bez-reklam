@@ -33,6 +33,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
 | 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
 | 20b | Search on every page, only through that page (user) | Sonnet | doing |
+| 21 | What is watched in the app goes into the YouTube account's history (user) | Opus | research |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -913,6 +914,18 @@ Commit on feat/yt-parity, don't push, no /flicker-check.
 4. Done: unit tests for `searchShorts` from a trimmed saved answer (no personal data), and for the scope's Back; release build on
    the phone; for each scope a screenshot with a query that finds something (`20b-<scope>.png`); Back from each returns to its page.
    Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled here: stop and report.
+
+## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
+User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's
+YouTube account with the sign-in, as the YouTube app does (history on every device, red watched line, recommendations);
+Shorts and live videos too. This changes the rule of 2026-12-18 ("playback stays signed out") for this report only: the video
+and its streams are still looked up and played signed out; the sign-in is used only for the watch report.
+Research first (Opus, on the phone, once the phone is free): yt-dlp's `--mark-watched` pings the player answer's
+`playbackTracking.videostatsPlaybackUrl` (with `ver=2`, a random 16-character `cpn`) with the account's cookies. To find out:
+whether the tracking URL from a signed-out look-up counts when pinged with the cookies, or a signed-in `player` request is
+needed just for those URLs; whether `videostatsWatchtimeUrl` pings are needed for the resume point / red line; how Shorts and
+live are reported. Test with one public video on the user's account (allowed: it is what the feature does) and check its
+History in the YouTube app. Then the spec.
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
