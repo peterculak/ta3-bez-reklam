@@ -326,16 +326,53 @@ private class Layer(val screen: Screen, var frame: Frame, shown: Float, z: Float
     /** A channel opening or closing: its page has a white button, so it comes evenly instead of mostly in the first frames. */
     var evenly = false
     private var even by mutableFloatStateOf(0f)
-    val alpha get() = if (flight == null) shown else if (evenly) even else (shown / Motion.PAGE_IN_AT).coerceAtMost(1f)
+    /** A tab change (issue 18): the page rises from [rise] dp below while it fades in on its own, quicker than it rises. */
+    var rise by mutableFloatStateOf(0f)
+    /** A tab change: how dark the page that was left is, 0..1. It stays dark under the new page. */
+    var dim by mutableFloatStateOf(0f)
+    private var fade by mutableFloatStateOf(1f)
+    private var fading by mutableStateOf(false)
+    val alpha get() = if (fading) fade else if (flight == null) shown else if (evenly) even else (shown / Motion.PAGE_IN_AT).coerceAtMost(1f)
+
+    /** Neither dark nor low nor half faded. */
+    fun reset() { fading = false; fade = 1f; rise = 0f; dim = 0f }
+
+    /** Starts a tab change for a page that is not seen yet: invisible, 35 dp low. */
+    fun startTabIn() { fade = 0f; rise = TAB_RISE_DP; fading = true; shown = 0.001f }
+
+    /** Takes a page coming in with a tab change on to all there, from wherever it is; [shown] is 1 only when both are done. */
+    suspend fun tabIn() {
+        if (!fading) return
+        val scale = kotlin.coroutines.coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+        val fadeFrom = fade
+        val riseFrom = rise
+        val fadeMs = Motion.TAB_FADE * (1f - fadeFrom) * scale
+        val riseMs = Motion.TAB_RISE * (riseFrom / TAB_RISE_DP) * scale
+        var start = 0L
+        do {
+            val done = withFrameNanos { now ->
+                if (start == 0L) start = now - FRAME_NS
+                val ms = (now - start) / 1e6f
+                val tf = if (fadeMs <= 0f) 1f else (ms / fadeMs).coerceAtMost(1f)
+                val tr = if (riseMs <= 0f) 1f else (ms / riseMs).coerceAtMost(1f)
+                fade = if (tf == 1f) 1f else fadeFrom + (1f - fadeFrom) * Motion.Blend.transform(tf)
+                rise = if (tr == 1f) 0f else riseFrom * (1f - Motion.StandardDecelerate.transform(tr))
+                shown = if (tf == 1f && tr == 1f) 1f else (1f - rise / TAB_RISE_DP).coerceIn(0.001f, 0.999f)
+                tf == 1f && tr == 1f
+            }
+        } while (!done)
+        fading = false
+    }
 
     fun fly(f: Flight, evenly: Boolean) { even = shown; this.evenly = evenly; flight = f }
 
     /** Takes it to [to] from wherever it is, the first step in the very next frame. */
-    suspend fun go(to: Float, opening: Boolean = true) {
+    suspend fun go(to: Float, opening: Boolean = true, takes: Int? = null) {
+        if (fading) { shown = fade; fading = false }
         val from = shown
         if (from == to) return
         val evenFrom = even
-        val full = if (flight == null) Motion.BLEND else if (opening) Motion.GROW else Motion.SHRINK
+        val full = takes ?: if (flight == null) Motion.BLEND else if (opening) Motion.GROW else Motion.SHRINK
         // turned round on the way: shorter, as there is less of it to go
         val ms = maxOf(full * kotlin.math.abs(to - from), minOf(full, Motion.BLEND).toFloat()) *
             (kotlin.coroutines.coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f)
@@ -352,6 +389,9 @@ private class Layer(val screen: Screen, var frame: Frame, shown: Float, z: Float
         } while (!done)
     }
 }
+
+/** How far below its place a page starts when the bottom-bar tab changes (issue 18). */
+private const val TAB_RISE_DP = 35f
 
 /** A frame at 90 Hz: what a movement has already done in its first one. */
 private const val FRAME_NS = 11_000_000L
@@ -392,6 +432,7 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                 o.flight?.end()
                 o.flight = null
                 o.placed = false
+                o.reset()
                 if (o === l) continue
                 o.shown = 0f
                 if (o.screen.dest == screen.dest || layers.any { it.screen.dest == o.screen.dest && it.z > o.z }) layers.remove(o)
@@ -434,7 +475,7 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
         if (underOthers) blended.shown = 1f
         // left again before they were done: what is above goes away from where it is
         val above = layers.filter { it.z > blended.z && it.shown > 0f }
-        fun snap() { blended.shown = 1f; above.forEach { it.shown = 0f } }
+        fun snap() { blended.reset(); blended.shown = 1f; above.forEach { it.shown = 0f } }
         if (covered) snap()
         else {
             if (screen.dest == Dest.DOWNLOADED) {
@@ -445,12 +486,20 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                 }
                 if (stage.pageShown && stage.alpha.value == 1f) snap()
             }
+            // a change of bottom-bar tab: the old page goes dark at once and stays under the new one, which fades in and rises
+            val tabChange = !sameTab && !underOthers && blended.shown < 1f
+            if (tabChange) {
+                before.dim = 1f
+                blended.startTabIn()
+            }
             kotlinx.coroutines.coroutineScope {
-                above.forEach { launch { it.go(0f, opening = false) } }
+                // the Short is there at once, the page it came from fades out over it
+                above.forEach { launch { if (underOthers) it.go(0f, opening = false, takes = Motion.TAB_RISE) else it.go(0f, opening = false) } }
+                if (tabChange) layers.filter { it !== blended && it.z < blended.z }.forEach { launch { it.tabIn() } }
                 // a picture still in the air under the new page lands where it was going
                 layers.filter { it !== blended && it.z < blended.z && it.flight?.flying == true && it.shown > 0f && it.shown < 1f }
                     .forEach { launch { it.go(if (it === before) 1f else 0f) } }
-                blended.go(1f, opening = opens)
+                if (tabChange) blended.tabIn() else blended.go(1f, opening = opens)
             }
         }
         settle(blended)
@@ -466,8 +515,10 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                 Modifier.fillMaxSize().zIndex(layer.z)
                     // a screen not seen isn't placed: not drawn, not touchable, but still alive
                     .layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (active || layer.placed || layer.shown > 0f) p.place(0, 0) } }
-                    .graphicsLayer { alpha = layer.alpha }
+                    .graphicsLayer { alpha = layer.alpha; translationY = layer.rise * density }
                     .background(bg)
+                    // the page that was left goes dark at once and stays so under the new one
+                    .drawWithContent { drawContent(); if (layer.dim > 0f) drawRect(Color.Black, alpha = 0.9f * layer.dim) }
             ) {
                 CompositionLocalProvider(LocalScreenShown provides active, LocalFlyingPictures provides layer.pictures) {
                     saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }

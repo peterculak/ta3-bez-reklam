@@ -38,6 +38,11 @@
 15-yt-save-untick.png 6164ef28
 15-yt-visibility.png d9a2c4db
 16-glow-yt-ours.png 85a1e14d
+18-ours-domov-kanaly-frames.png 397a49b2
+18-ours-domov-kanaly-stiahnute-frames.png 88cc1114
+18-ours-domov-shorts-frames.png 87bc9a84
+18-ours-domov-vy-frames.png e1913749
+18-ours-vy-domov-frames.png 3e9b60b6
 18-yt-tab-switch-frames.png f556e433
 6-ours-not-subscribed.png eb3e50a1
 6-ours-rule-sheet-edit.png 69d0915c

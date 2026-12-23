@@ -40,6 +40,10 @@ object Motion {
     // The app's movements
     /** One screen blending into the next. */
     const val BLEND = SHORT3
+    /** A change of bottom-bar tab (issue 18, measured on YouTube Home to You at 30 fps): the new page is opaque after ~100 ms and
+     *  its rise from 35 dp below ends at ~200 ms; the Shorts tab's old page fades out in the same 200 ms. */
+    const val TAB_FADE = 100
+    const val TAB_RISE = 200
     /** What was tapped growing into its page, and shrinking back into its place. */
     const val GROW = MEDIUM3
     const val SHRINK = MEDIUM2
