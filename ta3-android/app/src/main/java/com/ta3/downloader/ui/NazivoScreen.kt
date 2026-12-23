@@ -53,6 +53,7 @@ import com.ta3.downloader.LiveChannel
 import com.ta3.downloader.LiveTv
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.OnAir
+import com.ta3.downloader.SearchScope
 import com.ta3.downloader.Programme
 import com.ta3.downloader.TvGuide
 import com.ta3.downloader.UiState
@@ -108,7 +109,7 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     // the channels that are not playing in a card get their frames from one muted player that goes round them
     if (shown) LiveSnapshots(stills) { key, address -> stills[key] = address }
     Column(pad) {
-        LibraryTitle("Naživo", grid = state.gridView, onGrid = vm::setGridView)
+        LibraryTitle("Naživo", grid = state.gridView, onGrid = vm::setGridView, onSearch = { vm.goTo(Dest.SEARCH, SearchScope.LIVE) })
         LazyColumn(Modifier.fillMaxSize().cardsPage(cards), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
             val onStill = { key: String, address: String -> stills[key] = address }
             if (state.gridView) items(onAir.chunked(2), key = { row -> row.first().channel.key }) { row ->
@@ -266,7 +267,7 @@ private fun rememberLiveVideo(channel: LiveChannel, cards: PageCards, plays: Boo
  * it has got along its foot, under it the title on the same panel, then the channel with the times and what comes next.
  */
 @Composable
-private fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, plays: Boolean = true, onPlay: () -> Unit) {
+internal fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, plays: Boolean = true, onPlay: () -> Unit) {
     // ([plays] false: a page of Home's card that is only passing by, which shows its picture)
     val video = rememberLiveVideo(onAir.channel, cards, plays, onStill)
     val picture = pictureOf(onAir, stills)

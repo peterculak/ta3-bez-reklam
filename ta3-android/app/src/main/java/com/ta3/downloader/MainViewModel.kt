@@ -155,8 +155,9 @@ data class UiState(
     /** "Uvoľniť miesto" is open; [freeSpaceChannel] is the channel it starts on (null: none picked). */
     val freeSpaceOpen: Boolean = false,
     val freeSpaceChannel: String? = null,
-    /** Hľadať was opened from YouTube: it looks only there, and back leads there. */
-    val searchOnYouTube: Boolean = false,
+    /** What Hľadať looks through (issue 20b); [searchFrom] is the page it was opened from, where back leads (YOUTUBE: Kanály → YouTube). */
+    val searchScope: SearchScope = SearchScope.ALL,
+    val searchFrom: Dest = Dest.HOME,
     val ytChannelEnabledMap: Map<String, Boolean> = emptyMap(),
     val showMinDurationMap: Map<String, Int> = emptyMap(),
     val pendingShareUrl: String? = null,
@@ -234,6 +235,14 @@ data class YtPage(val key: String, val ref: YtChannelRef, val info: YtChannelInf
 
 /** The bottom bar's places. */
 enum class Dest { HOME, CHANNELS, SHORTS, NAZIVO, DOWNLOADED, SEARCH, SETTINGS, VY }
+
+/** What a Hľadať looks through: everything (from Domov), or only the page it was opened from. */
+enum class SearchScope { ALL, YOUTUBE, DOWNLOADS, SHORTS, LIVE, VY, CHANNELS }
+
+/** Back from Hľadať: to the page it was opened from, as it was; from Kanály → YouTube's, to that. */
+fun searchBack(st: UiState): UiState =
+    if (st.searchScope == SearchScope.YOUTUBE) st.copy(dest = Dest.CHANNELS, openChannel = Tab.YOUTUBE, searchScope = SearchScope.ALL)
+    else st.copy(dest = st.searchFrom)
 
 /** One show of a channel, whatever the source: its key (Episode.showName) and its name on screen. */
 data class ShowRef(val channel: Tab, val name: String, val title: String)
@@ -502,7 +511,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ─── Navigation: bottom bar → channel → show ──────────────────────────────
 
     /** Bottom bar tap. Tapping the place you are on goes back to its start (Prime does the same). */
-    fun goTo(dest: Dest, onYouTube: Boolean = false) {
+    fun goTo(dest: Dest, scope: SearchScope = SearchScope.ALL) {
         intoShow = false
         if (com.ta3.downloader.player.ShortsPage.open) {
             com.ta3.downloader.player.ShortsPage.close()
@@ -515,7 +524,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         _state.update {
             if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false, ytPage = null, vyPage = null)
-            else it.copy(dest = dest, settingsFrom = null, searchOnYouTube = onYouTube)
+            else it.copy(dest = dest, settingsFrom = null, searchScope = scope, searchFrom = if (dest == Dest.SEARCH) it.dest else it.searchFrom)
         }
         if (dest == Dest.CHANNELS) loadJojPicture()
         if (dest == Dest.CHANNELS && TmdbApi.isConfigured) loadBrowse()   // Prehraj.to's first page, ready before it is opened
@@ -605,7 +614,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         st.dest == Dest.CHANNELS && st.openChannel != null -> st.copy(openChannel = null)
         st.dest == Dest.VY && st.vyPage != null -> st.copy(vyPage = null)
         st.dest == Dest.SETTINGS && st.settingsFrom != null -> st.copy(dest = st.settingsFrom, settingsFrom = null)
-        st.dest == Dest.SEARCH && st.searchOnYouTube -> st.copy(dest = Dest.CHANNELS, openChannel = Tab.YOUTUBE, searchOnYouTube = false)
+        st.dest == Dest.SEARCH -> searchBack(st)
         st.dest != Dest.HOME -> st.copy(dest = Dest.HOME)
         else -> null
     }

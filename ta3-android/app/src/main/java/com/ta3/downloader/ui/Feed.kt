@@ -253,7 +253,7 @@ internal fun ShortsBlock(shorts: List<com.ta3.downloader.FoundVideo>, state: com
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ShortTile(v: com.ta3.downloader.FoundVideo, state: com.ta3.downloader.UiState, actions: FeedActions, cards: PageCards, modifier: Modifier, onPlay: () -> Unit) {
+internal fun ShortTile(v: com.ta3.downloader.FoundVideo, state: com.ta3.downloader.UiState, actions: FeedActions, cards: PageCards, modifier: Modifier, onPlay: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val video = rememberCardVideo(cards, v.episode, null, tile = true)

@@ -128,7 +128,7 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
             Spacer(Modifier.width(7.dp))
             Image(painterResource(R.drawable.logo_youtube), null, contentScale = ContentScale.Fit, modifier = Modifier.height(37.4.dp).aspectRatio(222f / 76f))
             Spacer(Modifier.weight(1f))
-            GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
+            GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, SearchScope.YOUTUBE) }
         }) { row ->
             // the filters Home's last answer had; read in the composition of the list that read it
             val shown = YtView.entries.filter { state.ytFeeds[YtFeed.HOME]; YouTubeLists.has(it.feed) }

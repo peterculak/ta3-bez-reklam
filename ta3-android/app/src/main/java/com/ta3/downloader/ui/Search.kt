@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.ta3.downloader.FoundResults
 import com.ta3.downloader.FoundSource
 import com.ta3.downloader.FoundVideo
+import com.ta3.downloader.SearchScope
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.Tab
 import com.ta3.downloader.UiState
@@ -64,51 +65,104 @@ private const val FEW = 3
 /**
  * Search everywhere at once: what the app knows (shows of every channel, JOJ archív, downloads, the episode lists loaded
  * now), films and series, Prehraj.to's files and YouTube. "Všetko" shows the start of each, a pill only its own.
- * [onYouTube]: opened from YouTube, it looks only there and has no pills.
+ * [scope]: opened from a page of its own (issue 20b), it looks only through that page's things and has no pills.
  */
 @Composable
-fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier, onYouTube: Boolean = false) {
+fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier, scope: SearchScope = SearchScope.ALL) {
     val context = LocalContext.current
+    val onYouTube = scope == SearchScope.YOUTUBE
+    // the place's own search (anything but ALL): no pills, its own words, only its own results
+    val all = scope == SearchScope.ALL
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(if (onYouTube) Filter.YOUTUBE else Filter.ALL) }
     val typed = query.trim()
     val q = fold(typed)
     val channels = channelsOf(state)
-    val shows = remember(q, state.mainTabs, state.allYtChannels, state.shows) {
-        if (q.length < 2) emptyList() else channels.flatMap { vm.showsOf(it, state) }.filter { fold(it.title).contains(q) }
+    val inChannels = all || scope == SearchScope.CHANNELS
+    val shows = remember(q, state.mainTabs, state.allYtChannels, state.shows, inChannels) {
+        if (q.length < 2 || !inChannels) emptyList() else channels.flatMap { vm.showsOf(it, state) }.filter { fold(it.title).contains(q) }
     }
-    val jojShows = remember(q, state.jojShows) { if (q.length < 2) emptyList() else state.jojShows.filter { fold(it.title).contains(q) }.take(20) }
-    val ta3Shows = remember(q, state.ta3Shows) { if (q.length < 2) emptyList() else state.ta3Shows.filter { fold(it.title).contains(q) }.take(20) }
-    val files = remember(q, state.downloadedFiles) { if (q.length < 2) emptyList() else sortByBroadcast(state.downloadedFiles.filter { !it.isCached() }).filter { fold(it.title).contains(q) }.take(30) }
-    val episodes = remember(q, state.open, state.newest, state.ytEpisodes) {
-        if (q.length < 2) emptyList()
+    // (Kanály's own search shows all of them, Všetko the first twenty)
+    val jojShows = remember(q, state.jojShows, inChannels) { if (q.length < 2 || !inChannels) emptyList() else state.jojShows.filter { fold(it.title).contains(q) }.let { if (all) it.take(20) else it } }
+    val ta3Shows = remember(q, state.ta3Shows, inChannels) { if (q.length < 2 || !inChannels) emptyList() else state.ta3Shows.filter { fold(it.title).contains(q) }.let { if (all) it.take(20) else it } }
+    val files = remember(q, state.downloadedFiles, scope) {
+        if (q.length < 2 || !(all || scope == SearchScope.DOWNLOADS)) emptyList()
+        else sortByBroadcast(state.downloadedFiles.filter { !it.isCached() })
+            .filter { fold(it.title).contains(q) || scope == SearchScope.DOWNLOADS && fold(it.showName).contains(q) }.let { if (all) it.take(30) else it }
+    }
+    val episodes = remember(q, state.open, state.newest, state.ytEpisodes, all) {
+        if (q.length < 2 || !all) emptyList()
         else {
             val fileUrls = state.downloadedFiles.map { it.episodeUrl }.toSet()
             loadedLists(state).flatMap { list -> list.mapIndexedNotNull { i, e -> if (e.url !in fileUrls && fold(e.title).contains(q)) Triple(e, list, i) else null } }.distinctBy { it.first.url }.take(30)
         }
     }
     val nothingHere = shows.isEmpty() && jojShows.isEmpty() && ta3Shows.isEmpty() && files.isEmpty() && episodes.isEmpty()
-    val withPrehraj = !onYouTube && Tab.PREHRAJ in channels
+    val withPrehraj = all && Tab.PREHRAJ in channels
     val shown = LocalScreenShown.current
-    androidx.activity.compose.BackHandler(enabled = shown && !onYouTube && filter != Filter.ALL) { filter = Filter.ALL }
+    androidx.activity.compose.BackHandler(enabled = shown && all && filter != Filter.ALL) { filter = Filter.ALL }
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val listState = rememberLazyListState()
     val cards = com.ta3.downloader.player.rememberPageCards(listState).also { it.counts = false }
     val actions = remember(vm, context) { feedActions(vm, context) }
+    val coroutines = rememberCoroutineScope()
+    // what the own-page searches need from the composition: Vy's history and playlists, Naživo's guide, the Shorts found
+    val signedIn by com.ta3.downloader.YouTubeAccount.isSignedIn.collectAsState()
+    val history = if (scope == SearchScope.VY) rememberHistory(state) else emptyList()
+    val historyFound = remember(history, q) {
+        if (q.length < 2) emptyList()
+        else history.map { d -> d.copy(videos = d.videos.filter { it.inHistory(q) }, shorts = d.shorts.filter { it.inHistory(q) }) }.filter { it.videos.isNotEmpty() || it.shorts.isNotEmpty() }
+    }
+    val playlistsFound = remember(state.ytPlaylists.all, q, signedIn) {
+        if (q.length < 2 || !signedIn) emptyList() else state.ytPlaylists.all.filter { fold(it.title).contains(q) }
+    }
+    LaunchedEffect(scope, shown, signedIn) { if (scope == SearchScope.VY && shown) { vm.loadYtHistory(); if (signedIn) vm.loadYtPlaylists() } }
+    val onAirNow = if (scope == SearchScope.LIVE) rememberOnAir(shown) else null
+    val stills = remember { androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
+        if (scope == SearchScope.LIVE) com.ta3.downloader.LIVE_CHANNELS.forEach { c -> com.ta3.downloader.player.LiveStills.of(context, c)?.let { put(c.key, it) } }
+    } }
+    var shortsFound by remember { mutableStateOf(FoundResults()) }
+    var shortsMore by remember { mutableStateOf<(suspend () -> com.ta3.downloader.FoundPage)?>(null) }
+    var shortsTry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(scope, typed, shown, shortsTry) {
+        if (scope != SearchScope.SHORTS || !shown) return@LaunchedEffect
+        if (typed.length < 2) { shortsFound = FoundResults(); shortsMore = null; return@LaunchedEffect }
+        if (shortsFound.query == typed && shortsFound.error == null) return@LaunchedEffect
+        delay(500)
+        shortsFound = shortsFound.copy(query = typed, loading = true, more = false, error = null)
+        shortsFound = try {
+            val page = com.ta3.downloader.YouTubeLists.searchShorts(typed)
+            shortsMore = page.more
+            FoundResults(typed, page.videos, more = page.more != null)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { FoundResults(typed, error = e.message ?: "Chyba pri čítaní") }
+    }
+    val moreShorts = {
+        val next = shortsMore
+        if (next != null && !shortsFound.loading) {
+            val now = shortsFound
+            shortsFound = now.copy(loading = true, error = null)
+            coroutines.launch {
+                shortsFound = try {
+                    val page = next()
+                    shortsMore = page.more
+                    now.copy(videos = (now.videos + page.videos).distinctBy { it.episode.url }, more = page.more != null, loading = false)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { now.copy(loading = false, error = e.message ?: "Chyba pri čítaní") }
+            }
+        }
+    }
     // as on Stiahnuté: the field and pills lie over the list and go up with it (the page's own flick sends the bottom tabs away)
     var headerPx by remember { mutableIntStateOf(0) }
     val lift = remember { androidx.compose.animation.core.Animatable(0f) }
-    val scope = rememberCoroutineScope()
     val headerMoves = remember(headerPx) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                if (consumed.y != 0f) scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { lift.snapTo((lift.value + consumed.y).coerceIn(-headerPx.toFloat(), 0f)) }
+                if (consumed.y != 0f) coroutines.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { lift.snapTo((lift.value + consumed.y).coerceIn(-headerPx.toFloat(), 0f)) }
                 return androidx.compose.ui.geometry.Offset.Zero
             }
             override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
                 val to = if (lift.value < -headerPx / 2f && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > headerPx)) -headerPx.toFloat() else 0f
-                scope.launch { lift.animateTo(to, Motion.move()) }
+                coroutines.launch { lift.animateTo(to, Motion.move()) }
                 return androidx.compose.ui.unit.Velocity.Zero
             }
         }
@@ -139,14 +193,14 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 keyboardActions = KeyboardActions(onSearch = {
                     keyboard?.hide()
                     if (withPrehraj) vm.searchFilms(typed)
-                    vm.searchVideos(FoundSource.YOUTUBE, typed)
+                    if (all || onYouTube) vm.searchVideos(FoundSource.YOUTUBE, typed)
                     if (withPrehraj) vm.searchVideos(FoundSource.PREHRAJ, typed)
                 }),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onBackground),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier.weight(1f).focusRequester(focus),
                 decorationBox = { inner ->
-                    if (query.isEmpty()) Text(if (onYouTube) "Hľadať na YouTube" else "Relácie, filmy, YouTube", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1)
+                    if (query.isEmpty()) Text(placeholderOf(scope), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, maxLines = 1)
                     inner()
                 }
             )
@@ -154,7 +208,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 modifier = Modifier.size(20.dp).clickable { query = ""; focus.requestFocus() })
         }
         }
-        if (q.length >= 2 && !onYouTube) {
+        if (q.length >= 2 && all) {
             val filters = Filter.entries.filter { it != Filter.PREHRAJ || withPrehraj }
             val pills = rememberPills()
             LaunchedEffect(filter) { pillRow.animateScrollToItem((filters.indexOf(filter) - 1).coerceAtLeast(0)) } // the chosen one whole
@@ -173,7 +227,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             if (!shown) return@LaunchedEffect
             if (typed.length >= 2) delay(500)
             if (withPrehraj) vm.searchFilms(typed)
-            vm.searchVideos(FoundSource.YOUTUBE, typed)
+            if (all || onYouTube) vm.searchVideos(FoundSource.YOUTUBE, typed)
             if (typed.length >= 2) delay(700)
             if (withPrehraj) vm.searchVideos(FoundSource.PREHRAJ, typed)
         }
@@ -196,6 +250,79 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             Modifier.fillMaxSize().cardsPage(cards).consumeWindowInsets(PaddingValues(bottom = LocalBottomBar.current)).imePadding(), state = listState,
             contentPadding = PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 24.dp)
         ) {
+            if (!all && !onYouTube) {
+                when (scope) {
+                    SearchScope.DOWNLOADS -> {
+                        items(files, key = { "f:${it.episodeUrl}" }) { f ->
+                            val face = remember(f) { cardFace(f.showName, f.title, channelLabel(f)) }
+                            FeedCard(remember(f) { downloadedEpisode(f) }, face.title, face.channel, face.logo, f, null, cards, actions, onLift = null) { at, _ ->
+                                Playback.playFiles(context, files, from = f, open = true, at = at)
+                            }
+                        }
+                        if (files.isEmpty()) item(key = "none") { Nothing("V stiahnutých sa nič nenašlo") }
+                    }
+                    SearchScope.SHORTS -> {
+                        val found = shortsFound
+                        val waiting = found.loading || found.query != typed
+                        items(found.videos.chunked(2), key = { row -> row.first().episode.url }) { row ->
+                            Row(Modifier.padding(horizontal = 3.dp).padding(bottom = 3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                for (v in row) ShortTile(v, state, actions, cards, Modifier.weight(1f)) {
+                                    com.ta3.downloader.player.ShortsPage.show(v, com.ta3.downloader.YtFeed.HOME, found.videos.dropWhile { it.episode.url != v.episode.url })
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        when {
+                            found.error != null && !found.loading -> item(key = "error") {
+                                Empty("Shorts sa nedajú hľadať", found.error, { if (found.videos.isEmpty()) { shortsFound = FoundResults(); shortsTry++ } else moreShorts() })
+                            }
+                            waiting -> if (found.videos.isEmpty()) item(key = "wait") { Waiting() }
+                            found.videos.isEmpty() -> item(key = "none") { Nothing("Nenašli sa žiadne Shorts") }
+                            found.more -> item(key = "more") {
+                                LaunchedEffect(found.videos.size) { moreShorts() }
+                                Waiting()
+                            }
+                        }
+                    }
+                    SearchScope.LIVE -> {
+                        val (onAir, now) = onAirNow ?: return@LazyColumn
+                        val liveFound = onAir.filter { c ->
+                            fold(c.channel.label).contains(q) || c.now?.title?.let { fold(it).contains(q) } == true || c.next?.title?.let { fold(it).contains(q) } == true
+                        }
+                        val onStill = { key: String, address: String -> stills[key] = address }
+                        items(liveFound, key = { it.channel.key }) { c -> LiveCard(c, now, cards, stills, onStill) { Playback.playLive(context, c.channel) } }
+                        if (liveFound.isEmpty()) item(key = "none") { Nothing("Nenašiel sa žiadny kanál ani program") }
+                    }
+                    SearchScope.VY -> {
+                        val h = state.ytHistory
+                        val allFound = historyFound.flatMap { it.videos + it.shorts }
+                        if (historyFound.isNotEmpty()) item(key = "h:history") { RowHeading("História") }
+                        historyDays(historyFound, allFound, state, cards, actions, context)
+                        if (playlistsFound.isNotEmpty()) item(key = "h:playlists") { RowHeading("Playlisty") }
+                        items(playlistsFound, key = { "p:${it.id}" }) { p -> PlaylistRow(p) { vm.openVyPage(com.ta3.downloader.VyPage.LIST + p.id) } }
+                        when {
+                            h.error != null -> item(key = "error") { Empty("História sa nenačítala", h.error, { vm.loadYtHistory(true) }) }
+                            h.loading && !h.loaded -> item(key = "wait") { Waiting() }
+                            h.more -> item(key = "more") { LaunchedEffect(h.days.sumOf { it.videos.size + it.shorts.size }) { vm.moreYtHistory() }; Waiting() }
+                            historyFound.isEmpty() && playlistsFound.isEmpty() -> item(key = "none") { Nothing("Nič sa nenašlo") }
+                        }
+                    }
+                    else -> {
+                        // SearchScope.CHANNELS: the shows, as Všetko lists them but all
+                        items(shows, key = { "s:${it.channel}:${it.name}" }) { ref ->
+                            ListRow(showPicture(ref, state), channelLogo(ref.channel, vm), ref.title, channelName(ref.channel), show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
+                        }
+                        items(jojShows, key = { "j:${it.id}" }) { show ->
+                            ListRow(show.posterUrl, null, show.title, channelName(Tab.JOJ), show = showKey(Tab.JOJ, show.id)) { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
+                        }
+                        items(ta3Shows, key = { "ta3:${it.slug}" }) { show ->
+                            ListRow(show.posterUrl, null, show.title, channelName(Tab.TA3_ARCHIVE), show = showKey(Tab.TA3_ARCHIVE, show.slug)) { vm.openChannel(Tab.TA3_ARCHIVE); vm.selectTa3Show(show) }
+                        }
+                        if (nothingHere) item(key = "none") { Nothing("Nenašla sa žiadna relácia") }
+                    }
+                }
+                return@LazyColumn
+            }
             if (filter == Filter.ALL || filter == Filter.APP) {
                 val few = if (filter == Filter.ALL) FEW else Int.MAX_VALUE
                 // the heading leads to the rest when only a few are shown
@@ -255,6 +382,16 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 .pointerInput(Unit) { detectTapGestures { } }
         ) { header() }
     }
+}
+
+private fun placeholderOf(scope: SearchScope) = when (scope) {
+    SearchScope.ALL -> "Relácie, filmy, YouTube"
+    SearchScope.YOUTUBE -> "Hľadať na YouTube"
+    SearchScope.DOWNLOADS -> "Hľadať v stiahnutých"
+    SearchScope.SHORTS -> "Hľadať Shorts"
+    SearchScope.LIVE -> "Hľadať kanál alebo program"
+    SearchScope.VY -> "Hľadať v histórii a playlistoch"
+    SearchScope.CHANNELS -> "Hľadať reláciu"
 }
 
 /** Films and series as a sideways row of posters; more load as it nears its end. */

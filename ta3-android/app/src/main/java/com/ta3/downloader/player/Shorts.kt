@@ -125,7 +125,7 @@ import kotlin.math.roundToInt
  */
 object ShortsPage {
     /** The Shorts of [feed], from [first] on. */
-    class Opened(val first: FoundVideo, val feed: YtFeed)
+    class Opened(val first: FoundVideo, val feed: YtFeed, val list: List<FoundVideo>? = null)
 
     var opened by mutableStateOf<Opened?>(null)
         private set
@@ -147,7 +147,7 @@ object ShortsPage {
         if (r > 0f) drawCircle(Yt.Red, r, Offset(dotAt(), -1.dp.toPx()))
     }
 
-    fun show(first: FoundVideo, feed: YtFeed) { leaving = false; opened = Opened(first, feed) }
+    fun show(first: FoundVideo, feed: YtFeed, list: List<FoundVideo>? = null) { leaving = false; opened = Opened(first, feed, list) }
     fun close() { if (opened != null) leaving = true }
     fun gone() { opened = null; leaving = false }
 }
@@ -270,6 +270,10 @@ fun ShortsTab(state: UiState, vm: MainViewModel) {
                 com.ta3.downloader.ui.Empty("Shorts sa nepodarilo načítať", feed.error ?: "YouTube teraz nedal žiadne Shorts.") { vm.loadYtFeed(YtFeed.HOME, again = true) }
             }
         }
+        // top right over the Short, white as its other buttons are
+        GlassIcon(com.ta3.downloader.ui.YtIcons.Search, "Hľadať Shorts", Modifier.align(Alignment.TopEnd).padding(end = 4.dp), size = 48.dp, tint = Color.White) {
+            vm.goTo(com.ta3.downloader.Dest.SEARCH, com.ta3.downloader.SearchScope.SHORTS)
+        }
     }
 }
 
@@ -277,11 +281,13 @@ fun ShortsTab(state: UiState, vm: MainViewModel) {
 private fun Pages(opened: ShortsPage.Opened, state: UiState, vm: MainViewModel) {
     val feed = state.ytFeeds[opened.feed]
     // YouTube's endless list when the Short says where it goes on; otherwise the feed's Shorts
-    val endless = opened.first.sequence != null
+    // (a list given, such as a search's Shorts, is all there is: it is neither YouTube's endless list nor the feed)
+    val given = opened.list
+    val endless = given == null && opened.first.sequence != null
     var shorts by remember {
-        mutableStateOf(if (endless) listOf(opened.first) else shortsIn(feed?.videos.orEmpty()).let { all -> if (all.any { it.episode.url == opened.first.episode.url }) all else listOf(opened.first) + all })
+        mutableStateOf(if (given != null) given else if (endless) listOf(opened.first) else shortsIn(feed?.videos.orEmpty()).let { all -> if (all.any { it.episode.url == opened.first.episode.url }) all else listOf(opened.first) + all })
     }
-    if (!endless) LaunchedEffect(feed?.videos) { feed?.videos?.let { shorts = shortsIn(it, before = shorts) } }
+    if (!endless && given == null) LaunchedEffect(feed?.videos) { feed?.videos?.let { shorts = shortsIn(it, before = shorts) } }
     var nextPage by remember { mutableStateOf(opened.first.sequence) }
     var reading by remember { mutableStateOf(false) }
     val pager = rememberPagerState(shorts.indexOfFirst { it.episode.url == opened.first.episode.url }) { shorts.size }
@@ -316,7 +322,7 @@ private fun Pages(opened: ShortsPage.Opened, state: UiState, vm: MainViewModel) 
     }
     // the feed is read on before the last one
     val now by rememberUpdatedState(feed)
-    if (!endless) LaunchedEffect(front) {
+    if (!endless && given == null) LaunchedEffect(front) {
         repeat(READ_ON_PARTS) {
             val f = now ?: return@LaunchedEffect
             if (shortsIn(f.videos, before = shorts).size - front > READ_ON_BEFORE || !f.more) return@LaunchedEffect

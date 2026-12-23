@@ -294,7 +294,7 @@ private fun screenOf(st: UiState): Screen {
         show = channel != null && channel != Tab.JOJ && channel != Tab.TA3_ARCHIVE && st.showOpen,
         // which show is open, so opening another one is a new screen (not a switch back to the old page)
         page = when {
-            st.dest == Dest.SEARCH -> if (st.searchOnYouTube) "youtube" else null
+            st.dest == Dest.SEARCH -> st.searchScope.name
             st.dest == Dest.VY -> st.vyPage
             channel == Tab.JOJ -> st.jojSelectedShow?.id?.toString()
             channel == Tab.TA3_ARCHIVE -> st.ta3SelectedShow?.slug
@@ -632,13 +632,14 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 onRetry = { viewModel.retryDownload(it) },
                 onClearAll = { viewModel.clearAllDownloads() },
                 onChannel = viewModel::setDownloadsChannel,
-                onSwipeTipSeen = viewModel::swipeTipSeen
+                onSwipeTipSeen = viewModel::swipeTipSeen,
+                onSearch = { viewModel.goTo(Dest.SEARCH, SearchScope.DOWNLOADS) }
             )
         }
         Dest.NAZIVO -> NazivoScreen(state, viewModel, pad)
         Dest.SHORTS -> com.ta3.downloader.player.ShortsTab(state, viewModel)
         Dest.VY -> VyScreen(state, viewModel, pad)
-        Dest.SEARCH -> SearchScreen(state, viewModel, pad, onYouTube = state.searchOnYouTube)
+        Dest.SEARCH -> SearchScreen(state, viewModel, pad, scope = state.searchScope)
         Dest.SETTINGS -> Column(pad) {
             LibraryTitle("Nastavenia")
             SettingsTab(
@@ -978,6 +979,7 @@ fun DownloadsTab(
     onClearAll: () -> Unit,
     onChannel: (String?) -> Unit,
     onSwipeTipSeen: () -> Unit,
+    onSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -1020,7 +1022,7 @@ fun DownloadsTab(
     val context = androidx.compose.ui.platform.LocalContext.current
     val bottomBar = LocalBottomBar.current
     if (allRows.isEmpty() && cachedSorted.isEmpty()) {
-        LibraryTitle("Stiahnuté")
+        LibraryTitle("Stiahnuté", onSearch = onSearch)
         if (!storageGranted) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { StorageAccessCard() }
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1088,7 +1090,7 @@ fun DownloadsTab(
                 .background(MaterialTheme.colorScheme.background)
                 .pointerInput(Unit) { detectTapGestures { } }
         ) {
-            LibraryTitle("Stiahnuté")
+            LibraryTitle("Stiahnuté", onSearch = onSearch)
             chips()
         }
     }

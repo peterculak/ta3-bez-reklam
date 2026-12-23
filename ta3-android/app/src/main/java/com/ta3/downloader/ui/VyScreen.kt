@@ -61,7 +61,7 @@ fun VyScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
 
 /** What was watched: YouTube's days with what was played here on top of its day. Read again when something is played. */
 @Composable
-private fun rememberHistory(state: UiState): List<YtDay> {
+internal fun rememberHistory(state: UiState): List<YtDay> {
     val context = LocalContext.current
     val now by Playback.nowPlaying.collectAsState()
     return remember(state.ytHistory.days, now?.id) { VyHistory.merge(state.ytHistory.days, FoundHistory.allWithTime(context)) }
@@ -188,7 +188,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
                 GlassMenu(menu, { menu = false }, listOf(MenuAction(Icons.AutoMirrored.Outlined.Logout, "Odhlásiť sa z YouTube") { vm.signOutOfYouTube() }))
             } else Text("Vy", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(start = 4.dp))
             Spacer(Modifier.weight(1f))
-            GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, onYouTube = true) }
+            GlassIcon(YtIcons.Search, "Hľadať v histórii a playlistoch", size = 48.dp) { vm.goTo(Dest.SEARCH, SearchScope.VY) }
             GlassIcon(YtIcons.Settings, "Nastavenia", size = 48.dp) { vm.openSettings() }
         }
     }
@@ -202,7 +202,7 @@ private fun VyButton(label: String, ground: Color, ink: Color, onClick: () -> Un
 
 /** A playlist as YouTube's Library has it: its picture with a second one peeking out above, the badge of what it is, and two lines. */
 @Composable
-private fun PlaylistRow(p: YtPlaylist, onClick: () -> Unit) {
+internal fun PlaylistRow(p: YtPlaylist, onClick: () -> Unit) {
     val tint = rememberTint(p.picture)
     val tab = androidx.compose.ui.graphics.lerp(tint ?: Yt.Glass, Color.White, 0.3f)
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -249,6 +249,9 @@ private fun VyPageOf(
     }
 }
 
+/** Whether the title or channel of a video of the history matches [q] (folded); an empty [q] matches all. */
+internal fun FoundVideo.inHistory(q: String) = q.isEmpty() || fold(episode.title).contains(q) || fold(channel).contains(q)
+
 /** YouTube's chips over its history. */
 private enum class HistoryKind(val label: String) { ALL("Všetko"), VIDEOS("Videá"), SHORTS("Shorts") }
 
@@ -264,9 +267,8 @@ private fun VyHistoryPage(state: UiState, vm: MainViewModel, modifier: Modifier)
     // what the chips and the field let through; the rest of the days is read as the end of the list is reached
     val days = remember(merged, query, kind) {
         val q = fold(query.trim())
-        fun FoundVideo.fits() = q.isEmpty() || fold(episode.title).contains(q) || fold(channel).contains(q)
         merged.map { d ->
-            d.copy(videos = if (kind == HistoryKind.SHORTS) emptyList() else d.videos.filter { it.fits() }, shorts = if (kind == HistoryKind.VIDEOS) emptyList() else d.shorts.filter { it.fits() })
+            d.copy(videos = if (kind == HistoryKind.SHORTS) emptyList() else d.videos.filter { it.inHistory(q) }, shorts = if (kind == HistoryKind.VIDEOS) emptyList() else d.shorts.filter { it.inHistory(q) })
         }.filter { it.videos.isNotEmpty() || it.shorts.isNotEmpty() }
     }
     val all = remember(days) { days.flatMap { it.videos + it.shorts } }
@@ -282,18 +284,7 @@ private fun VyHistoryPage(state: UiState, vm: MainViewModel, modifier: Modifier)
                 items(HistoryKind.entries, key = { it.name }) { k -> Pill(k.label, kind == k, { kind = k }, chips) }
             }
         }
-        for (d in days) {
-            item(key = "d:${d.day}") { DayHeading(d.day) }
-            for (v in d.videos) item(key = "v:${VyHistory.keyOf(v)}", contentType = "video") {
-                FeedCard(
-                    v.episode, v.episode.title, v.channel, (v.from?.avatar ?: v.avatar)?.let(::Avatar), SameRecording.find(v, state.downloadedFiles),
-                    state.activeDownloads[v.episode.url], cards, actions, meta = v.facts ?: agoInSlovak(v.published), onLift = null
-                ) { _, _ -> Playback.playFound(context, v, all, state.downloadedFiles) }
-            }
-            if (d.shorts.isNotEmpty()) item(key = "s:${d.day}", contentType = "shorts") {
-                ShortsBlock(d.shorts, state, actions, cards) { Playback.playFound(context, it, all, state.downloadedFiles) }
-            }
-        }
+        historyDays(days, all, state, cards, actions, context)
         when {
             h.error != null -> item(key = "error") { Empty("História sa nenačítala", h.error, if (days.isEmpty()) ({ vm.loadYtHistory(true) }) else ({ vm.moreYtHistory() })) }
             h.loading && !h.loaded -> item(key = "wait") { Waiting() }
@@ -303,8 +294,26 @@ private fun VyHistoryPage(state: UiState, vm: MainViewModel, modifier: Modifier)
     }
 }
 
+/** The days of the history with their videos and blocks of Shorts, as the history page and Hľadať list them. */
+internal fun LazyListScope.historyDays(
+    days: List<YtDay>, all: List<FoundVideo>, state: UiState, cards: com.ta3.downloader.player.PageCards, actions: FeedActions, context: android.content.Context
+) {
+    for (d in days) {
+        item(key = "d:${d.day}") { DayHeading(d.day) }
+        for (v in d.videos) item(key = "v:${VyHistory.keyOf(v)}", contentType = "video") {
+            FeedCard(
+                v.episode, v.episode.title, v.channel, (v.from?.avatar ?: v.avatar)?.let(::Avatar), SameRecording.find(v, state.downloadedFiles),
+                state.activeDownloads[v.episode.url], cards, actions, meta = v.facts ?: agoInSlovak(v.published), onLift = null
+            ) { _, _ -> Playback.playFound(context, v, all, state.downloadedFiles) }
+        }
+        if (d.shorts.isNotEmpty()) item(key = "s:${d.day}", contentType = "shorts") {
+            ShortsBlock(d.shorts, state, actions, cards) { Playback.playFound(context, it, all, state.downloadedFiles) }
+        }
+    }
+}
+
 @Composable
-private fun DayHeading(day: LocalDate?) {
+internal fun DayHeading(day: LocalDate?) {
     val today = LocalDate.now()
     val text = when {
         day == null -> "Skôr"
@@ -349,5 +358,5 @@ private fun VyFollowedPage(state: UiState, vm: MainViewModel, modifier: Modifier
 @Composable
 private fun VyDownloadingPage(state: UiState, vm: MainViewModel, modifier: Modifier) {
     val context = LocalContext.current
-    VyPageOf("Sťahované", "downloading", vm, modifier) { downloading(state, vm, context, onFind = { vm.goTo(Dest.SEARCH, onYouTube = true) }) }
+    VyPageOf("Sťahované", "downloading", vm, modifier) { downloading(state, vm, context, onFind = { vm.goTo(Dest.SEARCH, SearchScope.YOUTUBE) }) }
 }

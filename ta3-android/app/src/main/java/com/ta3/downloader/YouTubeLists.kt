@@ -236,6 +236,21 @@ object YouTubeLists {
         })
     }
 
+    /** YouTube's search filter "Shorts". */
+    private const val SHORTS_ONLY = "EgIQCQ=="
+
+    /** The Shorts found for [query] (no sign-in), and the next page of them by [FoundPage.more]. */
+    suspend fun searchShorts(query: String): FoundPage = shortsFound(ask("search", mapOf("query" to query, "params" to SHORTS_ONLY)))
+
+    /** Only the Shorts of a search answer (the few ordinary videos among them are left out). */
+    internal fun shortsFound(answer: JsonObject): FoundPage {
+        val next = continuationIn(answer, "CONTINUATION_REQUEST_TYPE_SEARCH")
+        return FoundPage(
+            all(answer, "shortsLockupViewModel").mapNotNull(::ofShort).distinctBy { it.episode.url },
+            if (next == null) null else suspend { shortsFound(ask("search", mapOf("continuation" to next))) }
+        )
+    }
+
     /** The Shorts that YouTube goes on with after the one whose feed gave [sequence] (or after a page's token): endlessly, and not the block's. */
     suspend fun shortsAfter(sequence: String): YtShortsPage =
         shortsIn(ask("reel/reel_watch_sequence", mapOf("sequenceParams" to sequence), own = YouTubeAccount.headers() != null))
@@ -610,12 +625,12 @@ object YouTubeLists {
         (if (unit.isBlank()) number.replace(",", " ") else number.replace('.', ',') + if (unit == "million") " mil." else " tis.") + " odberateľov"
 
     /** What to ask with for the rest of the list; null at its end. */
-    internal fun continuationIn(answer: JsonElement): String? {
+    internal fun continuationIn(answer: JsonElement, request: String = "CONTINUATION_REQUEST_TYPE_BROWSE"): String? {
         var token: String? = null
         walk(answer) { key, v ->
             if (key != "continuationItemRenderer" && key != "continuationItemViewModel") return@walk false
             // the newer of the two has the command inside another of the same name
-            find(v, "continuationCommand")?.let { if (it.has("token")) it else find(it, "continuationCommand") }?.takeIf { it.at("request")?.text == "CONTINUATION_REQUEST_TYPE_BROWSE" }?.at("token")?.text?.let { token = it }
+            find(v, "continuationCommand")?.let { if (it.has("token")) it else find(it, "continuationCommand") }?.takeIf { it.at("request")?.text == request }?.at("token")?.text?.let { token = it }
             true
         }
         return token
