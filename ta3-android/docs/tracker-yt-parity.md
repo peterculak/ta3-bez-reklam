@@ -34,7 +34,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
 | 20b | Search on every page, only through that page (user) | Sonnet | check |
 | 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | check |
-| 21 | What is watched in the app goes into the YouTube account's history (user) | Sonnet | doing |
+| 21 | What is watched in the app goes into the YouTube account's history (user) | Sonnet | check |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -999,6 +999,11 @@ to get the tracking URLs; the video still streams signed out.
 the sign-in: fresh video 3Vtfr3Q55i0 at the top of Today in the OFFICIAL YouTube app's History 6.5 min later, red line ~10%
 for 5.3% played (YouTube's rounding, accepted). Next: step 3 + 4 of the first 21 spec (Shorts, live, other players), verified
 in the official app's History.
+
+21 steps 3–4 done (f2bf262, Sonnet; Opus checked 21-yt-history-short.png): Shorts page, live and downloaded YouTube files
+reported; the live video (LIVE badge) and Shorts-page clips reached the official History. Not seen: a ≤60 s Short under the
+official Shorts chip (the clips played were 1–2 min, YouTube files those as videos); a downloaded file from Stiahnuté not tried.
+Test entries left in the user's real History: Costa Rica, Bratislava, Prague walks, Earth live, a few Shorts, TA3 "V politike".
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
