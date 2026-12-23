@@ -332,6 +332,43 @@ private class Layer(val screen: Screen, var frame: Frame, shown: Float, z: Float
     var dim by mutableFloatStateOf(0f)
     private var fade by mutableFloatStateOf(1f)
     private var fading by mutableStateOf(false)
+    /** Still coming in with a tab change: not dimmed when another tab is tapped, but faded out. */
+    val coming get() = fading
+
+    /** A page still coming in that another tap leaves: fades out to nothing in [Motion.TAB_FADE], keeping its rise. */
+    suspend fun fadeOut() {
+        if (!fading) return
+        val scale = kotlin.coroutines.coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+        val from = fade
+        val ms = Motion.TAB_FADE * from * scale
+        var start = 0L
+        do {
+            val done = withFrameNanos { now ->
+                if (start == 0L) start = now - FRAME_NS
+                val t = if (ms <= 0f) 1f else ((now - start) / 1e6f / ms).coerceAtMost(1f)
+                fade = if (t == 1f) 0f else from * (1f - Motion.Blend.transform(t))
+                t == 1f
+            }
+        } while (!done)
+        shown = 0f
+        fading = false
+    }
+
+    /** The page that was dark under the new one is the one come back to: its light returns in [Motion.TAB_FADE]. */
+    suspend fun dimOut() {
+        val scale = kotlin.coroutines.coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f
+        val from = dim
+        val ms = Motion.TAB_FADE * from * scale
+        var start = 0L
+        do {
+            val done = withFrameNanos { now ->
+                if (start == 0L) start = now - FRAME_NS
+                val t = if (ms <= 0f) 1f else ((now - start) / 1e6f / ms).coerceAtMost(1f)
+                dim = if (t == 1f) 0f else from * (1f - Motion.Blend.transform(t))
+                t == 1f
+            }
+        } while (!done)
+    }
     val alpha get() = if (fading) fade else if (flight == null) shown else if (evenly) even else (shown / Motion.PAGE_IN_AT).coerceAtMost(1f)
 
     /** Neither dark nor low nor half faded. */
@@ -488,14 +525,24 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
             }
             // a change of bottom-bar tab: the old page goes dark at once and stays under the new one, which fades in and rises
             val tabChange = !sameTab && !underOthers && blended.shown < 1f
+            // back to the page that is dark under the one still coming in
+            val returning = !sameTab && !underOthers && blended.shown >= 1f && blended.dim > 0f
             if (tabChange) {
-                before.dim = 1f
+                // a page still coming in is faded out, not dimmed; a page that was all there goes dark at once
+                if (!before.coming) before.dim = 1f
                 blended.startTabIn()
             }
             kotlinx.coroutines.coroutineScope {
                 // the Short is there at once, the page it came from fades out over it
-                above.forEach { launch { if (underOthers) it.go(0f, opening = false, takes = Motion.TAB_RISE) else it.go(0f, opening = false) } }
-                if (tabChange) layers.filter { it !== blended && it.z < blended.z }.forEach { launch { it.tabIn() } }
+                above.forEach {
+                    launch {
+                        if (underOthers) it.go(0f, opening = false, takes = Motion.TAB_RISE)
+                        else if (it.coming) it.fadeOut()
+                        else it.go(0f, opening = false)
+                    }
+                }
+                if (returning) launch { blended.dimOut() }
+                if (tabChange) layers.filter { it !== blended && it.z < blended.z && it.coming }.forEach { launch { it.fadeOut() } }
                 // a picture still in the air under the new page lands where it was going
                 layers.filter { it !== blended && it.z < blended.z && it.flight?.flying == true && it.shown > 0f && it.shown < 1f }
                     .forEach { launch { it.go(if (it === before) 1f else 0f) } }
