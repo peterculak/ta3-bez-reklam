@@ -977,6 +977,24 @@ watch into the account when these are pinged with the sign-in. So step 1 proves 
    and watched 10 s shows in History too (Vy history, Shorts chip). Screenshot `21-vy-history.png`. Commit on feat/yt-parity,
    don't push, no /flicker-check. Anything not settled here: stop and report.
 
+21, attempt 1 failed (2026-12-23): the signed-out IOS tracking URLs pinged with the sign-in answer 204, but the watch never
+reached the account (checked in the official YouTube app's History, 6 min after; Vy's História showed it only from the app's
+own local history, which it merges). a18b8a0 reverted in 5195f2e. User chose (same day) to try a signed-in look-up, used only
+to get the tracking URLs; the video still streams signed out.
+
+### 21, attempt 2 (spec)
+1. Bring back a18b8a0's code (`git revert 5195f2e`), then change only `YouTubeWatch.tracking(videoId)`: the `player` request
+   WITH the sign-in, through the same path YouTubeLists uses for the user's own lists (`YouTubeAccount.headers()`, youtube.com,
+   `ask(..., own = true)` or the same headers), body `{"videoId": id}` plus the client context. Try these clients in this order and
+   use the first whose answer has `playbackTracking.videostatsPlaybackUrl`: WEB (as YouTubeLists' CLIENT), MWEB
+   (2.20261218.00.00), TVHTML5 (7.20250120.19.00). Log per client only: playability status and whether tracking came.
+   The streams in that answer are never used. The pings stay as in a18b8a0 (sign-in headers, s.youtube.com) but with the
+   User-Agent of the client that gave the URLs.
+2. Proof: a fresh public video not in the history (check in the OFFICIAL YouTube app's History first, read-only), played via
+   `am start` link for 70 s from the start, volume 0, paused. After 6 min open the official YouTube app → You → History,
+   read-only: the video must be under Today. If it isn't: also check once more at 15 min; still not there: stop, report, revert.
+3. If it is there: report only, stop (Opus decides step 3 from attempt 1's spec).
+
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
 Decided 2026-12-21: a = YouTube live only; b = YouTube's only; g = yes (issue 15); e = a Shorts tab (issue 12).
