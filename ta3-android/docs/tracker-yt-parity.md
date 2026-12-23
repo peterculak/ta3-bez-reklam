@@ -33,6 +33,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
 | 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
 | 20b | Search on every page, only through that page (user) | Sonnet | doing |
+| 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | ready |
 | 21 | What is watched in the app goes into the YouTube account's history (user) | Opus | research |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
@@ -914,6 +915,16 @@ Commit on feat/yt-parity, don't push, no /flicker-check.
 4. Done: unit tests for `searchShorts` from a trimmed saved answer (no personal data), and for the scope's Back; release build on
    the phone; for each scope a screenshot with a query that finds something (`20b-<scope>.png`); Back from each returns to its page.
    Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled here: stop and report.
+
+### 20c (spec; user, 2026-12-23, after 20a: "live channels tab needs to be moved to top, in the bottom I only want 4 tabs")
+1. Bottom bar: Domov, Shorts, Stiahnuté, Vy. Naživo leaves the bar.
+2. Domov's header: Naživo `GlassIcon` (`YtIcons.Live`, description "Naživo", 48 dp), left of the Kanály icon: order
+   Naživo · Kanály · search. Tap = `vm.goTo(Dest.NAZIVO)`. Only on Domov, as Kanály (the user chose Domov-only for Kanály).
+3. While Naživo (or Kanály, as now) is on screen, Domov is the lit tab; a tap on the lit Domov goes to Domov; Back from
+   Naživo goes to Domov. Naživo keeps its search button from 20b.
+4. If 20b's code assumed Naživo is a bar tab anywhere, follow the above instead. Nothing else changes.
+Check: release build on the phone; screenshots of the 4-tab bar and Domov's header (`20c-*.png`); Domov → Naživo icon →
+Back → Domov; Naživo → tap Domov → Domov. Commit on feat/yt-parity, don't push, no /flicker-check.
 
 ## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
 User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's
