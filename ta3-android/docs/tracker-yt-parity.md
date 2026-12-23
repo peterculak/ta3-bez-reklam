@@ -995,6 +995,11 @@ to get the tracking URLs; the video still streams signed out.
    read-only: the video must be under Today. If it isn't: also check once more at 15 min; still not there: stop, report, revert.
 3. If it is there: report only, stop (Opus decides step 3 from attempt 1's spec).
 
+21, attempt 2 WORKED (2026-12-23, 8e68e28 + 9b4c7cd): signed-in WEB `player` look-up for the tracking URLs only, pings with
+the sign-in: fresh video 3Vtfr3Q55i0 at the top of Today in the OFFICIAL YouTube app's History 6.5 min later, red line ~10%
+for 5.3% played (YouTube's rounding, accepted). Next: step 3 + 4 of the first 21 spec (Shorts, live, other players), verified
+in the official app's History.
+
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
 Decided 2026-12-21: a = YouTube live only; b = YouTube's only; g = yes (issue 15); e = a Shorts tab (issue 12).
