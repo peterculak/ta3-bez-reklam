@@ -31,6 +31,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | done |
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
+| 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | doing |
+| 20b | Search on every page, only through that page (user) | Sonnet | ready |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -861,6 +863,54 @@ Check (the subagent does these and reports; Opus checks them after):
 new one opaque by the 3rd and settled by the 5th–6th, no frame without a page; Shorts' fade-out 6 frames; a second tap during a
 change never darkens the screen (18-ours-fast-*.png). Known: Stiahnuté starts ~2 frames later than other tabs (its existing wait
 for the player's page), left as is. Waiting for the user's look on the phone.
+
+## 20. Bar, Kanály button and search on every page (user, 2026-12-23; spec Opus)
+User's words: move Kanály next to search, add the live channels (to the bar), remove "Všetky" from the feed ("it just breaks the
+UI"); a search button on every page, searching only that page: Stiahnuté only downloads, Shorts only Shorts. Answers the same day:
+Kanály button only on Domov; Home's live card stays (only "Všetky" goes); Naživo, Vy and Kanály each search their own things.
+
+### 20a (spec)
+1. Bottom bar (`BottomNav` in ui/DownloaderApp.kt): Domov, Naživo, Shorts, Stiahnuté, Vy. Naživo takes Kanály's place (2nd),
+   icons `YtIcons.Live` / `YtIcons.LiveOn` (they exist), label "Naživo", `Dest.NAZIVO`. `Dest.CHANNELS` stays a destination, not
+   in the bar: while it (or anything opened inside it) is on screen, Domov is the lit tab, as Dest.NAZIVO lit Domov until now
+   (that mapping moves from NAZIVO to CHANNELS). A tap on the lit Domov while in Kanály goes to Domov (TabAgain as now for Domov).
+2. Domov's header (`HomeHeader` in ui/Home.kt): a Kanály `GlassIcon` just left of search, same size (48 dp), icon `YtIcons.Tv`
+   (the old tab icon), description "Kanály"; tap = `vm.goTo(Dest.CHANNELS)`. Back from Kanály goes to Domov.
+3. Home's live card (`HomeLiveCard`, ui/NazivoScreen.kt ~line 212): the "Všetky" link (`AllLink(onAll)`) is removed; the
+   "Naživo" heading stays where it is, nothing else moves. Remove the now unused `onAll` parameter and its call site in Home.kt.
+4. The Naživo page as a tab: no back arrow if it had one for coming from Domov; Back from it goes to Domov, as from other tabs.
+   Its tab change uses issue 18's motion like the others (it is a bar tab now).
+5. Everything else as now (Kanály's pages, the player, Shorts).
+Check: release build (clean first) on the phone; screenshots of the bar on each tab, Domov's header, Home's live card; Domov →
+Kanály button → a channel → Back → Back lands on Domov; tap Naživo tab, Back → Domov. Save into docs/yt-parity as `20a-*.png`.
+Commit on feat/yt-parity, don't push, no /flicker-check.
+
+### 20b (spec)
+1. `enum class SearchScope { ALL, YOUTUBE, DOWNLOADS, SHORTS, LIVE, VY, CHANNELS }` replaces `UiState.searchOnYouTube`;
+   `goTo(Dest.SEARCH, scope)`. Back from a search returns to the page it was opened from, as it was (keep `searchFrom: Dest` in
+   UiState; YOUTUBE keeps today's return to Kanály → YouTube). `screenOf`'s page key for SEARCH = the scope's name.
+2. A search button (`GlassIcon(YtIcons.Search, …, size = 48.dp)`) on: Domov (ALL, as now), Naživo, Stiahnuté and Kanály at the
+   right of their `LibraryTitle` row (left of the grid toggle where there is one), Vy (VY instead of YOUTUBE), Kanály → YouTube
+   (YOUTUBE, as now), and the Shorts tab top-right over the Short, white like its other buttons (SHORTS).
+3. `SearchScreen` with a scope other than ALL: no pills, its own placeholder, only its own results:
+   - YOUTUBE: as now. Placeholder "Hľadať na YouTube".
+   - DOWNLOADS: "Hľadať v stiahnutých". All downloaded files whose title or show matches (the same `files` rule, no `take(30)`),
+     as the cards of the Stiahnuté page, newest first.
+   - SHORTS: "Hľadať Shorts". New `YouTubeLists.searchShorts(query)`: innertube `search` (no sign-in) with
+     `"params": "EgIQCQ=="` (YouTube's Shorts filter; checked by Opus 2026-12-23: ~20 `shortsLockupViewModel` per page plus a few
+     ordinary videos), keeping only Shorts (`ofShort`), next pages by its continuation. Shown in two columns of Shorts tiles,
+     reusing `ShortsBlock`'s tile (not its limit of 4); a tap opens `ShortsPage` on that Short with the found list after it.
+   - LIVE: "Hľadať kanál alebo program". Channels from `TvGuide` whose name, programme now or next programme matches; shown as
+     Naživo's `LiveCard`s; a tap = `Playback.playLive`.
+   - VY: "Hľadať v histórii a playlistoch". Section "História": the same merged history the Vy history page shows (YouTube's +
+     ours), filtered by title as that page's own field does; section "Playlisty": the user's playlists whose title matches, rows
+     as on Vy; tap opens the playlist. Signed out: only our own history.
+   - CHANNELS: "Hľadať reláciu". The shows part of today's search (`shows`, `jojShows`, `ta3Shows`), all of them, no "Relácie"
+     heading needed; rows and taps as now.
+   - Matching everywhere with `fold()` as now, from 2 letters.
+4. Done: unit tests for `searchShorts` from a trimmed saved answer (no personal data), and for the scope's Back; release build on
+   the phone; for each scope a screenshot with a query that finds something (`20b-<scope>.png`); Back from each returns to its page.
+   Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled here: stop and report.
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
