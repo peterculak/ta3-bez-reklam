@@ -46,6 +46,16 @@
 18-ours-fast-stiahnute-frames.png 29c7dd17
 18-ours-vy-domov-frames.png 3e9b60b6
 18-yt-tab-switch-frames.png f556e433
+20a-back-domov.png 96c10052
+20a-bar-domov.png 764589af
+20a-bar-shorts.png 30b8ea33
+20a-bar-stiahnute.png 3ec5f7db
+20a-bar-vy.png 1fdf6507
+20a-domov-live-card.png 6ce70dd5
+20a-domov.png a5abc111
+20a-kanaly-channel.png 817ff59e
+20a-kanaly.png 810411b4
+20a-nazivo.png a4913385
 6-ours-not-subscribed.png eb3e50a1
 6-ours-rule-sheet-edit.png 69d0915c
 6-ours-rule-sheet.png db37c18c

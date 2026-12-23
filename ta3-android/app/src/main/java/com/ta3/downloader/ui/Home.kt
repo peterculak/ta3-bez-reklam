@@ -259,14 +259,14 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         }
         if (tab == null && inProgress.isNotEmpty()) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
         // what is on TV now, first of the cards; swiped across for the other channels
-        if (tab == null) item(key = "live") { HomeLiveCard(cards, { vm.goTo(com.ta3.downloader.Dest.NAZIVO) }, Modifier.animateItem(placementSpec = Motion.move())) }
+        if (tab == null) item(key = "live") { HomeLiveCard(cards, Modifier.animateItem(placementSpec = Motion.move())) }
         val first = videos?.stay()
         if (first != null) items(first, key = { "v:${it.url}" }) { feedCard(it) }
         else if (tab == null && FEEDS.any { f -> f.channels.any { it.tab in channels } } || channelAt(tab)?.feed != null) items(3, key = { "ghost:$it" }) { GhostCard() }
         if (tab != null && channelAt(tab)?.feed == null) channelShows(tab, state, vm)
     }
     }) {
-        HomeHeader(channels, chosen, backdrop, { lift.value }, statusTop, onSearch = { vm.goTo(com.ta3.downloader.Dest.SEARCH) }) { key ->
+        HomeHeader(channels, chosen, backdrop, { lift.value }, statusTop, onSearch = { vm.goTo(com.ta3.downloader.Dest.SEARCH) }, onChannels = { vm.goTo(com.ta3.downloader.Dest.CHANNELS) }) { key ->
             if (key == chosen) scope.launch { list.runToTop() }
             else { chosen = key; list.requestScrollToItem(0) }
         }
@@ -312,12 +312,13 @@ private fun withoutRepeats(episodes: List<Episode>): List<Episode> =
 
 @Composable
 private fun HomeHeader(
-    channels: List<Tab>, chosen: String, backdrop: Backdrop, lift: () -> Float, statusTop: Int, onSearch: () -> Unit, onChoose: (String) -> Unit
+    channels: List<Tab>, chosen: String, backdrop: Backdrop, lift: () -> Float, statusTop: Int, onSearch: () -> Unit, onChannels: () -> Unit, onChoose: (String) -> Unit
 ) = GlassHeader(backdrop, lift, statusTop, top = {
     Spacer(Modifier.width(16.dp))
     Logo(com.ta3.downloader.R.drawable.logo_ta3, 22.dp)
     Spacer(Modifier.width(8.dp))
     Text("Downloader", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
+    GlassIcon(YtIcons.Tv, "Kanály", size = 48.dp, onClick = onChannels)
     GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
     Spacer(Modifier.width(4.dp))
 }) { row ->

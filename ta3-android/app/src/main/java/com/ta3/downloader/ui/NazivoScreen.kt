@@ -181,7 +181,7 @@ private val NUDGE = 72.dp
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun HomeLiveCard(cards: PageCards, onAll: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HomeLiveCard(cards: PageCards, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val shown = LocalScreenShown.current
     val (onAir, now) = rememberOnAir(shown)
@@ -209,10 +209,8 @@ internal fun HomeLiveCard(cards: PageCards, onAll: () -> Unit, modifier: Modifie
         pager.animateScrollBy(-nudge, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 300f))
     }
     Column(modifier.fillMaxWidth()) {
-        // "Naživo" and "Všetky": the whole grid of channels opens from here
         Row(Modifier.fillMaxWidth().padding(end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { RowHeading("Naživo") }
-            Box(Modifier.padding(top = 10.dp)) { AllLink(onAll) }
         }
         androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxWidth(), key = { it }) { page ->
             val c = onAir[page % n]
