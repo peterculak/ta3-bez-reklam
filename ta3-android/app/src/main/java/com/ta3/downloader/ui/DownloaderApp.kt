@@ -102,7 +102,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
-                BottomNav(if (state.dest == Dest.CHANNELS) Dest.HOME else state.dest, state.activeDownloads.values) { dest ->
+                BottomNav(if (state.dest == Dest.CHANNELS || state.dest == Dest.NAZIVO) Dest.HOME else state.dest, state.activeDownloads.values) { dest ->
                     if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
                     viewModel.goTo(dest)
                 }
@@ -690,7 +690,6 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
 private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (Dest) -> Unit) {
     val items = listOf(
         Triple(Dest.HOME, "Domov", YtIcons.Home to YtIcons.HomeOn),
-        Triple(Dest.NAZIVO, "Naživo", YtIcons.Live to YtIcons.LiveOn),
         Triple(Dest.SHORTS, "Shorts", YtIcons.Shorts to YtIcons.ShortsOn),
         Triple(Dest.DOWNLOADED, "Stiahnuté", YtIcons.Download to YtIcons.Download),
         Triple(Dest.VY, "Vy", YtIcons.Person to YtIcons.PersonOn)

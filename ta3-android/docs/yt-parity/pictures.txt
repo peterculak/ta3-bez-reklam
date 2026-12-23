@@ -62,6 +62,10 @@
 20b-shorts.png 556a57e6
 20b-vy.png 9b55d758
 20b-youtube.png 436a5492
+20c-back-domov.png a4aff047
+20c-domov.png 32506687
+20c-nazivo-tap-domov.png e36f725d
+20c-nazivo.png c4158203
 6-ours-not-subscribed.png eb3e50a1
 6-ours-rule-sheet-edit.png 69d0915c
 6-ours-rule-sheet.png db37c18c
