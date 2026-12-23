@@ -32,8 +32,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | done |
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
 | 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
-| 20b | Search on every page, only through that page (user) | Sonnet | doing |
-| 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | ready |
+| 20b | Search on every page, only through that page (user) | Sonnet | check |
+| 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | doing |
 | 21 | What is watched in the app goes into the YouTube account's history (user) | Opus | research |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
@@ -915,6 +915,11 @@ Commit on feat/yt-parity, don't push, no /flicker-check.
 4. Done: unit tests for `searchShorts` from a trimmed saved answer (no personal data), and for the scope's Back; release build on
    the phone; for each scope a screenshot with a query that finds something (`20b-<scope>.png`); Back from each returns to its page.
    Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled here: stop and report.
+
+20b built 2026-12-23 (2f9305b, Sonnet; Opus checked 20b-*.png). Accepted deviations: search continuations read with
+CONTINUATION_REQUEST_TYPE_SEARCH; Shorts found collected directly; Stiahnuté search also matches the show's name; a Short opened
+from search plays the results from it on, no endless list; a playlist opened from Vy search goes Back to Vy, not to the search
+(small, left); live results are full-width cards; title rows with a search button are a little taller.
 
 ### 20c (spec; user, 2026-12-23, after 20a: "live channels tab needs to be moved to top, in the bottom I only want 4 tabs")
 1. Bottom bar: Domov, Shorts, Stiahnuté, Vy. Naživo leaves the bar.
