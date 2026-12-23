@@ -31,8 +31,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | done |
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
-| 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | doing |
-| 20b | Search on every page, only through that page (user) | Sonnet | ready |
+| 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
+| 20b | Search on every page, only through that page (user) | Sonnet | doing |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -884,6 +884,8 @@ Kanály button only on Domov; Home's live card stays (only "Všetky" goes); Naž
 Check: release build (clean first) on the phone; screenshots of the bar on each tab, Domov's header, Home's live card; Domov →
 Kanály button → a channel → Back → Back lands on Domov; tap Naživo tab, Back → Domov. Save into docs/yt-parity as `20a-*.png`.
 Commit on feat/yt-parity, don't push, no /flicker-check.
+
+20a built 2026-12-23 (d9bd285, Sonnet; Opus checked the screenshots 20a-*.png): bar, Kanály button, no "Všetky", Back paths as specced.
 
 ### 20b (spec)
 1. `enum class SearchScope { ALL, YOUTUBE, DOWNLOADS, SHORTS, LIVE, VY, CHANNELS }` replaces `UiState.searchOnYouTube`;
