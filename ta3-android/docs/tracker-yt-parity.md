@@ -33,7 +33,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
 | 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
 | 20b | Search on every page, only through that page (user) | Sonnet | check |
-| 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | doing |
+| 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | check |
 | 21 | What is watched in the app goes into the YouTube account's history (user) | Opus | research |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
@@ -930,6 +930,8 @@ from search plays the results from it on, no endless list; a playlist opened fro
 4. If 20b's code assumed Naživo is a bar tab anywhere, follow the above instead. Nothing else changes.
 Check: release build on the phone; screenshots of the 4-tab bar and Domov's header (`20c-*.png`); Domov → Naživo icon →
 Back → Domov; Naživo → tap Domov → Domov. Commit on feat/yt-parity, don't push, no /flicker-check.
+
+20c built 2026-12-23 (50211ab, Sonnet; Opus checked 20c-*.png): 4 tabs, Naživo · Kanály · search on Domov, Domov lit in Naživo, Back to Domov.
 
 ## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
 User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's
