@@ -34,7 +34,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
 | 20b | Search on every page, only through that page (user) | Sonnet | check |
 | 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | check |
-| 21 | What is watched in the app goes into the YouTube account's history (user) | Opus | research |
+| 21 | What is watched in the app goes into the YouTube account's history (user) | Sonnet | doing |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -944,6 +944,38 @@ whether the tracking URL from a signed-out look-up counts when pinged with the c
 needed just for those URLs; whether `videostatsWatchtimeUrl` pings are needed for the resume point / red line; how Shorts and
 live are reported. Test with one public video on the user's account (allowed: it is what the feature does) and check its
 History in the YouTube app. Then the spec.
+
+### 21 (spec, Opus 2026-12-23)
+Found by Opus from the Mac, signed out, video LXb3EKWsInQ: innertube `player` with the IOS client (clientVersion 20.10.4,
+deviceMake Apple, deviceModel iPhone16,2, osName iPhone, osVersion 18.3.2.22D82, User-Agent
+`com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)`) answers OK with `playbackTracking`:
+`videostatsPlaybackUrl` and `videostatsWatchtimeUrl` (s.youtube.com/api/stats/…, params cl, docid, ei, el, fexp, len, ns, of,
+plid, vm). The ANDROID client does too; WEB, TVHTML5 and ANDROID_VR refuse signed out. Not known yet: whether YouTube puts the
+watch into the account when these are pinged with the sign-in. So step 1 proves it before the rest is built.
+
+1. New `YouTubeWatch.kt` (object), only while `YouTubeAccount.isSignedIn`; every failure is logged (status code only, never a
+   URL, cookie or header) and ignored, it never affects playback.
+   - `tracking(videoId)`: the `player` request above, signed OUT (no cookies, no auth headers); the two base URLs, kept per video
+     for the time it plays.
+   - A watch has one `cpn`: 16 characters, each `ALPHABET[random(0..255) and 63]` with ALPHABET =
+     `abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_` (as yt-dlp's `_mark_watched`).
+   - `started`: once, after the video has really played 1 s: GET playback URL + `&ver=2&cpn=<cpn>&cmt=<position s>`.
+   - Watch time: GET watchtime URL + `&ver=2&cpn=<cpn>&cmt=<pos s>&st=<segment start s>&et=<pos s>` every 30 s while playing,
+     and when it pauses, stops, ends or changes video (segment = the stretch played since the last report).
+   - Both with `YouTubeAccount.headers()` (Cookie + authorization), to s.youtube.com only.
+2. Step 1, the proof (do this first, before wiring everything): wire it for a video played on the video page
+   (PlaybackService's player, YouTube items only), release build on the phone, play https://youtu.be/LXb3EKWsInQ through the
+   app's link handling (`am start -a android.intent.action.VIEW -d <link> com.ta3.downloader`) for 70 s with sound off, pause,
+   wait 2 min, then read the account's history with the app's own `YouTubeLists.history()` (Vy → História on the phone): the
+   video must be there today, with a `seen` percent. If it is not there after 5 min: STOP and report what was sent and answered
+   (status codes); do not try a signed-in `player` request or anything else, that is for Opus and the user to decide.
+3. Only if step 1 works: also the Shorts page (player/Shorts.kt, each Short's own player: reported when it plays 1 s, watch time
+   when it leaves), live YouTube videos (same as videos; `cmt` = seconds since it started playing), the full-screen and corner
+   players (they are the same PlaybackService player). NOT card previews in lists, NOT Slovak broadcasters' videos, NOT
+   downloaded files played from Stiahnuté unless they are YouTube videos (then yes, same as online).
+4. Check: unit test for the cpn and the URL building (params added, nothing lost from the base URL); phone: one Short swiped to
+   and watched 10 s shows in History too (Vy history, Shorts chip). Screenshot `21-vy-history.png`. Commit on feat/yt-parity,
+   don't push, no /flicker-check. Anything not settled here: stop and report.
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
