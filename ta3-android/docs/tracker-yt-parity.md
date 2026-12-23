@@ -30,7 +30,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done |
 | 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
 | 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | done |
-| 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | ready |
+| 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -811,12 +811,56 @@ YouTube Home → You (18-yt-tab-switch-frames.png, 30 fps): the old page dims at
 rising from ~35 dp below and fading in over ~6 frames (~200 ms), slowing at the end (its top line at 62, 48, 43, 41 px of
 500 in frames 37, 39, 41, 43). Home → Shorts (12a): the page fades out over the Short in ~6 frames.
 Ours: every tab change is one blend of 3–4 frames.
-To do (ui/DownloaderApp.kt `Screens`, the tab change only, not pages opened inside a tab): the new tab fades in and rises
-35 dp → 0 in 200 ms with Motion.StandardDecelerate; the old tab fades out fast (~67 ms, 2 frames) under it, never leaving a
-blank frame between them (user's rule: pages blend directly); the Shorts tab keeps its Short at once with the old page fading
-out over it in 200 ms. Use the Motion helpers.
-Check: recordings of Domov → Vy and Domov → Shorts (screenrecord 540x1200, ffmpeg fps=30): frames per step and the rise,
-next to YouTube's; no frame where neither page shows.
+Corrected by Opus 2026-12-23 from the same frames (brightness of the old page's top area: 150, 18, 17, 17, then the new page
+34, 53, 57, 57, 58): the old page is NOT taken away. It darkens in one frame to about 1/10 of its brightness and stays there,
+dark, under the new page. The three dark frames before the new page shows are YouTube loading the You page: not copied, ours
+is already built. The new page is fully opaque after ~3 frames (~100 ms) and its rise ends at ~200 ms.
+
+To do, all in ui/DownloaderApp.kt (`Layer`, `Screens`); only a change of bottom-bar tab (`!sameTab`), never a page opened or
+closed inside a tab, never when `covered` (the player's page is on top: that keeps `snap()`):
+1. `Layer` gets two more states, read in the layer's `graphicsLayer`: `rise` (dp the layer is moved down, default 0) and
+   `dim` (0..1, default 0). Dim is drawn as a black rectangle over the layer's content with alpha `0.9f * dim`
+   (`drawWithContent { drawContent(); drawRect(Color.Black, alpha = 0.9f * dim) }`), inside the layer's own Box so it moves
+   and fades with it.
+2. A tab change (`!sameTab && !covered && !underOthers`), instead of `blended.go(1f)`:
+   - `before.dim = 1f` at once, in the first frame of the change (no animation).
+   - the new layer: `alpha` goes 0 → 1 in 100 ms with `Motion.Blend`, and `rise` goes 35.dp → 0 in 200 ms with
+     `Motion.StandardDecelerate`, both starting in the same frame. Put the times in Motion.kt as `TAB_FADE = 100` and
+     `TAB_RISE = 200` with a comment naming this issue and the measurement. `shown` must reach 1 only when both are done,
+     as `settle()` and the other checks read it.
+   - layers above the new one (`above`) still go to 0 as now.
+   - when both are done, `settle(blended)` as now; reset `dim = 0f` and `rise = 0` on every layer in `settle`, so a layer
+     that comes back later is neither dark nor low.
+3. A change interrupted by another tab tap: the new change starts from where things are (the layer half risen keeps its
+   `rise` and alpha and goes on to 1 or to 0; the dimmed one stays dim until the change ends). Never a frame where no page
+   shows: the dimmed old page is always under the new one until the new one is fully opaque.
+4. The Shorts tab (`underOthers`): unchanged in shape (the Short at once, the old page fading out over it), only its
+   fade-out takes 200 ms (`TAB_RISE`) with `Motion.Blend`. No dim, no rise there.
+5. Opening or closing a page inside a tab, the player, the Naživo grid from Domov's heading: exactly as now.
+6. Added by Opus 2026-12-23 after the first build (6b5a6cb): a change interrupted by another tab tap.
+   - A layer that is still coming in (its `tabIn` not finished) is never dimmed: it fades out to 0 in `TAB_FADE` with
+     `Motion.Blend`, keeping its rise where it is. Only a page that was fully in (opaque) gets `dim = 1f`. (The first build
+     dimmed the half-in Kanály and the whole screen went dark for a frame in Domov → Kanály → Stiahnuté.)
+   - Back to the page that is dimmed under it (Domov → Kanály → Domov quickly): that page's `dim` goes 1 → 0 in `TAB_FADE`
+     with `Motion.Blend`, no rise (it never moved), while the half-in layer fades out as above. Then `settle` as usual.
+   - Check: recordings of Domov → Kanály → Stiahnuté and Domov → Kanály → Domov, second tap ~60 ms after the first
+     (`input tap` twice in one `adb shell` with `sleep 0.06`): no frame darker overall than the dimmed old page with the
+     incoming one on it, i.e. never a whole dark screen; strips `18-ours-fast-stiahnute-frames.png`, `18-ours-fast-back-frames.png`.
+
+Check (the subagent does these and reports; Opus checks them after):
+- Unit tests pass; clean release build (`./gradlew clean` first) installed on the phone (`ANDROID_SERIAL=1C211FDF6000D9`).
+- Recordings at `--size 540x1200`, ffmpeg `fps=30`: Domov → Vy, Vy → Domov, Domov → Kanály, Domov → Shorts, and a fast
+  Domov → Kanály → Stiahnuté (second tap before the first change ends). Save frame strips into docs/yt-parity as
+  `18-ours-<from>-<to>-frames.png` (one frame per column, as 18-yt-tab-switch-frames.png).
+- In each strip: the old page dark in the first changed frame, the new page opaque by the 4th, its top line settled by the
+  7th; no frame where neither page shows (no plain background frame).
+- No /flicker-check here (user, 2026-12-23): one flicker check at the very end of the tracker.
+- Commit on feat/yt-parity, don't push. Anything this spec doesn't settle: stop and report, don't choose.
+
+18 built 2026-12-23 (6b5a6cb + 73ac13c, Sonnet; Opus checked the strips): the old page dark in the first changed frame, the
+new one opaque by the 3rd and settled by the 5th–6th, no frame without a page; Shorts' fade-out 6 frames; a second tap during a
+change never darkens the screen (18-ours-fast-*.png). Known: Stiahnuté starts ~2 frames later than other tabs (its existing wait
+for the player's page), left as is. Waiting for the user's look on the phone.
 
 ## 13. Blending Slovak sources with YouTube: decisions for the user
 Asked before the issue that needs them starts; Opus's recommendation first.
