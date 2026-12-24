@@ -234,7 +234,11 @@ data class FoundResults(
 data class YtHistory(val days: List<YtDay> = emptyList(), val loading: Boolean = false, val more: Boolean = false, val error: String? = null, val loaded: Boolean = false)
 
 /** The user's playlists on YouTube. */
-data class YtPlaylists(val all: List<YtPlaylist> = emptyList(), val loading: Boolean = false, val error: String? = null, val loaded: Boolean = false)
+data class YtPlaylists(
+    val all: List<YtPlaylist> = emptyList(), val loading: Boolean = false, val error: String? = null, val loaded: Boolean = false,
+    /** The Library's "Hudba" filter: null = not read. */
+    val music: List<YtPlaylist>? = null, val musicLoading: Boolean = false, val musicError: String? = null
+)
 
 /** The notifications of YouTube's bell as far as they are read. */
 data class YtNotices(val list: List<YtNotice> = emptyList(), val loading: Boolean = false, val error: String? = null, val loaded: Boolean = false)
@@ -339,6 +343,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val ytSaveReads = HashMap<String, kotlinx.coroutines.Job>()
     private val ytPlaylistMore = HashMap<String, suspend () -> FoundPage>()
     private val ytPlaylistJobs = HashMap<String, kotlinx.coroutines.Job>()
+    private var ytMusicJob: kotlinx.coroutines.Job? = null
     private var ytNewJob: kotlinx.coroutines.Job? = null
     private var ytNewAt = 0L
     private var ytUnseenJob: kotlinx.coroutines.Job? = null
@@ -2432,8 +2437,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Vy reads its playlists again when next shown, keeping what it has meanwhile; the changed one's videos too. */
     private fun ytPlaylistsChanged(id: String) {
         ytPlaylistJobs.remove(id)?.cancel()
+        ytMusicJob?.cancel()
         ytPlaylistMore.remove(id)
-        _state.update { it.copy(ytPlaylists = it.ytPlaylists.copy(loaded = false), ytPlaylistVideos = it.ytPlaylistVideos - id) }
+        _state.update { it.copy(ytPlaylists = it.ytPlaylists.copy(loaded = false, music = null, musicError = null), ytPlaylistVideos = it.ytPlaylistVideos - id) }
     }
 
     private var ytHistoryJob: kotlinx.coroutines.Job? = null
@@ -2483,13 +2489,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!YouTubeAccount.isSignedIn.value) return
         val now = _state.value.ytPlaylists
         if (ytPlaylistsJob?.isActive == true || !again && now.loaded && now.error == null) return
-        _state.update { it.copy(ytPlaylists = now.copy(loading = true, error = null)) }
+        // the music list goes with the rest: it is read again when Hudba is next chosen
+        ytMusicJob?.cancel()
+        _state.update { it.copy(ytPlaylists = now.copy(loading = true, error = null, music = null, musicError = null)) }
         ytPlaylistsJob = viewModelScope.launch {
             try {
                 val all = YouTubeLists.playlists()
                 _state.update { it.copy(ytPlaylists = YtPlaylists(all, loaded = true)) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { _state.update { it.copy(ytPlaylists = it.ytPlaylists.copy(loading = false, error = whyNot(e))) } }
+        }
+    }
+
+    /** Reads the playlists YouTube takes for music when Hudba is chosen, if not yet, or [again]. */
+    fun loadYtMusicPlaylists(again: Boolean = false) {
+        if (!YouTubeAccount.isSignedIn.value) return
+        val now = _state.value.ytPlaylists
+        if (ytMusicJob?.isActive == true || !again && now.music != null) return
+        _state.update { it.copy(ytPlaylists = it.ytPlaylists.copy(musicLoading = true, musicError = null)) }
+        ytMusicJob = viewModelScope.launch {
+            try {
+                val music = YouTubeLists.musicPlaylists()
+                _state.update { it.copy(ytPlaylists = it.ytPlaylists.copy(music = music, musicLoading = false)) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { _state.update { it.copy(ytPlaylists = it.ytPlaylists.copy(musicLoading = false, musicError = whyNot(e))) } }
         }
     }
 
@@ -2550,7 +2573,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun forgetYtLists() {
         ytMore.clear()
         ytReadAt.clear()
-        ytHistoryJob?.cancel(); ytPlaylistsJob?.cancel(); ytPlaylistJobs.values.forEach { it.cancel() }
+        ytHistoryJob?.cancel(); ytPlaylistsJob?.cancel(); ytMusicJob?.cancel(); ytPlaylistJobs.values.forEach { it.cancel() }
         ytNewJob?.cancel(); ytNewAt = 0L
         ytUnseenJob?.cancel(); ytUnseenAt = 0L; ytNoticesJob?.cancel(); ytHypeJob?.cancel()
         ytHistoryMore = null; ytHistoryAt = 0L; ytPlaylistMore.clear(); ytPlaylistJobs.clear()

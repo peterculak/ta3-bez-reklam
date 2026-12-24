@@ -10,6 +10,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import com.ta3.downloader.ui.LibraryOrder
+import com.ta3.downloader.ui.libraryOrder
 
 class YouTubeListsTest {
     private fun saved(name: String): JsonObject = JsonParser.parseString(javaClass.getResource("/youtube/$name.json")!!.readText()).asJsonObject
@@ -275,6 +277,31 @@ class YouTubeListsTest {
         assertEquals("TOKEN_9", chips["Live"])
         assertFalse("the chosen one has none", chips.containsKey("All"))
         assertEquals(12, chips.size)
+    }
+
+    /** The Library's chips: "Recently added" opens a sheet and has no params, the others read the same list with theirs. */
+    @Test fun libraryFiltersHaveTheirParams() {
+        fun chip(text: String, tap: String) = """{"chipViewModel":{"text":"$text","tapCommand":$tap}}"""
+        fun reads(params: String) = """{"innertubeCommand":{"browseEndpoint":{"browseId":"FEplaylist_aggregation","params":"$params"}}}"""
+        val answer = JsonParser.parseString("""{"header":{"chipBarViewModel":{"chips":[
+            ${chip("Recently added", """{"innertubeCommand":{"showSheetCommand":{}}}""")},
+            ${chip("Playlists", reads("AAA%3D%3D"))},
+            ${chip("Music", reads("BBB%3D%3D"))}
+        ]}}}""")
+        assertEquals(mapOf("Playlists" to "AAA%3D%3D", "Music" to "BBB%3D%3D"), YouTubeLists.playlistFiltersIn(answer))
+        assertTrue(YouTubeLists.playlistFiltersIn(saved("playlists")).isEmpty())
+    }
+
+    @Test fun libraryOrdersWithSlovakLetters() {
+        fun p(id: String, title: String, owner: YtChannelRef? = null) = YtPlaylist(id, title, null, null, owner = owner)
+        val all = listOf(
+            p("a", "Šport", YtChannelRef("", "X")), p("b", "Cesta"), p(YtPlaylist.LIKED, "Páči sa mi to"),
+            p("c", "Čaj"), p("d", "Sen"), p(YtPlaylist.WATCH_LATER, "Pozrieť neskôr")
+        )
+        fun titles(o: LibraryOrder) = libraryOrder(all, o).map { it.title }
+        assertEquals(listOf("Pozrieť neskôr", "Páči sa mi to", "Cesta", "Čaj", "Sen", "Šport"), titles(LibraryOrder.RECENT))
+        assertEquals(listOf("Cesta", "Čaj", "Páči sa mi to", "Pozrieť neskôr", "Sen", "Šport"), titles(LibraryOrder.A_Z))
+        assertEquals(listOf("Šport", "Sen", "Pozrieť neskôr", "Páči sa mi to", "Čaj", "Cesta"), titles(LibraryOrder.Z_A))
     }
 
     @Test fun filterPageGivesVideosAndTheNextPage() {

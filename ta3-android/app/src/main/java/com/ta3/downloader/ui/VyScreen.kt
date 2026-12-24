@@ -1,5 +1,6 @@
 package com.ta3.downloader.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -42,6 +43,7 @@ import com.ta3.downloader.player.cardsPage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * Vy: who is signed in to YouTube, what was watched (YouTube's history with what was played here), the playlists, the
@@ -73,6 +75,19 @@ internal fun rememberHistory(state: UiState): List<YtDay> {
 private fun playlistOrder(all: List<YtPlaylist>): List<YtPlaylist> =
     all.sortedBy { when { it.id == YtPlaylist.WATCH_LATER -> 0; it.id == YtPlaylist.LIKED -> 1; it.owner == null -> 2; else -> 3 } }
 
+/** The Library's orders (YouTube's "Recent", "A-Z", "Z-A"). */
+internal enum class LibraryOrder(val label: String) { RECENT("Nedávne"), A_Z("A – Z"), Z_A("Z – A") }
+
+/** The Library's filters; Playlisty shows all of it, as every one of the user's lists is a playlist here. */
+internal enum class LibraryFilter(val label: String) { PLAYLISTS("Playlisty"), MUSIC("Hudba") }
+
+/** [all] in [order]: A – Z and Z – A by title with Slovak letters (Č after C, Š after S), Watch Later and Liked mixed in. */
+internal fun libraryOrder(all: List<YtPlaylist>, order: LibraryOrder): List<YtPlaylist> = when (order) {
+    LibraryOrder.RECENT -> playlistOrder(all)
+    LibraryOrder.A_Z -> all.sortedWith(compareBy(java.text.Collator.getInstance(Locale("sk"))) { it.title })
+    LibraryOrder.Z_A -> all.sortedWith(compareBy(java.text.Collator.getInstance(Locale("sk"))) { it.title }).reversed()
+}
+
 private fun videos(n: Int?) = if (n == null) "" else "$n " + when (n) { 1 -> "video"; in 2..4 -> "videá"; else -> "videí" }
 
 /**
@@ -85,6 +100,8 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
     val context = LocalContext.current
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
     val profile by YouTubeAccount.profile.collectAsState()
+    var order by rememberSaveable { mutableStateOf(LibraryOrder.RECENT) }
+    var filter by rememberSaveable { mutableStateOf<LibraryFilter?>(null) }
     LaunchedEffect(signedIn) {
         if (!signedIn) return@LaunchedEffect
         vm.loadYtHistory(); vm.loadYtPlaylists(); vm.loadYtSubscriptions(); vm.loadYtNew()
@@ -157,10 +174,19 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
                 if (signedIn) {
                     // Knižnica
                     item(key = "h:library") { RowHeading("Knižnica") }
-                    val all = playlistOrder(state.ytPlaylists.all)
-                    items(all, key = { "p:${it.id}" }) { p -> PlaylistRow(p) { vm.openVyPage(VyPage.LIST + p.id) } }
                     val s = state.ytPlaylists
-                    when {
+                    // the chips stay under the heading whatever the list under them does
+                    item(key = "c:library") {
+                        LibraryChips(order, filter, { order = it }, { filter = if (filter == it) null else it; if (filter == LibraryFilter.MUSIC) vm.loadYtMusicPlaylists() })
+                    }
+                    val music = filter == LibraryFilter.MUSIC
+                    val all = libraryOrder(if (music) s.music.orEmpty() else s.all, order)
+                    items(all, key = { "p:${it.id}" }) { p -> PlaylistRow(p, Modifier.animateItem()) { vm.openVyPage(VyPage.LIST + p.id) } }
+                    if (music) when {
+                        s.musicError != null -> item(key = "p:error") { Empty("Playlisty sa nenačítali", s.musicError, { vm.loadYtMusicPlaylists(true) }) }
+                        s.music == null -> items(2, key = { "ghost:$it" }) { GhostPlaylist() }
+                        all.isEmpty() -> item(key = "p:none") { VyNothing("Žiadne hudobné playlisty") }
+                    } else when {
                         s.error != null -> item(key = "p:error") { Empty("Playlisty sa nenačítali", s.error, { vm.loadYtPlaylists(true) }) }
                         s.loading && all.isEmpty() -> item(key = "p:wait") { Waiting() }
                         s.loaded && all.isEmpty() -> item(key = "p:none") { VyNothing("Žiadne playlisty") }
@@ -207,10 +233,10 @@ private fun VyButton(label: String, ground: Color, ink: Color, onClick: () -> Un
 
 /** A playlist as YouTube's Library has it: its picture with a second one peeking out above, the badge of what it is, and two lines. */
 @Composable
-internal fun PlaylistRow(p: YtPlaylist, onClick: () -> Unit) {
+internal fun PlaylistRow(p: YtPlaylist, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = rememberTint(p.picture)
     val tab = androidx.compose.ui.graphics.lerp(tint ?: Yt.Glass, Color.White, 0.3f)
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(140.dp).padding(top = 9.dp)) {
             Box(Modifier.align(Alignment.TopCenter).offset(y = (-5).dp).width(120.dp).height(12.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)).background(tab))
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Yt.Glass)) {
@@ -227,6 +253,59 @@ internal fun PlaylistRow(p: YtPlaylist, onClick: () -> Unit) {
             Text(p.title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(p.owner?.name, videos(p.count).ifBlank { null }).joinToString(" · "), fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/** A playlist's place held while the music ones are read: the size of [PlaylistRow]. */
+@Composable
+private fun GhostPlaylist() = Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.width(140.dp).padding(top = 9.dp)) { Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Yt.Glass)) }
+    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        GhostLine(17.sp, 0.8f); Spacer(Modifier.height(6.dp)); GhostLine(13.sp, 0.4f)
+    }
+}
+
+/**
+ * YouTube's chips over the Library (measured 2026-12-24): 32 dp high, corners 8 dp, 8 dp apart, 16 dp from the left, 14 sp Medium;
+ * the chosen one light with dark words. The first carries the order's name and opens the sheet of orders; it is never lit.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryChips(order: LibraryOrder, filter: LibraryFilter?, onOrder: (LibraryOrder) -> Unit, onFilter: (LibraryFilter) -> Unit) {
+    var sheet by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LibraryChip(order.label, false, chevron = true) { sheet = true }
+        for (f in LibraryFilter.entries) LibraryChip(f.label, filter == f) { onFilter(f) }
+    }
+    if (sheet) {
+        val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val scope = rememberCoroutineScope()
+        YtSheet({ sheet = false }, state) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                for (o in LibraryOrder.entries) Row(
+                    Modifier.fillMaxWidth().clickable { onOrder(o); scope.launch { state.hide() }.invokeOnCompletion { sheet = false } }.heightIn(min = 48.dp).padding(start = 17.dp, end = 17.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // the check's place stays empty for the others, so the words line up (54 dp in)
+                    Box(Modifier.size(24.dp)) { if (o == order) Icon(YtIcons.Check, null, Modifier.fillMaxSize(), tint = Yt.Light) }
+                    Spacer(Modifier.width(13.dp))
+                    Text(o.label, fontSize = 16.sp, lineHeight = 22.sp, color = Yt.Light)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryChip(label: String, chosen: Boolean, chevron: Boolean = false, onClick: () -> Unit) {
+    val ground by animateColorAsState(if (chosen) Yt.Light else Yt.Glass, Motion.change(), label = "chip")
+    val ink by animateColorAsState(if (chosen) Yt.Page else Yt.Light, Motion.change(), label = "chip ink")
+    Row(
+        Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).background(ground).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
+        if (chevron) Icon(YtIcons.Down, null, tint = ink, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
 }
 

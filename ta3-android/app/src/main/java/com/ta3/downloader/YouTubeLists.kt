@@ -250,15 +250,40 @@ object YouTubeLists {
         })
     }
 
+    /** The tokens of the Library's filters (its chips) from the last read of the list: the chip's words → its params. */
+    @Volatile private var playlistFilters: Map<String, String> = emptyMap()
+
     /** The user's playlists and those they saved, with Pozrieť neskôr and Páči sa mi to among them. */
-    suspend fun playlists(): List<YtPlaylist> {
+    suspend fun playlists(): List<YtPlaylist> = playlistsRead(null)
+
+    /** The playlists YouTube takes for music (the Library's "Music" filter); none when it has no such filter. */
+    suspend fun musicPlaylists(): List<YtPlaylist> {
+        // the filters come with the plain list's first page
+        if (playlistFilters["Music"] == null) ask("browse", mapOf("browseId" to "FEplaylist_aggregation"), own = true).let { playlistFilters = playlistFiltersIn(it) }
+        val params = playlistFilters["Music"] ?: return emptyList()
+        return playlistsRead(params)
+    }
+
+    private suspend fun playlistsRead(params: String?): List<YtPlaylist> {
         val all = LinkedHashMap<String, YtPlaylist>()
-        var answer = ask("browse", mapOf("browseId" to "FEplaylist_aggregation"), own = true)
+        var answer = ask("browse", buildMap { put("browseId", "FEplaylist_aggregation"); if (params != null) put("params", params) }, own = true)
+        if (params == null) playlistFilters = playlistFiltersIn(answer)
         repeat(MAX_PAGES) {
             for (p in playlistsIn(answer)) all.putIfAbsent(p.id, p)
             answer = ask("browse", mapOf("continuation" to (continuationIn(answer) ?: return all.values.toList())), own = true)
         }
         return all.values.toList()
+    }
+
+    /** The Library's filters: the chip's words → the params that read its list; only chips that have them ("Recently added" opens a sheet). */
+    internal fun playlistFiltersIn(answer: JsonElement): Map<String, String> {
+        val found = LinkedHashMap<String, String>()
+        for (c in all(answer, "chipViewModel")) {
+            val label = c.at("text")?.text?.trim()?.ifBlank { null } ?: continue
+            val params = find(c.get("tapCommand"), "browseEndpoint")?.at("params")?.text ?: continue
+            found.putIfAbsent(label, params)
+        }
+        return found
     }
 
     /** The videos of the playlist [id], also [YtPlaylist.WATCH_LATER] and [YtPlaylist.LIKED]. */
