@@ -336,4 +336,57 @@ class YouTubeListsTest {
         assertEquals("Staršie", YouTubeLists.noticeHeading("pred 2 týždňami"))
         assertEquals("Staršie", YouTubeLists.noticeHeading("pred 3 mesiacmi"))
     }
+
+    private val cardsPage = JsonParser.parseString("""{"items":[
+        {"videoCardRenderer":{"videoId":"vid1","title":{"runs":[{"text":"Game one"}]},
+          "bylineText":{"runs":[{"text":"Asimister","navigationEndpoint":{"browseEndpoint":{"browseId":"UCaaa","canonicalBaseUrl":"/@Asimister"}}}]},
+          "metadataText":{"simpleText":"110 tis. zhliadnutí · pred 4 dňami"},"lengthText":{"simpleText":"31:57"},
+          "thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"31:57"},"style":"DEFAULT"}}]}},
+        {"videoCardRenderer":{"videoId":"vid2","title":{"simpleText":"Live now"},
+          "bylineText":{"runs":[{"text":"Streamer","navigationEndpoint":{"browseEndpoint":{"browseId":"UCbbb"}}}]},
+          "thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"NAŽIVO"},"style":"LIVE"}}]}},
+        {"gridVideoRenderer":{"videoId":"vid3","title":{"runs":[{"text":"Hype one"}]},
+          "shortBylineText":{"runs":[{"text":"EXACT","navigationEndpoint":{"browseEndpoint":{"browseId":"UCccc"}}}]},
+          "thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"text":{"simpleText":"19:22"},"style":"DEFAULT"}}]}},
+        {"gameCardRenderer":{"game":{"gameDetailsRenderer":{"title":{"simpleText":"Roblox"}}}}}
+    ]}""")
+
+    /** The cards of Hry and Hype are read only when asked for: every other list stays as it was. */
+    @Test fun cardsAreReadOnlyWhenAskedFor() {
+        assertTrue(YouTubeLists.videosIn(cardsPage).isEmpty())
+        val v = YouTubeLists.videosIn(cardsPage, cards = true)
+        assertEquals(listOf("vid1", "vid2", "vid3"), v.map { it.episode.url.substringAfter("v=") })
+        assertEquals("Game one", v[0].episode.title)
+        assertEquals("Asimister", v[0].channel)
+        assertEquals("UCaaa", v[0].from?.id)
+        assertEquals(31 * 60 + 57, v[0].episode.durationSeconds)
+        assertEquals("110 tis. zhliadnutí · pred 4 dňami", v[0].facts)
+        assertEquals("pred 4 dňami", v[0].published)
+        assertFalse(v[0].live)
+        // live by the overlay's style code, not by its words
+        assertTrue(v[1].live)
+        assertEquals("Live now", v[1].episode.title)
+        // a grid card has the channel and the length only
+        assertEquals("EXACT", v[2].channel)
+        assertEquals(19 * 60 + 22, v[2].episode.durationSeconds)
+        assertNull(v[2].facts)
+    }
+
+    @Test fun hypeShelvesKeepTheirTitlesAndRankOrder() {
+        fun grid(id: String) = """{"gridVideoRenderer":{"videoId":"$id","title":{"runs":[{"text":"T $id"}]},"shortBylineText":{"runs":[{"text":"C","navigationEndpoint":{"browseEndpoint":{"browseId":"UCx"}}}]}}}"""
+        val answer = JsonParser.parseString("""{"contents":[
+            {"shelfRenderer":{"title":{"simpleText":"100 naj"},"content":{"horizontalListRenderer":{"items":[${grid("a1")},${grid("a2")},${grid("a3")}]}}}},
+            {"shelfRenderer":{"title":{"simpleText":"Hry"},"content":{"horizontalListRenderer":{"items":[${grid("b1")},${grid("b2")}]}}}},
+            {"shelfRenderer":{"title":{"simpleText":"Empty"},"content":{"horizontalListRenderer":{"items":[]}}}}
+        ]}""")
+        val shelves = YouTubeLists.hypeIn(answer)
+        assertEquals(listOf("100 naj", "Hry"), shelves.map { it.title })
+        assertEquals(listOf("a1", "a2", "a3"), shelves[0].videos.map { it.episode.url.substringAfter("v=") })
+        assertEquals(listOf("b1", "b2"), shelves[1].videos.map { it.episode.url.substringAfter("v=") })
+    }
+
+    @Test fun chartsAreYouTubesOwnPlaylistsUnderTheirHeadings() {
+        assertEquals(listOf("Denné rebríčky", "Týždenné rebríčky", "Týždenné rebríčky"), YtCharts.map { it.heading })
+        assertEquals("YouTube Charts", YtCharts.first().playlist.owner?.name)
+    }
 }

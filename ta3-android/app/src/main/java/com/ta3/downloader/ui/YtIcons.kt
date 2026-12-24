@@ -58,6 +58,11 @@ object YtIcons {
     val Sound by icon("sound", "M3.6 15 V12 A8.4 8.4 0 0 1 20.4 12 V15 $CUPS")
     val Video by icon("video", "M4.6 5.8 H14.4 C15.3 5.8 16 6.5 16 7.4 V16.6 C16 17.5 15.3 18.2 14.4 18.2 H4.6 C3.7 18.2 3 17.5 3 16.6 V7.4 C3 6.5 3.7 5.8 4.6 5.8 Z M16 10.8 L21.2 7.6 V16.4 L16 13.2")
     val Home by icon("home", HOUSE)
+    val Trend by icon("trend", "M3.4 17.4 L9.2 11.4 L13 15 L20.4 7.4 M15.4 7.2 H20.6 V12.4")
+    val Game by icon(
+        "game", "M12 20 L4.4 14.6 C3.6 14 3.2 13.2 3.2 12.2 V8.4 C3.2 7.2 4.2 6.2 5.4 6.2 H8.6 L12 8.4 L15.4 6.2 H18.6 C19.8 6.2 20.8 7.2 20.8 8.4 V12.2 C20.8 13.2 20.4 14 19.6 14.6 Z " +
+            "M7.8 9.6 V13 M6.1 11.3 H9.5 M15 11.3 H15.1 M17.4 11.3 H17.5"
+    )
     val HomeOn by icon("home on", solid = HOUSE)
     val Tv by icon("tv", "$SCREEN $AERIAL M10.4 11 V16.2 L14.8 13.6 Z")
     val TvOn by icon("tv on", AERIAL, "$SCREEN M10.4 10.4 V16.8 L15.8 13.6 Z", evenOdd = true, line = 1.2f)

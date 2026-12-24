@@ -56,6 +56,8 @@ fun VyScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
         page == VyPage.FOLLOWED -> VyFollowedPage(state, vm, modifier)
         page == VyPage.DOWNLOADING -> VyDownloadingPage(state, vm, modifier)
         page == VyPage.NOTICES -> VyNoticesPage(state, vm, modifier)
+        page == VyPage.CHARTS -> VyChartsPage(state, vm, modifier)
+        page == VyPage.GAMING -> VyGamingPage(state, vm, modifier)
         else -> VyMain(state, vm, modifier)
     }
 }
@@ -342,7 +344,7 @@ private fun VyPlaylistPage(id: String, state: UiState, vm: MainViewModel, modifi
     val list = LocalScroll.current.list("vy:list:$id")
     val cards = com.ta3.downloader.player.rememberPageCards(list)
     val actions = youTubeActions(vm, found.videos)
-    VyPageOf(about?.title ?: "Playlist", "list:$id", vm, modifier, cards) {
+    VyPageOf(about?.title ?: YtCharts.find { it.playlist.id == id }?.playlist?.title ?: "Playlist", "list:$id", vm, modifier, cards) {
         if (about != null) item(key = "about") {
             Text(
                 listOfNotNull(about.owner?.name, videos(about.count).ifBlank { null }).joinToString(" · "),
@@ -353,6 +355,78 @@ private fun VyPlaylistPage(id: String, state: UiState, vm: MainViewModel, modifi
         else foundList(
             found.copy(loading = false), cards, actions, state, found.query, "YouTube", nothing = "Playlist je prázdny",
             onRetry = { vm.loadYtPlaylist(id, again = true) }, onMore = { vm.moreYtPlaylist(id) }
+        ) { Playback.playFound(context, it, found.videos, state.downloadedFiles) }
+    }
+}
+
+/** YouTube's chips over its charts: the music playlists of YouTube Charts, or Hype's categories. */
+private enum class ChartKind(val label: String) { MUSIC("Hudba"), HYPE("Hype") }
+
+/** Rebríčky: Hudba (YouTube Charts' playlists under their headings) and Hype (a row of pills with the categories, the videos of the chosen one). */
+@Composable
+private fun VyChartsPage(state: UiState, vm: MainViewModel, modifier: Modifier) {
+    val context = LocalContext.current
+    var kind by rememberSaveable { mutableStateOf(ChartKind.MUSIC) }
+    var shelf by rememberSaveable { mutableStateOf<String?>(null) }
+    val chips = rememberPills()
+    val categories = rememberPills()
+    // the playlists' first videos give the pictures
+    LaunchedEffect(Unit) { YtCharts.forEach { vm.loadYtPlaylist(it.playlist.id) } }
+    LaunchedEffect(kind) { if (kind == ChartKind.HYPE) vm.loadYtHype() }
+    val hype = state.ytHype
+    val chosen = hype.shelves.find { it.title == shelf } ?: hype.shelves.firstOrNull()
+    val found = FoundResults(videos = chosen?.videos.orEmpty())
+    val list = LocalScroll.current.list("vy:charts")
+    val cards = com.ta3.downloader.player.rememberPageCards(list)
+    val actions = youTubeActions(vm, found.videos)
+    VyPageOf("Rebríčky", "charts", vm, modifier, cards, bigTitle = true) {
+        item(key = "title") { Text("Rebríčky", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        item(key = "kinds") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                items(ChartKind.entries, key = { it.name }) { k -> Pill(k.label, kind == k, { kind = k }, chips) }
+            }
+        }
+        if (kind == ChartKind.MUSIC) {
+            var heading: String? = null
+            for (c in YtCharts) {
+                if (c.heading != heading) {
+                    heading = c.heading
+                    item(key = "h:${c.heading}") { Text(c.heading, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp)) }
+                }
+                val picture = state.ytPlaylistVideos[c.playlist.id]?.videos?.firstOrNull()?.episode?.thumbnailUrl
+                item(key = "c:${c.playlist.id}") { PlaylistRow(c.playlist.copy(picture = picture)) { vm.openChartList(c.playlist.id) } }
+            }
+        } else when {
+            hype.error != null && hype.shelves.isEmpty() -> item(key = "error") { Empty("Hype sa nenačítal", hype.error, { vm.loadYtHype(true) }) }
+            hype.shelves.isEmpty() -> item(key = "wait") { Waiting() }
+            else -> {
+                item(key = "shelves") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                        items(hype.shelves, key = { it.title }) { s -> Pill(s.title, s == chosen, { shelf = s.title }, categories) }
+                    }
+                }
+                foundList(
+                    found, cards, actions, state, "", "YouTube", nothing = "Nič tu nie je", onRetry = { vm.loadYtHype(true) }, onMore = {}
+                ) { Playback.playFound(context, it, found.videos, state.downloadedFiles) }
+            }
+        }
+    }
+}
+
+/** Hry: the videos of YouTube's gaming page as one list. */
+@Composable
+private fun VyGamingPage(state: UiState, vm: MainViewModel, modifier: Modifier) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { vm.loadYtGaming() }
+    val found = state.ytPlaylistVideos[YT_GAMING_KEY] ?: FoundResults(loading = true)
+    val list = LocalScroll.current.list("vy:gaming")
+    val cards = com.ta3.downloader.player.rememberPageCards(list)
+    val actions = youTubeActions(vm, found.videos)
+    VyPageOf("Hry", "gaming", vm, modifier, cards) {
+        if (found.videos.isEmpty() && found.loading) items(3, key = { "ghost:$it" }) { GhostCard() }
+        else foundList(
+            found.copy(loading = false), cards, actions, state, found.query, "YouTube", nothing = "Nič tu nie je",
+            onRetry = { vm.loadYtGaming(again = true) }, onMore = {}
         ) { Playback.playFound(context, it, found.videos, state.downloadedFiles) }
     }
 }

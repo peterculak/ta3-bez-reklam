@@ -146,6 +146,10 @@ data class UiState(
     val vyPage: String? = null,
     /** Where a Vy page was opened from (the bell over Kanály → YouTube): back returns there, not to Vy. */
     val vyFrom: Dest? = null,
+    /** The Vy page under an open playlist of Rebríčky: back goes to it first (like [vyFrom], cleared when another page is opened). */
+    val vyUnder: String? = null,
+    /** Rebríčky → Hype. */
+    val ytHype: YtHype = YtHype(),
     /** How many notifications YouTube's bell says are new, and the notifications themselves. */
     val ytUnseen: Int = 0,
     val ytNotices: YtNotices = YtNotices(),
@@ -235,12 +239,17 @@ data class YtPlaylists(val all: List<YtPlaylist> = emptyList(), val loading: Boo
 /** The notifications of YouTube's bell as far as they are read. */
 data class YtNotices(val list: List<YtNotice> = emptyList(), val loading: Boolean = false, val error: String? = null, val loaded: Boolean = false)
 
+/** The categories of Rebríčky → Hype as far as they are read. */
+data class YtHype(val shelves: List<YtShelf> = emptyList(), val loading: Boolean = false, val error: String? = null, val loaded: Boolean = false)
+
 /** The names of Vy's pages ([UiState.vyPage]); a playlist's is "list:" and its id. */
 object VyPage {
     const val HISTORY = "history"
     const val FOLLOWED = "followed"
     const val DOWNLOADING = "downloading"
     const val NOTICES = "notices"
+    const val CHARTS = "charts"
+    const val GAMING = "gaming"
     const val LIST = "list:"
 }
 
@@ -293,6 +302,8 @@ private const val JOJ_FRESH_MS = 30 * 60_000L
 /** How long the user's YouTube lists are shown as they were, without asking again. */
 private const val YT_FRESH_MS = 15 * 60_000L
 private const val YT_NEW_MS = 5 * 60_000L
+/** Where Hry's videos are kept among the playlists' ([UiState.ytPlaylistVideos]); no playlist has this id. */
+internal const val YT_GAMING_KEY = "yt:gaming"
 /** YouTube's own `timeoutMs` for the bell's count. */
 private const val YT_UNSEEN_MS = 30 * 60_000L
 
@@ -333,6 +344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var ytUnseenJob: kotlinx.coroutines.Job? = null
     private var ytUnseenAt = 0L
     private var ytNoticesJob: kotlinx.coroutines.Job? = null
+    private var ytHypeJob: kotlinx.coroutines.Job? = null
     private val _state = MutableStateFlow(
         UiState(
             syncIntervalHours = settings.syncIntervalHours,
@@ -551,8 +563,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_state.value.dest == dest) return
         }
         _state.update {
-            if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false, ytPage = null, vyPage = null, vyFrom = null)
-            else it.copy(dest = dest, settingsFrom = null, vyFrom = null, searchScope = scope, searchFrom = if (dest == Dest.SEARCH) it.dest else it.searchFrom)
+            if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false, ytPage = null, vyPage = null, vyFrom = null, vyUnder = null)
+            else it.copy(dest = dest, settingsFrom = null, vyFrom = null, vyUnder = null, searchScope = scope, searchFrom = if (dest == Dest.SEARCH) it.dest else it.searchFrom)
         }
         if (dest == Dest.CHANNELS) loadJojPicture()
         if (dest == Dest.CHANNELS && TmdbApi.isConfigured) loadBrowse()   // Prehraj.to's first page, ready before it is opened
@@ -578,7 +590,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** One of Vy's pages ([VyPage]), or Vy itself with null; with [from] back returns to that place instead of Vy. */
     fun openVyPage(page: String?, from: Dest? = null) {
         intoShow = false
-        _state.update { it.copy(dest = Dest.VY, vyPage = page, vyFrom = from, settingsFrom = null) }
+        _state.update { it.copy(dest = Dest.VY, vyPage = page, vyFrom = from, vyUnder = null, settingsFrom = null) }
+    }
+
+    /** A playlist of Rebríčky → Hudba: the charts stay under it, back goes to them first. */
+    fun openChartList(id: String) {
+        _state.update { it.copy(vyPage = VyPage.LIST + id, vyUnder = it.vyPage) }
     }
 
     /** The page of what is playing (the small picture, the window over other apps, the notification), over the current tab. */
@@ -640,6 +657,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         st.dest == Dest.CHANNELS && st.openChannel == Tab.JOJ && st.jojSelectedShow != null -> st.copy(jojSelectedShow = null, jojShowDetail = null)
         st.dest == Dest.CHANNELS && st.openChannel == Tab.TA3_ARCHIVE && st.ta3SelectedShow != null -> st.copy(ta3SelectedShow = null)
         st.dest == Dest.CHANNELS && st.openChannel != null -> st.copy(openChannel = null)
+        st.dest == Dest.VY && st.vyUnder != null -> st.copy(vyPage = st.vyUnder, vyUnder = null)
         st.dest == Dest.VY && st.vyPage != null && st.vyFrom != null -> st.copy(dest = st.vyFrom, vyPage = null, vyFrom = null)
         st.dest == Dest.VY && st.vyPage != null -> st.copy(vyPage = null)
         st.dest == Dest.SETTINGS && st.settingsFrom != null -> st.copy(dest = st.settingsFrom, settingsFrom = null)
@@ -2477,17 +2495,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun setPlaylist(id: String, found: FoundResults) = _state.update { it.copy(ytPlaylistVideos = it.ytPlaylistVideos + (id to found)) }
 
-    fun loadYtPlaylist(id: String, again: Boolean = false) {
+    fun loadYtPlaylist(id: String, again: Boolean = false) = loadFound(id, again) { YouTubeLists.playlist(id) }
+
+    /** Hry's videos, kept with the playlists' (under a key no playlist has). */
+    fun loadYtGaming(again: Boolean = false) = loadFound(YT_GAMING_KEY, again) { YouTubeLists.gaming() }
+
+    private fun loadFound(id: String, again: Boolean, read: suspend () -> FoundPage) {
         val now = _state.value.ytPlaylistVideos[id] ?: FoundResults()
         if (ytPlaylistJobs[id]?.isActive == true || !again && (now.videos.isNotEmpty() || now.loading) && now.error == null) return
         setPlaylist(id, now.copy(loading = true, error = null))
         ytPlaylistJobs[id] = viewModelScope.launch {
             try {
-                val page = YouTubeLists.playlist(id)
+                val page = read()
                 if (page.more != null) ytPlaylistMore[id] = page.more else ytPlaylistMore.remove(id)
                 setPlaylist(id, FoundResults(videos = page.videos, more = page.more != null))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) { setPlaylist(id, now.copy(loading = false, error = whyNot(e))) }
+        }
+    }
+
+    /** Reads Hype's categories when they weren't yet, or [again]. */
+    fun loadYtHype(again: Boolean = false) {
+        if (!YouTubeAccount.isSignedIn.value) return
+        val now = _state.value.ytHype
+        if (ytHypeJob?.isActive == true || !again && now.loaded && now.error == null) return
+        _state.update { it.copy(ytHype = now.copy(loading = true, error = null)) }
+        ytHypeJob = viewModelScope.launch {
+            try {
+                val shelves = YouTubeLists.hype()
+                _state.update { it.copy(ytHype = YtHype(shelves, loaded = true)) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { _state.update { it.copy(ytHype = it.ytHype.copy(loading = false, error = whyNot(e))) } }
         }
     }
 
@@ -2514,10 +2552,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ytReadAt.clear()
         ytHistoryJob?.cancel(); ytPlaylistsJob?.cancel(); ytPlaylistJobs.values.forEach { it.cancel() }
         ytNewJob?.cancel(); ytNewAt = 0L
-        ytUnseenJob?.cancel(); ytUnseenAt = 0L; ytNoticesJob?.cancel()
+        ytUnseenJob?.cancel(); ytUnseenAt = 0L; ytNoticesJob?.cancel(); ytHypeJob?.cancel()
         ytHistoryMore = null; ytHistoryAt = 0L; ytPlaylistMore.clear(); ytPlaylistJobs.clear()
         ytSaveJobs.values.forEach { it.cancel() }; ytSaveJobs.clear(); ytSaveReads.values.forEach { it.cancel() }; ytSaveReads.clear(); ytSaveChanges.clear()
-        _state.update { it.copy(ytHistory = YtHistory(), ytPlaylists = YtPlaylists(), ytPlaylistVideos = emptyMap(), ytSave = null, ytNewPlaylist = null, ytSaveTargets = emptyMap(), ytSaved = null, ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytNew = emptySet(), ytGuideOrder = emptyList(), ytRefreshing = false, ytUnseen = 0, ytNotices = YtNotices(), vyFrom = null) }
+        _state.update { it.copy(ytHistory = YtHistory(), ytPlaylists = YtPlaylists(), ytPlaylistVideos = emptyMap(), ytSave = null, ytNewPlaylist = null, ytSaveTargets = emptyMap(), ytSaved = null, ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytNew = emptySet(), ytGuideOrder = emptyList(), ytRefreshing = false, ytUnseen = 0, ytNotices = YtNotices(), ytHype = YtHype(), vyFrom = null, vyUnder = null) }
     }
 
     fun openYtPage(ref: YtChannelRef) {

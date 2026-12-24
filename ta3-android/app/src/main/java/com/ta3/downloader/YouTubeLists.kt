@@ -70,6 +70,22 @@ data class YtPlaylist(val id: String, val title: String, val count: Int?, val pi
     }
 }
 
+/** One of YouTube's own playlists in Rebríčky → Hudba, standing under [heading]. */
+data class YtChart(val heading: String, val playlist: YtPlaylist)
+
+/** YouTube Charts' playlists in the order Rebríčky → Hudba shows them; they are not among the user's own. */
+val YtCharts: List<YtChart> = YtChannelRef("", "YouTube Charts").let { by ->
+    fun chart(heading: String, id: String, title: String) = YtChart(heading, YtPlaylist(id, title, null, null, owner = by))
+    listOf(
+        chart("Denné rebríčky", "PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0", "Najlepšie hudobné videá dňa"),
+        chart("Týždenné rebríčky", "PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i", "100 naj skladieb na svete"),
+        chart("Týždenné rebríčky", "PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM", "100 najlepších hudobných videí")
+    )
+}
+
+/** A category of Rebríčky → Hype with its videos in the order of their rank. */
+data class YtShelf(val title: String, val videos: List<FoundVideo>)
+
 /** A playlist a video can be saved to, as YouTube's Save sheet lists it: [privacy] is PRIVATE, UNLISTED or PUBLIC; [has]: the video is in it. */
 data class YtSaveTarget(val id: String, val title: String, val privacy: String, val has: Boolean)
 
@@ -254,6 +270,18 @@ object YouTubeLists {
             playlistPage(ask("browse", mapOf("continuation" to next), own = true))
         })
     }
+
+    /** Hype's categories, each with its videos; asked in Slovak, signed in when signed in. */
+    suspend fun hype(): List<YtShelf> = hypeIn(ask("browse", mapOf("browseId" to "FEhype_leaderboard"), own = YouTubeAccount.headers() != null, hl = "sk"))
+
+    internal fun hypeIn(answer: JsonElement): List<YtShelf> = all(answer, "shelfRenderer").mapNotNull { shelf ->
+        val title = shelf.get("title").words() ?: return@mapNotNull null
+        videosIn(shelf, cards = true).takeIf { it.isNotEmpty() }?.let { YtShelf(title, it) }
+    }
+
+    /** The videos of Hry (YouTube's gaming page), in page order; the rows of games and of Playables aren't videos. */
+    suspend fun gaming(): FoundPage =
+        FoundPage(videosIn(ask("browse", mapOf("browseId" to "FEgaming_destination"), own = YouTubeAccount.headers() != null, hl = "sk"), cards = true), null)
 
     /** A picture from [address], read without the sign-in. */
     internal suspend fun picture(address: String): ByteArray = withContext(Dispatchers.IO) {
@@ -519,8 +547,11 @@ object YouTubeLists {
     private fun seconds(length: String?): Int = length?.takeIf { LENGTH.matches(it) }?.split(":")?.fold(0) { sum, n -> sum * 60 + n.toInt() } ?: 0
     private val WHEN = Regex("""\bago\b|^Streamed|^Premiered|\bpred\s+\d""", RegexOption.IGNORE_CASE)
 
-    /** [allShorts]: also those that are an item of the list like any other, as in a playlist. */
-    internal fun videosIn(answer: JsonElement, channel: YtChannelRef? = null, allShorts: Boolean = false): List<FoundVideo> {
+    /**
+     * [allShorts]: also those that are an item of the list like any other, as in a playlist. [cards]: also the cards of Hry and
+     * Hype (videoCardRenderer, gridVideoRenderer); no other list has them, so they are read only when asked for.
+     */
+    internal fun videosIn(answer: JsonElement, channel: YtChannelRef? = null, allShorts: Boolean = false, cards: Boolean = false): List<FoundVideo> {
         val videos = mutableListOf<FoundVideo>()
         // by how many videos are before them
         val shorts = sortedMapOf<Int, MutableList<FoundVideo>>()
@@ -534,6 +565,7 @@ object YouTubeLists {
                 "shortsLockupViewModel" -> { if (channel == null) ofShort(v)?.let { shorts.getOrPut(videos.size) { mutableListOf() }.add(it) }; true }
                 "videoRenderer" -> { ofRenderer(v, channel)?.let(videos::add); true }
                 "playlistVideoRenderer" -> { ofPlaylist(v)?.let(videos::add); true }
+                "videoCardRenderer", "gridVideoRenderer" -> if (cards) { ofCard(v, channel)?.let(videos::add); true } else false
                 else -> false
             }
         }
@@ -585,6 +617,21 @@ object YouTubeLists {
             seen = find(v.get("thumbnailOverlays"), "thumbnailOverlayResumePlaybackRenderer")?.at("percentDurationWatched").percent(),
             short = v.at("navigationEndpoint", "commandMetadata", "webCommandMetadata", "url")?.text?.startsWith("/shorts/") == true
         )
+    }
+
+    /** A card of Hry (videoCardRenderer: with its views and age) or of Hype (gridVideoRenderer: only the channel). */
+    private fun ofCard(v: JsonObject, channel: YtChannelRef?): FoundVideo? {
+        val by = v.get("bylineText") ?: v.get("shortBylineText")
+        val from = channel ?: channelAt(by, by.words(), pictureIn(v.at("channelThumbnail", "thumbnails")))
+        val overlay = find(v.get("thumbnailOverlays"), "thumbnailOverlayTimeStatusRenderer")
+        val length = v.get("lengthText").words() ?: overlay?.get("text").words()
+        // "110 tis. zhliadnutí · pred 4 dňami", shown as it is
+        val meta = v.get("metadataText").words()
+        return video(
+            v.at("videoId")?.text, v.get("title").words(), from, meta?.split(" · ")?.lastOrNull { WHEN.containsMatchIn(it) }, seconds(length),
+            // by YouTube's code, not its words
+            live = overlay?.at("style")?.text == "LIVE"
+        )?.copy(facts = meta)
     }
 
     private fun ofRenderer(v: JsonObject, channel: YtChannelRef?): FoundVideo? {

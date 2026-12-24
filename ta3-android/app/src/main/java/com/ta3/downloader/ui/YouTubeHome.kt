@@ -45,8 +45,11 @@ import com.ta3.downloader.player.cardsPage
 import kotlinx.coroutines.launch
 
 /** YouTube's pills: the user's own lists and Home's filters. The followed channels and what is downloaded live on Vy. */
-private enum class YtView(val feed: YtFeed) {
-    HOME(YtFeed.HOME), SUBSCRIPTIONS(YtFeed.SUBSCRIPTIONS), MUSIC(YtFeed.MUSIC), LIVE(YtFeed.LIVE), PODCASTS(YtFeed.PODCASTS)
+private enum class YtView(val feed: YtFeed?) {
+    HOME(YtFeed.HOME), SUBSCRIPTIONS(YtFeed.SUBSCRIPTIONS), MUSIC(YtFeed.MUSIC), LIVE(YtFeed.LIVE), PODCASTS(YtFeed.PODCASTS),
+    /** YouTube's last chip: no feed of videos, a list of pages (Rebríčky, Hry). */
+    MORE(null);
+    val label get() = feed?.label ?: "Viac"
 }
 
 /** The cards' actions for videos of YouTube: the round picture opens the channel, ⋯ also sets up its downloading. */
@@ -79,10 +82,11 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
     var view by rememberSaveable { mutableStateOf(YtView.HOME) }
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
     // a list dropped while shown (Odbery, after a channel is followed) is read again at once
-    val dropped = state.ytFeeds[view.feed] == null
+    val feed = view.feed
+    val dropped = feed != null && state.ytFeeds[feed] == null
     LaunchedEffect(signedIn, view, dropped) {
         if (!signedIn) return@LaunchedEffect
-        vm.loadYtFeed(view.feed)
+        if (feed != null) vm.loadYtFeed(feed)
         // the filters' pills come from Home's answer
         if (view != YtView.HOME) vm.loadYtFeed(YtFeed.HOME)
         vm.loadYtSubscriptions(); vm.loadYtNew(); vm.loadYtUnseen()
@@ -100,18 +104,22 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
     val top = with(density) { statusTop.toDp() } + HEADER
     val backdrop = rememberBackdrop()
     val cards = com.ta3.downloader.player.rememberPageCards(list).also { it.counts = view != YtView.HOME }
-    val found = state.ytFeeds[view.feed] ?: FoundResults(loading = true)
+    val found = feed?.let { state.ytFeeds[it] } ?: FoundResults(loading = true)
     val actions = youTubeActions(vm, found.videos)
     val refreshing = found.loading && found.videos.isNotEmpty() && state.ytRefreshing
     RefreshBox(
-        refreshing, { vm.loadYtFeed(view.feed, again = true) }, top, modifier.fillMaxSize(),
-        enabled = signedIn, list = {
+        refreshing, { feed?.let { vm.loadYtFeed(it, again = true) } }, top, modifier.fillMaxSize(),
+        enabled = signedIn && feed != null, list = {
         LazyColumn(
             Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(lift.moves).cardsPage(cards), state = list,
             contentPadding = PaddingValues(top = top, bottom = 24.dp)
         ) {
             when {
                 !signedIn -> item(key = "signin") { SignInCard { context.startActivity(Intent(context, YouTubeLoginActivity::class.java)) } }
+                feed == null -> {
+                    item(key = "more:charts") { MoreRow(YtIcons.Trend, "Rebríčky") { vm.openVyPage(VyPage.CHARTS, from = Dest.CHANNELS) } }
+                    item(key = "more:gaming") { MoreRow(YtIcons.Game, "Hry") { vm.openVyPage(VyPage.GAMING, from = Dest.CHANNELS) } }
+                }
                 else -> {
                     if (view == YtView.SUBSCRIPTIONS && state.ytFollowed.isNotEmpty()) item(key = "channels") {
                         FollowedRow(state.ytFollowed, state.ytNew, state.ytGuideOrder, onAll = { vm.openVyPage(VyPage.FOLLOWED) }, onOpen = vm::openYtPage)
@@ -120,8 +128,8 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
                     else foundList(
                         // a refresh leaves the cards as they are until the new ones are here
                         found.copy(loading = false), cards, actions, state, found.query, "YouTube", nothing = "YouTube tu teraz nič nemá",
-                        onRetry = { vm.loadYtFeed(view.feed, again = true) }, onMore = { vm.moreYtFeed(view.feed) },
-                        onShort = { com.ta3.downloader.player.ShortsPage.show(it, view.feed) }
+                        onRetry = { vm.loadYtFeed(feed, again = true) }, onMore = { vm.moreYtFeed(feed) },
+                        onShort = { com.ta3.downloader.player.ShortsPage.show(it, feed) }
                     ) { Playback.playFound(context, it, found.videos, state.downloadedFiles) }
                 }
             }
@@ -140,12 +148,21 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
             GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, SearchScope.YOUTUBE) }
         }) { row ->
             // the filters Home's last answer had; read in the composition of the list that read it
-            val shown = YtView.entries.filter { state.ytFeeds[YtFeed.HOME]; YouTubeLists.has(it.feed) }
+            val shown = YtView.entries.filter { state.ytFeeds[YtFeed.HOME]; it.feed?.let(YouTubeLists::has) ?: signedIn }
             items(shown, key = { it.name }) { v ->
-                Pill(v.feed.label, view == v, { if (view == v) scope.launch { list.runToTop() } else view = v }, row, glass = true)
+                Pill(v.label, view == v, { if (view == v) scope.launch { list.runToTop() } else view = v }, row, glass = true)
             }
         }
     }
+}
+
+/** A row of Viac as YouTube's: 48 dp high, the icon 24 dp at 16 dp, the text at 54 dp. */
+@Composable
+private fun MoreRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().height(48.dp).clickable(onClick = onClick).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically
+) {
+    Icon(icon, null, tint = Yt.Light, modifier = Modifier.size(24.dp))
+    Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Yt.Light, modifier = Modifier.padding(start = 14.dp))
 }
 
 @Composable
