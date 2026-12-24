@@ -410,6 +410,8 @@ object YouTubeScraper {
     private fun lookUp(videoUrl: String): StreamInfo = StreamInfo.getInfo(ServiceList.YouTube, videoUrl).also { info ->
         info.name?.takeIf { it.isNotBlank() }?.let { names[videoUrl] = it }
         if (info.duration > 0) lengths[videoUrl] = info.duration.toInt()
+        // the storyboards come with it: cinema mode's light is made from them
+        youTubeVideoId(videoUrl)?.let { com.ta3.downloader.player.Previews.note(it, info.previewFrames) }
         val id = info.uploaderUrl?.substringAfter("/channel/", "")?.substringBefore('/').orEmpty()
         if (id.isNotBlank() && !info.uploaderName.isNullOrBlank())
             uploaders[videoUrl] = YtChannelRef(id, info.uploaderName, avatar = info.uploaderAvatars.maxByOrNull { it.width }?.url)

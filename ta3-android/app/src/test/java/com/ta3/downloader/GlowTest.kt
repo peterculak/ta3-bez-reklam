@@ -1,6 +1,7 @@
 package com.ta3.downloader
 
 import com.ta3.downloader.player.Glow
+import com.ta3.downloader.player.Glow.Piece
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,34 +17,59 @@ class GlowTest {
     private fun blue(p: Int) = p and 255
 
     @Test fun keepsTheColoursOfEachSide() {
-        val g = Glow.of(picture, up = false)
+        val g = Glow.of(picture, Piece.CINEMA_UNDER)
         val left = g[0]; val right = g[Glow.COLS - 1]
         assertTrue(blue(left) > 4 * red(left)); assertTrue(red(right) > 4 * blue(right))
     }
 
     @Test fun overThePictureIsItsUpperEdge() {
-        val g = Glow.of(picture, up = true)
+        val g = Glow.of(picture, Piece.CINEMA_OVER)
         val near = g[(Glow.ROWS - 1) * Glow.COLS + 3]
         assertTrue(green(near) > 4 * blue(near))
         assertEquals(0xFF000000.toInt(), g[3])   // the far end, drawn first
     }
 
-    @Test fun aQuarterAsBrightAndGoneAtTheEnd() {
+    @Test fun cinemaLightIsSixtyTwoPercentAndFallsToNothing() {
         val white = IntArray(Glow.W * Glow.H) { -1 }
-        val g = Glow.of(white, up = false)
-        assertEquals(66, red(g[5]), 2)
-        assertEquals(0, red(g[(Glow.ROWS - 1) * Glow.COLS + 5]), 0)
-        for (r in 1 until Glow.ROWS) assertTrue(red(g[r * Glow.COLS]) <= red(g[(r - 1) * Glow.COLS]))
+        for (piece in listOf(Piece.CINEMA_OVER, Piece.CINEMA_UNDER)) {
+            val g = Glow.of(white, piece)
+            fun at(far: Float) = red(g[(if (piece.up) Glow.ROWS - 1 - Math.round(far * (Glow.ROWS - 1)) else Math.round(far * (Glow.ROWS - 1))) * Glow.COLS + 5])
+            assertEquals(158, at(0f), 2)
+            // measured: left on the way out at 8 36 64 92 120 147 175 203 231 259 278 dp of 278
+            assertEquals(Math.round(255 * 0.62f * 0.815f), at(92f / 278), 6)
+            assertEquals(Math.round(255 * 0.62f * 0.34f), at(175f / 278), 6)
+            assertEquals(0, at(1f), 0)
+            for (r in 1 until Glow.ROWS) assertTrue(at(r / (Glow.ROWS - 1f)) <= at((r - 1) / (Glow.ROWS - 1f)))
+        }
+    }
+
+    @Test fun theClocksLightStaysAsItWas() {
+        val white = IntArray(Glow.W * Glow.H) { -1 }
+        val g = Glow.of(white, Piece.CLOCK)
+        fun at(far: Int) = red(g[(Glow.ROWS - 1 - far) * Glow.COLS + 5])
+        assertEquals(87, at(0), 2)          // 0.34 of 255
+        assertEquals(0, at(Glow.ROWS - 1), 0)
+        // as before: it holds to a quarter of the way, then falls
+        assertEquals(87, at(5), 3)
+        assertTrue(at(12) < at(8))
+    }
+
+    @Test fun cinemaLightKeepsMoreColourThanTheSheetButNotAllOfIt() {
+        val blue = IntArray(Glow.W * Glow.H) { 0xFF021A87.toInt() }
+        val p = Glow.of(blue, Piece.CINEMA_UNDER)[5]
+        // 0.95 of the way from grey: a little less saturated than the picture
+        val grey = 0.3f * 2 + 0.59f * 0x1A + 0.11f * 0x87
+        assertEquals(Math.round((grey + (0x87 - grey) * 0.95f) * 0.62f), blue(p), 3)
     }
 
     /** YouTube's blue studio: 021A87 at the picture's lower edge gave 00145B on the sheet (strength 0.42 then; now 0.65). */
     @Test fun blueStaysBlueOnTheSheet() {
-        val p = Glow.of(IntArray(Glow.W * Glow.H) { 0xFF021A87.toInt() }, up = false, sheet = true)[5]
+        val p = Glow.of(IntArray(Glow.W * Glow.H) { 0xFF021A87.toInt() }, Piece.SHEET)[5]
         assertEquals(0, red(p), 5); assertEquals(0x14, green(p), 6); assertEquals(0x5B, blue(p), 12)
     }
 
     @Test fun onTheSheetItFallsEvenlyToNothing() {
-        val g = Glow.of(IntArray(Glow.W * Glow.H) { -1 }, up = false, sheet = true)
+        val g = Glow.of(IntArray(Glow.W * Glow.H) { -1 }, Piece.SHEET)
         fun at(row: Int) = red(g[row * Glow.COLS + 5])
         assertEquals(at(0) / 2, (at(11) + at(12)) / 2, 2)
         assertEquals(0, at(Glow.ROWS - 1), 0)

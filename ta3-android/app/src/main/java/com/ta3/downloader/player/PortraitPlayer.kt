@@ -402,11 +402,14 @@ internal fun PortraitPlayer(
     // picture rests does the page's light take its place, at once: they look the same there (YouTube, measured 2026-12-25)
     var cinema by remember { mutableStateOf(false) }
     LaunchedEffect(focused, resting) { if (focused) cinema = true else if (resting) cinema = false }
+    // cinema mode's own light, made from the video's storyboard; it runs only while cinema mode is on
+    val cinemaLight = rememberCinemaLight(cinema, c.currentMediaItem?.let { com.ta3.downloader.youTubeVideoId(Playback.addressOf(it)) }, c, playing, lightFrame)
+    // it is let go of once the clock's strip has gone over to the page's light
+    LaunchedEffect(cinema) { if (!cinema) { delay(FADE_MS.toLong()); cinemaLight.clear() } }
     val glowIn = animateFloatAsState(if (cinema) 1f else 0f, tween(if (cinema) GLOW_MS else 0, easing = LinearEasing), label = "glow")
     val glow = { if (cinema) glowIn.value else 0f }
-    // behind the clock: goes as cinema mode comes
-    val clockOut = animateFloatAsState(if (cinema) 0f else 1f, tween(if (cinema) FADE_MS else 0, easing = LinearEasing), label = "page light")
-    val clockLight = { if (cinema) clockOut.value else 1f }
+    // behind the clock: the page's light goes as cinema mode comes, and comes back over cinema's when the picture rests
+    val clockLight = animateFloatAsState(if (cinema) 0f else 1f, tween(FADE_MS, easing = LinearEasing), label = "page light")
     val stripAlpha by animateFloatAsState(if (focused) 1f else 0f, tween(FADE_MS), label = "strip")
 
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
@@ -475,8 +478,8 @@ internal fun PortraitPlayer(
         // Cinema mode: the video's colours glow over and under it (under the sheet, which slides back over them)
         if (glow() > 0f && controlsOnPage) Box(Modifier.fillMaxSize().graphicsLayer { alpha = glow() * (1f - small()) }.drawBehind {
             val top = videoTop(); val reach = Glow.REACH.toPx()
-            light.draw(this, top - reach, reach) { it.over }
-            light.draw(this, top + videoH, reach) { it.under }
+            cinemaLight.draw(this, top - reach, reach, 1f, light) { it.cinemaOver }
+            cinemaLight.draw(this, top + videoH, reach, 1f, light) { it.cinemaUnder }
         })
 
         // The sheet: title and episodes, sinking faster than the picture; fades away in cinema mode
@@ -630,8 +633,9 @@ internal fun PortraitPlayer(
         // the dark band behind the status bar stays on top: the picture slides under it when pulled up too far
         Box(Modifier.fillMaxWidth().height(dp(statusTop.toFloat())).graphicsLayer { alpha = if (small() == 0f) mini?.alpha?.invoke() ?: 1f else 0f }.clipToBounds().drawBehind {
             drawRect(PLAYER_BG)
-            if (cinema) light.draw(this, videoTop() - Glow.REACH.toPx(), Glow.REACH.toPx(), glow()) { it.over }
-            light.draw(this, statusTop - Glow.REACH.toPx(), Glow.REACH.toPx(), clockLight()) { it.over }
+            val page = clockLight.value
+            if (page < 1f) cinemaLight.draw(this, videoTop() - Glow.REACH.toPx(), Glow.REACH.toPx(), if (cinema) glow() else 1f, light) { it.cinemaOver }
+            light.draw(this, statusTop - Glow.REACH.toPx(), Glow.REACH.toPx(), page) { it.clock }
         })
 
         // they go the moment the picture leaves for the corner
