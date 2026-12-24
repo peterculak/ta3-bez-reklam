@@ -3,15 +3,18 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:padding="8dp">
         <ImageView android:layout_width="28dp" android:layout_height="wrap_content" android:src="@drawable/ic_widget_prev" />
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:orientation="vertical">
-            <FrameLayout android:layout_width="match_parent" android:layout_height="56dp" android:background="@drawable/widget_thumb_bg" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:background="@drawable/widget_thumb_bg" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:ellipsize="end" android:lineSpacingMultiplier="0.9" android:maxLines="2" android:text="%s" android:textColor="@color/widget_text" android:textSize="11sp" />
         </LinearLayout>
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:orientation="vertical">
-            <FrameLayout android:layout_width="match_parent" android:layout_height="56dp" android:background="@drawable/widget_thumb_bg" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:background="@drawable/widget_thumb_bg" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:ellipsize="end" android:lineSpacingMultiplier="0.9" android:maxLines="2" android:text="%s" android:textColor="@color/widget_text" android:textSize="11sp" />
         </LinearLayout>
         <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp" android:layout_marginEnd="3dp" android:orientation="vertical">
-            <FrameLayout android:layout_width="match_parent" android:layout_height="56dp" android:background="@drawable/widget_thumb_bg" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1" android:background="@drawable/widget_thumb_bg" />
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:ellipsize="end" android:lineSpacingMultiplier="0.9" android:maxLines="2" android:text="%s" android:textColor="@color/widget_text" android:textSize="11sp" />
         </LinearLayout>
         <ImageView android:layout_width="28dp" android:layout_height="wrap_content" android:src="@drawable/ic_widget_next" />
