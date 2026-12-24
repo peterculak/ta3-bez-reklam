@@ -38,8 +38,10 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | check |
 | 22b | One header row on every page: nothing moves up/down or sideways between pages; Naživo lit clearly (user) | Sonnet | check |
 | 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
-| 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | check |
-| 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | research |
+| 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | done |
+| 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | doing |
+| 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, ⋯ on history cards and playlist rows, bell in the header, red progress lines, Shorts mark on Shorts | Opus | research |
+| 28 | Like / dislike on the video page (writes into the account) | Opus | decide |
 | 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
 | 19 | App logo (the splash is issue 26) | Opus | skipped for now (user, 2026-12-24) |
 | 26 | Splash screen exactly as YouTube's, in blue (user, 2026-12-24) | Sonnet | doing |
