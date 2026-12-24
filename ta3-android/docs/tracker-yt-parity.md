@@ -44,7 +44,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 28 | Like / dislike on the video page (writes into the account) | Opus | decide |
 | 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
 | 19 | App logo (the splash is issue 26) | Opus | skipped for now (user, 2026-12-24) |
-| 26 | Splash screen exactly as YouTube's, in blue (user, 2026-12-24) | Sonnet | doing |
+| 26 | Splash screen exactly as YouTube's, in blue (user, 2026-12-24) | Sonnet | check |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |

@@ -34,6 +34,9 @@ internal data class SplashFrame(
 private const val BLUE = 0xFF3B82F6.toInt()
 private const val LINE = 0xFFCACACA.toInt()
 private const val END_MS = 700f
+/** Heights in px: the least that is still drawn as the mark's box, and the line's. */
+private const val BOX_FROM = 100f
+private const val LINE_HEIGHT = 11f
 
 // t, begin, right, height, triangle left, triangle width, triangle height, alpha, filling's end — measured frame by frame from YouTube's start
 private val ROWS = arrayOf(
@@ -140,11 +143,18 @@ internal class SplashLine(context: Context) : View(context) {
         fun h(px: Float) = px * s / 2f
         val layer = canvas.saveLayerAlpha(null, (f.alpha * 255).toInt())
         paint.style = Paint.Style.FILL
-        // the shape: the mark's own outline stretched to the width and height of the moment
-        fit.setRectToRect(RectF(0f, 0f, 139f, 96f), RectF(x(f.begin), cy - h(f.height), x(f.right), cy + h(f.height)), Matrix.ScaleToFit.FILL)
-        mark.transform(fit, shape)
+        val box = RectF(x(f.begin), cy - h(f.height), x(f.right), cy + h(f.height))
         paint.color = f.color
-        canvas.drawPath(shape, paint)
+        if (f.height >= BOX_FROM) {
+            // the mark's own outline stretched to the width and height of the moment
+            fit.setRectToRect(RectF(0f, 0f, 139f, 96f), box, Matrix.ScaleToFit.FILL)
+            mark.transform(fit, shape)
+            canvas.drawPath(shape, paint)
+        } else {
+            // flatter than that, the outline would be drawn out to points: corners that shrink to the line's square ends
+            val r = 28f * s * ((f.height - LINE_HEIGHT) / (BOX_FROM - LINE_HEIGHT)).coerceAtLeast(0f)
+            canvas.drawRoundRect(box, r, r, paint)
+        }
         if (f.fillEnd > f.begin) {
             paint.color = BLUE
             canvas.drawRect(x(f.begin), cy - h(f.height), x(f.fillEnd), cy + h(f.height), paint)
