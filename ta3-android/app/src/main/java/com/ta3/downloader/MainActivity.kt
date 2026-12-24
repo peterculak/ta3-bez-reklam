@@ -33,6 +33,7 @@ class MainActivity : PipActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.refreshIfStale()
+        LanShare.ensure(this)
     }
 
     /** While the app is on screen, downloads show their progress in it; their tray icon waits until it closes (see NotificationHelper.trayWatch) — and one promoted earlier goes away at once on reopening. */

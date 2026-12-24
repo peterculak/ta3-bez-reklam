@@ -74,6 +74,7 @@ fun SettingsTab(
         items.add(SettingsRow.Static("app_update"))
         items.add(SettingsRow.Static("system_settings"))
         items.add(SettingsRow.Static("online_video"))
+        items.add(SettingsRow.Static("lan_share"))
         items.add(SettingsRow.Static("storage_access"))
         items.add(SettingsRow.Static("storage_settings"))
         state.sectionOrder.forEach { sectionId ->
@@ -516,6 +517,7 @@ fun RenderStaticSection(
         }
         "app_update" -> UpdateCard()
         "online_video" -> com.ta3.downloader.player.OnlineVideo.SettingsCard()
+        "lan_share" -> LanShareCard()
         "storage_access" -> StorageAccessCard()
         "storage_settings" -> {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

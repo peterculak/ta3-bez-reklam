@@ -1,8 +1,6 @@
 package com.ta3.downloader.player
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import com.ta3.downloader.AppLogger
 import com.ta3.downloader.DownloadManager
 import com.ta3.downloader.YouTubeScraper
@@ -13,8 +11,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import java.io.File
 import java.io.OutputStream
-import java.io.RandomAccessFile
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -61,7 +57,7 @@ internal class TvFiles(private val context: Context) {
     }
 
     private fun base(): String {
-        val ip = wifiAddress() ?: throw Exception("The phone is not on Wi-Fi")
+        val ip = LanHttp.wifiAddress(context) ?: throw Exception("The phone is not on Wi-Fi")
         val running = server?.takeIf { !it.isClosed && it.inetAddress == ip } ?: start(ip)
         return "http://${ip.hostAddress}:${running.localPort}"
     }
@@ -79,17 +75,6 @@ internal class TvFiles(private val context: Context) {
         server = null
         shared.clear()
         given.clear()
-    }
-
-    /** The phone's own address on the Wi-Fi (not a VPN's, which the TV can't reach). */
-    private fun wifiAddress(): InetAddress? {
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        @Suppress("DEPRECATION")
-        return cm.allNetworks.firstNotNullOfOrNull { n ->
-            val caps = cm.getNetworkCapabilities(n) ?: return@firstNotNullOfOrNull null
-            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) null
-            else cm.getLinkProperties(n)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address }
-        }
     }
 
     private fun start(ip: InetAddress): ServerSocket {
@@ -110,51 +95,14 @@ internal class TvFiles(private val context: Context) {
 
     private fun answer(socket: Socket) {
         socket.soTimeout = 15_000
-        val reader = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
-        val request = reader.readLine()?.split(" ") ?: return
-        var range: String? = null
-        while (true) {
-            val line = reader.readLine() ?: break
-            if (line.isEmpty()) break
-            if (line.startsWith("Range:", ignoreCase = true)) range = line.substringAfter(':').trim()
-        }
+        val r = LanHttp.read(socket) ?: return
         val out = socket.getOutputStream()
-        val method = request[0]
-        val it = request.getOrNull(1)?.removePrefix("/")?.substringBefore('?')?.substringBeforeLast('.')?.let { shared[it] }
-        val file = it?.file
+        val it = shared[r.path.removePrefix("/").substringBeforeLast('.')]
         when {
-            it?.text != null -> {
-                val body = it.text.toByteArray()
-                head(out, "200 OK", listOf("Content-Type: application/dash+xml", "Content-Length: ${body.size}"))
-                if (method == "GET") out.write(body)
-            }
-            it?.track != null && (method == "GET" || method == "HEAD") -> pass(it.track, range, method, out)
-            method == "OPTIONS" -> head(out, "204 No Content", emptyList())
-            file == null || !file.exists() -> head(out, "404 Not Found", listOf("Content-Length: 0"))
-            method != "GET" && method != "HEAD" -> head(out, "405 Method Not Allowed", listOf("Content-Length: 0"))
-            else -> {
-                val size = file.length()
-                val span = rangeOf(range, size)
-                if (span == null) { head(out, "416 Range Not Satisfiable", listOf("Content-Range: bytes */$size", "Content-Length: 0")); return }
-                head(
-                    out, if (range != null) "206 Partial Content" else "200 OK",
-                    listOfNotNull(
-                        "Content-Type: ${mimeOf(file)}", "Content-Length: ${span.last - span.first + 1}",
-                        if (range != null) "Content-Range: bytes ${span.first}-${span.last}/$size" else null
-                    )
-                )
-                if (method == "GET") RandomAccessFile(file, "r").use { f ->
-                    f.seek(span.first)
-                    val buffer = ByteArray(128 * 1024)
-                    var left = span.last - span.first + 1
-                    while (left > 0) {
-                        val n = f.read(buffer, 0, minOf(buffer.size.toLong(), left).toInt())
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                        left -= n
-                    }
-                }
-            }
+            it?.text != null -> LanHttp.text(out, r.method, "200 OK", "application/dash+xml", it.text)
+            it?.track != null && (r.method == "GET" || r.method == "HEAD") -> pass(it.track, r.range, r.method, out)
+            r.method == "OPTIONS" -> LanHttp.head(out, "204 No Content", emptyList())
+            else -> LanHttp.file(out, r.method, it?.file, r.range)
         }
         out.flush()
     }
@@ -176,19 +124,11 @@ internal class TvFiles(private val context: Context) {
         }
         answer.use { a ->
             if (!a.isSuccessful) AppLogger.e("TvFiles", "YouTube said ${a.code} for ${track.mime} $range")
-            head(out, "${a.code} ${a.message.ifEmpty { "OK" }}", listOfNotNull(
+            LanHttp.head(out, "${a.code} ${a.message.ifEmpty { "OK" }}", listOfNotNull(
                 "Content-Type: ${track.mime}", a.header("Content-Length")?.let { "Content-Length: $it" }, a.header("Content-Range")?.let { "Content-Range: $it" }
             ))
             if (method == "GET") a.body?.byteStream()?.copyTo(out, 64 * 1024)
         }
-    }
-
-    private fun head(out: OutputStream, status: String, lines: List<String>) {
-        val all = listOf("HTTP/1.1 $status") + lines + listOf(
-            "Accept-Ranges: bytes", "Access-Control-Allow-Origin: *", "Access-Control-Allow-Headers: Range, Content-Type",
-            "Access-Control-Expose-Headers: Content-Range, Content-Length, Accept-Ranges", "Connection: close"
-        )
-        out.write((all.joinToString("\r\n") + "\r\n\r\n").toByteArray(Charsets.ISO_8859_1))
     }
 
     companion object {
@@ -207,26 +147,6 @@ ${track(tracks.sound, tracks.pictures.size, "")}
 </AdaptationSet>
 </Period></MPD>
 """
-        }
-
-        fun mimeOf(file: File) = when (file.extension.lowercase()) {
-            "mp3" -> "audio/mpeg"
-            "m4a" -> "audio/mp4"
-            "mkv" -> "video/x-matroska"
-            else -> "video/mp4"
-        }
-
-        /** The bytes a Range header asks for of [size] ("bytes=5-", "bytes=5-9", "bytes=-5"); null when out of reach. */
-        fun rangeOf(header: String?, size: Long): LongRange? {
-            if (header == null) return 0 until size
-            val m = Regex("""bytes=(\d*)-(\d*)""").find(header) ?: return 0 until size
-            val (from, to) = m.destructured
-            val span = when {
-                from.isEmpty() && to.isEmpty() -> return null
-                from.isEmpty() -> (size - to.toLong()).coerceAtLeast(0) until size
-                else -> from.toLong()..(to.toLongOrNull() ?: (size - 1)).coerceAtMost(size - 1)
-            }
-            return span.takeIf { it.first < size && !it.isEmpty() }
         }
     }
 }

@@ -228,7 +228,7 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
         load(position(), onItsOwn)
     }
 
-    private fun fromPhone(file: java.io.File) = Stream(files.share(file), TvFiles.mimeOf(file), fragmented = false)
+    private fun fromPhone(file: java.io.File) = Stream(files.share(file), LanHttp.mimeOf(file), fragmented = false)
 
     /** Has the next video on the phone by the time this one ends. */
     private fun fetchNext() {
