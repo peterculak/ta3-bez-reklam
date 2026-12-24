@@ -35,6 +35,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 20b | Search on every page, only through that page (user) | Sonnet | check |
 | 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | check |
 | 21 | What is watched in the app goes into the YouTube account's history (user) | Sonnet | check |
+| 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | building |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -932,6 +933,33 @@ Check: release build on the phone; screenshots of the 4-tab bar and Domov's head
 Back → Domov; Naživo → tap Domov → Domov. Commit on feat/yt-parity, don't push, no /flicker-check.
 
 20c built 2026-12-23 (50211ab, Sonnet; Opus checked 20c-*.png): 4 tabs, Naživo · Kanály · search on Domov, Domov lit in Naživo, Back to Domov.
+
+## 22. Naživo · Kanály buttons on every page but Shorts (user, 2026-12-24; spec Opus)
+User's words: "live channels and channels buttons only show when im on homepage i thought they would be showing on all pages and
+have selected state". Asked where: every page but Shorts (Domov, Naživo, Kanály, Stiahnuté, Vy). This replaces 20a/20c's
+"only on Domov".
+
+1. New composable in ui/Glass.kt (next to `GlassIcon`): `PageButtons(current: Dest, onGo: (Dest) -> Unit)` = a Naživo
+   `GlassIcon` then a Kanály `GlassIcon`, both 48 dp, as on Domov today. Lit = the open page's own button: on `Dest.NAZIVO` the
+   Naživo icon is `YtIcons.LiveOn`, otherwise `YtIcons.Live`; on `Dest.CHANNELS` Kanály is `YtIcons.TvOn`, otherwise `YtIcons.Tv`.
+   Same tint (Yt.Light) lit or not; the filled icon is the selected state, as the bottom bar does. Descriptions "Naživo" /
+   "Kanály". Tap on the lit one does nothing; tap on the other = `onGo(dest)` (callers pass `vm.goTo(it)`).
+2. Where, always in the order Naživo · Kanály · search, then that page's own buttons after search:
+   - Domov (`HomeHeader`, ui/Home.kt): replace its two GlassIcons with `PageButtons(Dest.HOME, …)`; nothing else moves.
+   - `LibraryTitle` (ui/Library.kt): new optional parameter `pages: Dest? = null`; when not null, `PageButtons(pages, …)` sits just
+     left of the search button (onGo given as a second parameter `onPage: (Dest) -> Unit = {}`). Pass it on Naživo
+     (NazivoScreen.kt:112, `Dest.NAZIVO`), Kanály (Library.kt:178, `Dest.CHANNELS`) and both Stiahnuté calls (DownloaderApp.kt
+     ~1024 and ~1092, `Dest.DOWNLOADED`; thread `onPage` in the way `onSearch` already is). Not on Nastavenia.
+   - Vy (VyScreen.kt ~191): `PageButtons(Dest.VY …)` just left of its search icon (whatever Vy's Dest is called); settings stays last.
+   - Not on Shorts, not on pages opened inside Kanály (a channel, Kanály → YouTube), not in search.
+3. Navigation as now: going to Naživo or Kanály from any page lights Domov in the bottom bar (existing mapping in DownloaderApp.kt
+   ~105), Back from Naživo or Kanály goes to Domov as now; Naživo ⇄ Kanály switch directly with the header buttons. The switch
+   between pages uses the motion the pages already have (issue 18); nothing new.
+4. Title text on Naživo/Kanály/Stiahnuté keeps its weight(1f) and ellipsis; with three icons plus a grid toggle the row must not
+   wrap. If any title gets cut on the phone, stop and report (don't shrink icons on your own).
+Check: release build (clean) on the phone (ANDROID_SERIAL=1C211FDF6000D9); screenshots of the header on Domov, Naživo (Naživo lit),
+Kanály (Kanály lit), Stiahnuté, Vy → docs/yt-parity/22-*.png; Stiahnuté → Naživo icon → Kanály icon → Back lands on Domov.
+Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled here: stop and report.
 
 ## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
 User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's
