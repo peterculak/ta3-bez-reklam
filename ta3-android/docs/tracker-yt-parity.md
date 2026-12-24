@@ -41,7 +41,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | check |
 | 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | research |
 | 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
-| 19 | Splash screen and an app logo | Opus | skipped for now (user, 2026-12-24) |
+| 19 | App logo (the splash is issue 26) | Opus | skipped for now (user, 2026-12-24) |
+| 26 | Splash screen exactly as YouTube's, in blue (user, 2026-12-24) | Sonnet | doing |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
@@ -1243,3 +1244,50 @@ music. youtube.com's answer to `FEplaylist_aggregation` has the same chips: `chi
    only where the list is too short to scroll that far). Rows change with `Modifier.animateItem()`.
 5. Tests: `playlistFiltersIn` on hand-made JSON; the order function for the three orders with Slovak letters (Č after C, Š after S).
 Check as for 8, 12b, 3b.
+
+## 26 (spec, Opus 2026-12-24). Splash as YouTube's, in blue
+User: "exactly same like youtube only change color to blue"; the whole animation is played although our page is ready sooner (about 0.7 s later than
+now; user's choice). Measured from two cold starts recorded at 90 fps (docs/yt-parity/26-yt-start-frames.png, 26-yt-start-flatten.png; ours before:
+26-ours-before.png), px on 1080x2400 at 2.875 px/dp. Everything is centred on the screen's middle (540, 1200).
+Colours: ground #0F0F0F; the mark and the line's filling **#3B82F6** (YouTube's #FF0033); triangle white; line #CACACA.
+**Part 1, Android's own splash** (API 31+): the still mark 139 x 96 dp in the middle, no word. At the end it fades out in 120 ms, linear; the ground stays.
+**Part 2, drawn by the app**, from the moment the mark is gone (t = 0), values between the rows linear:
+| t ms | shape | left–right px | height px | triangle left, w x h px | alpha of all | shape's colour |
+|---|---|---|---|---|---|---|
+| 0 | box | 402–679 | 189 | 494, 67 x 78 | .36 | blue |
+| 33 | box | 398–681 | 165 | 476, 68 x 78 | .43 | blue mixed 50 % with white |
+| 67 | box | 390–689 | 100 | 442, 66 x 76 | .53 | blue mixed 80 % with white |
+| 100 | line | 380–722 | 11 | 380, 44 x 54 | .71 | #CACACA |
+| 133 | line | 325–776 | 11 | 325, 42 x 49 | .80 | #CACACA |
+| 167 | line | 294–798 | 11 | 294, 42 x 49 | .90 | #CACACA |
+| 200 | line | 275–813 | 11 | 275, 42 x 49 | 1 | #CACACA |
+| 233 | line | 261–824 | 11 | 261 | 1 | |
+| 267 | line | 252–832 | 11 | 252 | 1 | |
+| 300 | line | 245–838 | 11 | 245 | 1 | |
+| 333 | line | 240–842 | 11 | 240 | 1 | |
+| 367 | line | 237–846 | 11 | 237 | 1 | |
+| 400 | line | 235–848 | 11 | 235 | 1 | |
+| 433 on | line | 234–849 | 11 | 234 | 1 | |
+Left–right is the whole drawing's, triangle included. Up to 133 ms the line begins at the triangle's right tip (joined); from 167 ms the line itself begins at
+x 344 (167), 332 (200), 324 (233), 318 (267), 314 (300), 310 (333), 308 (367), 306 (400 on): a gap opens after the triangle.
+Its blue filling goes from the line's begin to x 345 (167), 339 (200), 337 (233), 343 (267), 351 (300), 367 (333), 387 (367), 413 (400), 447 (433), 487 (467), 533 (500), 585 (533),
+645 (567), 709 (600), 775 (633), 835 (667), 849 (700). Square ends. Between 67 and 100 ms the box turns into the line: height and ends go on linearly, corners shrink with it.
+At t = 700 ms the page is there in the next frame, uncovered at once, no fade (as YouTube).
+Mark's shape in a 139 x 96 box (part 2 scales this same path to the table's width and height; the triangle is drawn on its own):
+`M69.5 0 C100 0 118 1 124 2.5 C131 4.5 134.5 8 136.5 15 C138.2 22 139 34 139 48 C139 62 138.2 74 136.5 81 C134.5 88 131 91.5 124 93.5 C118 95 100 96 69.5 96 C39 96 21 95 15 93.5
+C8 91.5 4.5 88 2.5 81 C0.8 74 0 62 0 48 C0 34 0.8 22 2.5 15 C4.5 8 8 4.5 15 2.5 C21 1 39 0 69.5 0 Z`, triangle `M56 27 L90.5 48.2 L56 69.3 Z`.
+Build:
+1. `res/drawable/splash_mark.xml`: vector 288 x 288 dp, viewport 288, the mark centred (translate 74.5, 96). `values-v31/themes.xml`: `windowSplashScreenBackground` #0F0F0F,
+   `windowSplashScreenAnimatedIcon` = it. `color/page` in values/themes.xml becomes #0F0F0F (Yt.Page), its comment kept true. The widgets' colours stay. No new library.
+2. `ui/SplashLine.kt`: a plain `View` (not Compose, so that it draws while the page composes under it) with ground #0F0F0F that draws part 2 by a pure
+   `internal fun splashAt(t: Float): SplashFrame` (px of the table, scaled by density / 2.875 round the view's middle), driven by a linear `ValueAnimator` 0–700 ms. It takes all
+   touches while there. At the end it removes itself from its parent.
+3. MainActivity.onCreate: only when `savedInstanceState == null` and `intent.action == ACTION_MAIN` (opened from the launcher): the view is added over the ComposeView in the PipFrame (its layout must
+   let both fill it; check PipFrame). API 31+: `splashScreen.setOnExitAnimationListener`: the icon view fades 120 ms linear, then `remove()` and part 2 starts. If the listener isn't called
+   within 1 s of the first drawn frame, part 2 starts anyway. Below API 31: part 2 starts at the first draw. In every other start on API 31+ (a link, a notification, the player): the listener fades the whole splash
+   view out in 120 ms over the page, no part 2.
+4. Animations turned off on the phone (`ValueAnimator.areAnimatorsEnabled()` false): no part 2.
+5. The page under it must load as now: nothing waits for the splash.
+6. Unit test of `splashAt`: at 0, 67, 100, 167, 433, 700 and between two rows.
+Check: compile + unit tests. Opus: the same recording of ours beside YouTube's, frame by frame; time from the first sign to the page; opening from a widget, a link and a notification without part 2;
+opening again from recents without anything.

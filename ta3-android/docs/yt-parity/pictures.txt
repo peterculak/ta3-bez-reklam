@@ -88,6 +88,9 @@
 24-yt-library-filters.png 377877c1
 24-yt-more.png 2e80bc9b
 24-yt-subs.png 3550e8bd
+26-ours-before.png c47704a4
+26-yt-start-flatten.png 3f4baba2
+26-yt-start-frames.png a4d0a9f1
 3b-yt-charts-gaming.png 9bfc2d09
 3b-yt-pages.png ec3fb7ee
 6-ours-not-subscribed.png eb3e50a1
