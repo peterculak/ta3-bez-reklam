@@ -41,13 +41,14 @@ internal object Glow {
     const val ROWS = 24
     /** How far it shines over and under the picture on the dark screen, and on the page's sheet. */
     val REACH = 278.dp
-    val SHEET_REACH = 480.dp
+    val SHEET_REACH = 128.dp
 
     // how much is left of it on the way out, from the picture to the end of the reach
     private val DARK_AT = floatArrayOf(0f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1f)
     private val DARK = floatArrayOf(1f, 1f, 0.88f, 0.66f, 0.42f, 0.22f, 0.08f, 0f)
-    private val SHEET_AT = floatArrayOf(0f, 0.55f, 0.75f, 0.9f, 1f)
-    private val SHEET = floatArrayOf(1f, 0.95f, 0.6f, 0.25f, 0f)
+    // on the sheet it falls evenly to nothing (14 recordings of YouTube, 2026-12-21 and 24: 31 26 22 18 15 11 7 4 2 0 of 255 at 3 23 37 50 64 78 92 106 120 162 dp)
+    private val SHEET_AT = floatArrayOf(0f, 1f)
+    private val SHEET = floatArrayOf(1f, 0f)
     private const val OVER = 0.34f
     private const val UNDER = 0.26f
     private const val SHEET_STRENGTH = 0.5f

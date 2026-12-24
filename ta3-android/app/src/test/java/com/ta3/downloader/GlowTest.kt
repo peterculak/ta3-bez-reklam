@@ -36,10 +36,17 @@ class GlowTest {
         for (r in 1 until Glow.ROWS) assertTrue(red(g[r * Glow.COLS]) <= red(g[(r - 1) * Glow.COLS]))
     }
 
-    /** YouTube's blue studio: 021A87 at the picture's lower edge gave 00145B on the sheet (strength 0.42 then; now 0.5 and 480 dp, measured by glow behaviour, issue 16). */
+    /** YouTube's blue studio: 021A87 at the picture's lower edge gave 00145B on the sheet (strength 0.42 then; now 0.5). */
     @Test fun blueStaysBlueOnTheSheet() {
         val p = Glow.of(IntArray(Glow.W * Glow.H) { 0xFF021A87.toInt() }, up = false, sheet = true)[5]
         assertEquals(0, red(p), 3); assertEquals(0x0C, green(p), 6); assertEquals(0x5A, blue(p), 18)
+    }
+
+    @Test fun onTheSheetItFallsEvenlyToNothing() {
+        val g = Glow.of(IntArray(Glow.W * Glow.H) { -1 }, up = false, sheet = true)
+        fun at(row: Int) = red(g[row * Glow.COLS + 5])
+        assertEquals(at(0) / 2, (at(11) + at(12)) / 2, 2)
+        assertEquals(0, at(Glow.ROWS - 1), 0)
     }
 
     private fun assertEquals(expected: Int, actual: Int, within: Int) = assertTrue("$actual is not $expected", kotlin.math.abs(expected - actual) <= within)

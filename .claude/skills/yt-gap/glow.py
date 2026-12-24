@@ -59,14 +59,14 @@ def analyse(mp4, dp_per_row):
     g = lab(np.array([u if u is not None else under[ok.index(True)] for u in under]))
     src = lab(f[:, top:bottom].reshape(len(f), -1, 3).mean(1))
 
-    # where it reaches: how far below the picture the colour differs from the page's own (far down), as a share of its strength
-    page = np.median([lab(c) for c in (edge_colour(fr[min(H - 30, bottom + 120): H - 26]) for fr in f[::FPS]) if c is not None], 0) \
-        if bottom + 120 < H - 26 else lab([15, 15, 15])
-    mean_frame = f[len(f) // 2]
-    prof = []
-    for y in range(bottom + 2, min(H - 26, bottom + 140), 2):
-        c = edge_colour(mean_frame[y: y + 2])
-        prof.append(np.linalg.norm(lab(c) - page) if c is not None else np.nan)
+    # where it reaches: how far below the picture the page's margins differ from the page's own colour, as a share of its strength.
+    # The page's own is the darkest place within 230 dp under the picture: further down are pictures and ads that go from edge
+    # to edge (read there, YouTube's reach came out as 240-480 dp where it is 128)
+    some = f[::FPS]
+    ys = range(bottom + 2, min(H - 26, bottom + 2 + int(230 / dp_per_row)), 2)
+    by_row = [np.median([edge_colour(fr[y: y + 2]) for fr in some], 0) for y in ys]
+    page = lab(min(by_row, key=lambda c: c.sum()))
+    prof = [np.linalg.norm(lab(c) - page) for c in by_row]
     prof = np.array(prof)
     s0 = np.nanmax(prof[:4]) if len(prof) >= 4 and not np.all(np.isnan(prof[:4])) else 0
     strength = float(np.linalg.norm(g - page, axis=1).mean())

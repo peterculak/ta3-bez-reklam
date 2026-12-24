@@ -42,6 +42,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | doing |
 | 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, bell in the header, red progress lines, Shorts mark on Shorts | Sonnet | done 2026-12-25 (017f5ad). The website doesn't tell a Short among the history's videos: no mark |
 | 27b | Vy: ⋯ on history cards and playlist rows, the rows' second line ("Private · Playlist") | Sonnet | done 2026-12-25 (490c2f6), seen on the phone |
+| 30 | The glow under the video: 128 dp falling evenly to black, not 480 dp (issue 16's reach was a measuring mistake: the checker took the pictures below for the page's colour; checker corrected) | Opus | check |
+| 31 | "New" on a fresh Short in the feed's block | Opus | research: whether the website's answer says it |
 | 28 | Like / dislike on the video page (writes into the account) | Opus | decide |
 | 28b | "Remove from watch history" on history cards; Delete and Edit in an own playlist's ⋯ (all write into the account) | Opus | decide |
 | 29 | Naživo: the row of live channels on top, the red LIVE mark also while the card plays, "24 watching". Podcasty: "Continue watching" and "Your recent shows". Feed cards: views beside the date, ♪ before a song's length | Opus | research: which of them the website's answers give |
