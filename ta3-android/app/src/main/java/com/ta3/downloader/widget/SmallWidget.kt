@@ -78,6 +78,7 @@ class SmallWidgetProvider : AppWidgetProvider() {
         val pictureIds = intArrayOf(R.id.picture0, R.id.picture1, R.id.picture2)
         val playIds = intArrayOf(R.id.play0, R.id.play1, R.id.play2)
         val titleIds = intArrayOf(R.id.title0, R.id.title1, R.id.title2)
+        val iconIds = intArrayOf(R.id.play_icon0, R.id.play_icon1, R.id.play_icon2)
         for (n in 0 until SLOTS) {
             val file = items.getOrNull(page * SLOTS + n)
             if (file == null) {
@@ -87,6 +88,7 @@ class SmallWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(slotIds[n], View.VISIBLE)
             WidgetData.picture(context, file, 320, 180)?.let { views.setImageViewBitmap(pictureIds[n], it) }
             views.setTextViewText(titleIds[n], file.title)
+            views.setImageViewResource(iconIds[n], if (Widgets.isPlaying(file.localPath)) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
             views.setOnClickPendingIntent(slotIds[n], actionPending(context, id * 100 + n * 2, WidgetActionActivity.ACTION_OPEN, file))
             views.setOnClickPendingIntent(playIds[n], actionPending(context, id * 100 + n * 2 + 1, WidgetActionActivity.ACTION_PLAY, file))
         }

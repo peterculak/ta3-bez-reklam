@@ -19,6 +19,9 @@ class WidgetActionActivity : Activity() {
         val file = items.firstOrNull { it.localPath == path }
         if (file == null || (action != ACTION_PLAY && action != ACTION_OPEN)) {
             Toast.makeText(applicationContext, "Súbor sa nenašiel", Toast.LENGTH_SHORT).show()
+        } else if (action == ACTION_PLAY && Widgets.nowPath == java.io.File(file.localPath).absolutePath) {
+            // the video the player is on already: ▶/⏸ pauses or carries on
+            Playback.withController(applicationContext) { c -> if (c.isPlaying) c.pause() else c.play() }
         } else if (action == ACTION_PLAY) {
             Playback.playFiles(applicationContext, items, from = file, open = false)
         } else {

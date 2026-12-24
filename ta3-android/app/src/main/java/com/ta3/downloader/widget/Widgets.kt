@@ -7,6 +7,23 @@ import android.content.Intent
 import com.ta3.downloader.R
 
 object Widgets {
+    /** The file the player is on (its path) and whether it is playing: the widgets show ⏸ on that video. */
+    @Volatile var nowPath: String? = null
+        private set
+    @Volatile var nowPlaying: Boolean = false
+        private set
+
+    /** True when [path] is the file playing right now. */
+    fun isPlaying(path: String) = nowPlaying && nowPath == java.io.File(path).absolutePath
+
+    /** The player reports what it is on; the widgets are redrawn only when that changes. */
+    fun notePlayer(context: Context, path: String?, playing: Boolean) {
+        if (path == nowPath && playing == nowPlaying) return
+        nowPath = path
+        nowPlaying = playing
+        runCatching { refresh(context) }
+    }
+
     /** Tells both widgets the list of downloads changed. Does nothing when the user has no such widget. */
     fun refresh(context: Context) {
         val manager = AppWidgetManager.getInstance(context)

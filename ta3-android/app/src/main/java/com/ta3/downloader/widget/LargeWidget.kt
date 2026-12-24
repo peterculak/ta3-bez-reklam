@@ -57,6 +57,7 @@ class LargeWidgetService : RemoteViewsService() {
             views.setTextViewText(R.id.line2, WidgetData.line2(file))
             views.setOnClickFillInIntent(R.id.card, fillIn(WidgetActionActivity.ACTION_OPEN, file))
             views.setOnClickFillInIntent(R.id.play, fillIn(WidgetActionActivity.ACTION_PLAY, file))
+            views.setImageViewResource(R.id.play_icon, if (Widgets.isPlaying(file.localPath)) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
             return views
         }
 

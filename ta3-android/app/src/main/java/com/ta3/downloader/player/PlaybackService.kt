@@ -125,7 +125,10 @@ class PlaybackService : MediaSessionService() {
     /** Keeps positions and looks up streams; the phone's player and the TV ([TvPlayer]) both report here. */
     private fun listenerFor(player: Player) = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) { if (!isPlaying) save(player) }
-        override fun onEvents(player: Player, events: Player.Events) = notePlaying()
+        override fun onEvents(player: Player, events: Player.Events) {
+            notePlaying()
+            com.ta3.downloader.widget.Widgets.notePlayer(this@PlaybackService, player.currentMediaItem?.mediaId, player.isPlaying)
+        }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // The previous episode played to its end: next time it starts from the beginning
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !Playback.unasked) currentId?.let { PlaybackPositions.markFinished(this@PlaybackService, it) }
@@ -257,6 +260,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        com.ta3.downloader.widget.Widgets.notePlayer(this, null, false)
         handler.removeCallbacks(saver)
         handler.removeCallbacks(watcher)
         watch?.stop()
