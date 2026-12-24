@@ -36,6 +36,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 20c | Bar of 4 tabs; Naživo moves to Domov's header beside Kanály and search (user) | Sonnet | check |
 | 21 | What is watched in the app goes into the YouTube account's history (user) | Sonnet | check |
 | 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | building |
+| 22b | One header row on every page: nothing moves up/down or sideways between pages; Naživo lit clearly (user) | Sonnet | building |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -961,6 +962,26 @@ Check: release build (clean) on the phone (ANDROID_SERIAL=1C211FDF6000D9); scree
 Kanály (Kanály lit), Stiahnuté, Vy → docs/yt-parity/22-*.png; Stiahnuté → Naživo icon → Kanály icon → Back lands on Domov.
 Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled here: stop and report.
 22 built (Sonnet): PageButtons on Domov, Naživo, Kanály, Stiahnuté, Vy; checked on the phone, screenshots docs/yt-parity/22-*.png, Back from Stiahnuté → Naživo → Kanály lands on Domov, no title cut.
+
+### 22b (spec; user, 2026-12-24, after 22: "many layout shifts now in that header … unify it to avoid things moving up and down")
+Measured from 22-*.png: Domov's top row is 48 dp under the status bar (GlassHeader), LibraryTitle's row is ~60 dp (padding 6/4
++ 26 sp title), Vy's is 56 dp; and the grid toggle at the far right pushes Naživo · Kanály · search left on Naživo/Kanály.
+1. One row everywhere: exactly `statusBarsPadding()` then a Row of `height(48.dp)`, `verticalAlignment = CenterVertically`,
+   end padding 4 dp — the same as GlassHeader's top row on Domov (GlassHeader.kt ~line 84), which stays as it is. Change
+   `LibraryTitle` (ui/Library.kt) to that: no top/bottom padding, title `fontSize = 22.sp` Bold (Vy's size), start padding 16 dp,
+   `weight(1f)`, one line, ellipsis. Vy's header row (VyScreen.kt ~176): `height(48.dp)` instead of 56, rest as is.
+2. The right end is the same on every page: `PageButtons` + search are always the LAST three, so they sit at the same x
+   everywhere. A page's own buttons go LEFT of them: LibraryTitle's grid toggle moves before PageButtons (order: title ·
+   grid toggle · Naživo · Kanály · search); Vy: Účet/Vy · settings · Naživo · Kanály · search. Domov unchanged.
+3. Naživo's lit icon must read as selected as clearly as Kanály's filled TV: in YtIcons.kt change `LiveOn` to draw WAVES with
+   `line = 2.6f` and the dot radius 2.6 (path "M14.6 12 A2.6 2.6 0 1 1 9.4 12 A2.6 2.6 0 1 1 14.6 12 Z" as solid). `Live` unchanged.
+4. Nothing else moves: content under the header may start a few dp higher on Naživo/Kanály/Stiahnuté — that is expected. Stiahnuté's
+   collapsing header (lift) keeps working with the new height (it measures `headerPx`).
+Check: clean release build on the phone (ANDROID_SERIAL=1C211FDF6000D9). Full-res screenshots (1080 wide) of Domov, Naživo,
+Kanály, Stiahnuté, Vy. Measure in each the vertical centre of the search icon and the x of the Naživo, Kanály and search icons
+(e.g. by cropping or `uiautomator dump` bounds): all five must match within 3 px; report the numbers. Save
+docs/yt-parity/22b-*.png (the top 300 px of each, full width). Also confirm: no buttons on Shorts, a channel page, or search;
+tapping the lit icon does nothing. Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled: stop and report.
 
 ## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
 User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's
