@@ -51,9 +51,10 @@ internal object Glow {
     private val SHEET = floatArrayOf(1f, 0f)
     private const val OVER = 0.34f
     private const val UNDER = 0.26f
-    private const val SHEET_STRENGTH = 0.5f
-    /** On the sheet colours come out stronger than greys. */
-    private const val SHEET_COLOUR = 1.2f
+    // fitted to YouTube's own recordings (three, all the same; the fit gives back our own numbers from ours, 2026-12-25)
+    private const val SHEET_STRENGTH = 0.65f
+    /** On the sheet colours come out a little weaker than greys. */
+    private const val SHEET_COLOUR = 0.9f
 
     private fun curve(x: Float, at: FloatArray, v: FloatArray): Float {
         val i = at.indexOfLast { it <= x }.coerceIn(0, at.size - 2)
@@ -203,6 +204,7 @@ private suspend fun small(context: Context, address: String): IntArray? = try {
     }
 } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
 
-private const val CHANGE_MS = 250
+// measured the same way in both, YouTube's change takes 283 ms where ours at 250 took 211
+private const val CHANGE_MS = 330
 private const val FIRST_FRAME_MS = 600L
-private const val FRAME_EVERY_MS = 570L
+private const val FRAME_EVERY_MS = 600L
