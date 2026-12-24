@@ -38,7 +38,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | check |
 | 22b | One header row on every page: nothing moves up/down or sideways between pages; Naživo lit clearly (user) | Sonnet | check |
 | 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
-| 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Opus | research |
+| 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | ready |
 | 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | research |
 | 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
 | 19 | Splash screen and an app logo | Opus | skipped for now (user, 2026-12-24) |
@@ -1220,3 +1220,26 @@ YouTube: "More" is the last chip; chosen, the list under the chips is replaced b
 
 Check for 8, 12b, 3b (subagent): `./gradlew compileReleaseKotlin testDebugUnitTest` green (no release APK: Opus builds one per batch). Opus: phone
 screenshots of each state beside YouTube's, taps and back, then the gap checker's flows; flicker check once at the very end.
+
+## 24 (spec, Opus 2026-12-24). Filters over Knižnica
+Measured on the phone (docs/yt-parity/24-yt-library-filters.png): under "Library", chips **Recent ⌄ · Playlists · Music**. Chips 32 dp high, corners 8 dp,
+8 dp apart, 16 dp from the left, ground #272727, words 14 sp Medium #F1F1F1; a chosen one #F1F1F1 with #0F0F0F words. "Recent" is never
+lit; it carries the order's name and a down chevron and opens a sheet with Recent / A-Z / Z–A, a check before the chosen one, 48 dp rows,
+words 54 dp + the sheet's margin in. A-Z sorts everything, Watch Later and Liked too. Music lists only the playlists YouTube takes for
+music. youtube.com's answer to `FEplaylist_aggregation` has the same chips: `chipBarViewModel.chips[].chipViewModel` (`text` "Playlists", "Music", "Owned",
+"Saved") with `tapCommand…browseEndpoint.params`, which read the same browseId with that filter.
+1. YouTubeLists.kt: `playlists()` also gives the filters' params by `text` (as `chips` does for Home); `suspend fun musicPlaylists(): List<YtPlaylist>` reads
+   `browseId = FEplaylist_aggregation` + `params` of "Music" (reading the plain list first when they aren't known; no such chip → empty list), paged as `playlists()`.
+   Pure reader `playlistFiltersIn(answer): Map<String, String>`.
+2. MainViewModel: `YtPlaylists` gets `music: List<YtPlaylist>?` (null = not read), `musicLoading`, `musicError`; `loadYtMusicPlaylists(again)` when Hudba is
+   first chosen; whatever drops or re-reads the playlists (pull down, a new playlist, a save) drops `music` too.
+3. ui/VyScreen.kt, item under `RowHeading("Knižnica")`: the chips "Nedávne ⌄", "Playlisty", "Hudba", as measured (a private `LibraryChip`; colours change with
+   `Motion.change()`). One of Playlisty/Hudba at a time; tapping the chosen one turns it off. Playlisty shows the same list as none (all of
+   Knižnica is playlists here, as on YouTube for the user). Order and filter `rememberSaveable`.
+   The sheet: `YtSheet` with rows "Nedávne", "A – Z", "Z – A" (`YtIcons.Check` before the chosen one, the others indented the same).
+   Nedávne = `playlistOrder` as now; A – Z / Z – A = by title with a Slovak `Collator`, everything mixed.
+   Hudba: loading → two ghost rows the size of `PlaylistRow`; empty → `VyNothing("Žiadne hudobné playlisty")`; error → `Empty` with retry.
+4. The chips and heading stay where they are when the list gets shorter or longer: the page must not jump (YouTube's does, when scrolled to the end; ours
+   only where the list is too short to scroll that far). Rows change with `Modifier.animateItem()`.
+5. Tests: `playlistFiltersIn` on hand-made JSON; the order function for the three orders with Slovak letters (Č after C, Š after S).
+Check as for 8, 12b, 3b.
