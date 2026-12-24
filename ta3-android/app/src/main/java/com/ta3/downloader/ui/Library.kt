@@ -247,6 +247,12 @@ internal fun LengthBadge(length: String, modifier: Modifier = Modifier) = Text(
     modifier = modifier.padding(8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp)
 )
 
+/** A Short's mark in a video's length's place: the same pill, the app's Shorts icon in white. */
+@Composable
+internal fun ShortBadge(modifier: Modifier = Modifier) = Box(
+    modifier.padding(8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 6.dp, vertical = 1.dp)
+) { Icon(YtIcons.Shorts, null, tint = Color.White, modifier = Modifier.size(12.dp)) }
+
 /** A list row: small picture (or logo), name, grey line, arrow. [wide]: YouTube's row, a 160 dp picture with 12 dp corners. */
 @Composable
 fun ListRow(

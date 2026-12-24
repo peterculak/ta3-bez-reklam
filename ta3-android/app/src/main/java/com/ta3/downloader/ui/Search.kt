@@ -328,7 +328,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 // the heading leads to the rest when only a few are shown
                 fun more(count: Int): (() -> Unit)? = if (count > few) ({ filter = Filter.APP }) else null
                 val showCount = shows.size + jojShows.size + ta3Shows.size
-                if (showCount > 0) item(key = "h:shows") { RowHeading("Relácie", more(showCount)) }
+                if (showCount > 0) item(key = "h:shows") { RowHeading("Relácie", onMore = more(showCount)) }
                 items(shows.take(few), key = { "s:${it.channel}:${it.name}" }) { ref ->
                     ListRow(showPicture(ref, state), channelLogo(ref.channel, vm), ref.title, channelName(ref.channel), show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
                 }
@@ -338,7 +338,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 items(ta3Shows.take((few - shows.size - jojShows.size).coerceAtLeast(0)), key = { "ta3:${it.slug}" }) { show ->
                     ListRow(show.posterUrl, null, show.title, channelName(Tab.TA3_ARCHIVE), show = showKey(Tab.TA3_ARCHIVE, show.slug)) { vm.openChannel(Tab.TA3_ARCHIVE); vm.selectTa3Show(show) }
                 }
-                if (files.isNotEmpty()) item(key = "h:files") { RowHeading("Stiahnuté", more(files.size)) }
+                if (files.isNotEmpty()) item(key = "h:files") { RowHeading("Stiahnuté", onMore = more(files.size)) }
                 items(files.take(few), key = { "f:${it.episodeUrl}" }) { f ->
                     val face = remember(f) { cardFace(f.showName, f.title, channelLabel(f)) }
                     FeedCard(
@@ -346,7 +346,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                         f, null, cards, actions, onLift = null
                     ) { at, _ -> Playback.playFiles(context, files, from = f, open = true, at = at) }
                 }
-                if (episodes.isNotEmpty()) item(key = "h:episodes") { RowHeading("Epizódy", more(episodes.size)) }
+                if (episodes.isNotEmpty()) item(key = "h:episodes") { RowHeading("Epizódy", onMore = more(episodes.size)) }
                 items(episodes.take(few), key = { "e:${it.first.url}" }) { (e, list, i) ->
                     val face = remember(e) { cardFace(e.showName, e.title) }
                     FeedCard(
@@ -397,7 +397,7 @@ private fun placeholderOf(scope: SearchScope) = when (scope) {
 /** Films and series as a sideways row of posters; more load as it nears its end. */
 private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: (() -> Unit)?, onMore: () -> Unit, onOpen: (com.ta3.downloader.TmdbItem) -> Unit) {
     if (state.foundFilms.isEmpty() && !waiting) return
-    item(key = "h:films") { RowHeading("Filmy a seriály", onAll) }
+    item(key = "h:films") { RowHeading("Filmy a seriály", onMore = onAll) }
     item(key = "films") {
         val row = rememberLazyListState()
         LaunchedEffect(state.foundFilmsQuery) { row.scrollToItem(0) }
@@ -424,7 +424,7 @@ private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: (() -> 
 private fun LazyListScope.prehrajRow(found: FoundResults, query: String, onMore: () -> Unit, onRetry: () -> Unit, onPlay: (FoundVideo) -> Unit) {
     val waiting = found.loading || found.query != query
     if (!waiting && found.videos.isEmpty() && found.error == null) return
-    item(key = "h:prehraj") { RowHeading("Prehraj.to", onMore) }
+    item(key = "h:prehraj") { RowHeading("Prehraj.to", onMore = onMore) }
     item(key = "prehraj") {
         if (!waiting && found.error != null) { Empty("Na Prehraj.to sa nedá hľadať", found.error, onRetry); return@item }
         val row = rememberLazyListState()

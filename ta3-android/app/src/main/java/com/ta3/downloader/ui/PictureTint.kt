@@ -51,6 +51,28 @@ object PictureTint {
     private const val HUES = 24
 }
 
+/**
+ * [tint]'s hue at the given HSV [saturation] and [value], as YouTube's You page colours its handle and its pill from the picture;
+ * [otherwise] where there is no tint or the tint itself is grey (HSV saturation under 0.05).
+ */
+fun youTint(tint: Color?, saturation: Float, value: Float, otherwise: Color): Color {
+    if (tint == null) return otherwise
+    val max = maxOf(tint.red, tint.green, tint.blue); val chroma = max - minOf(tint.red, tint.green, tint.blue)
+    if (max <= 0f || chroma / max < 0.05f) return otherwise
+    val hue = 60f * when (max) {
+        tint.red -> ((tint.green - tint.blue) / chroma + 6f) % 6f
+        tint.green -> (tint.blue - tint.red) / chroma + 2f
+        else -> (tint.red - tint.green) / chroma + 4f
+    }
+    return Color.hsv(hue, saturation, value)
+}
+
+/** The handle's colour under the name on Vy (YouTube #DECAAB for a warm picture). */
+fun handleInk(tint: Color?): Color = youTint(tint, 0.23f, 0.87f, Yt.Grey)
+
+/** The ground of "Zobraziť kanál" on Vy (YouTube #F4E6CE for a warm picture). */
+fun channelPillGround(tint: Color?): Color = youTint(tint, 0.155f, 0.957f, Yt.Light)
+
 /** [PictureTint] of the picture at [address]; null until it is known. */
 @androidx.compose.runtime.Composable
 fun rememberTint(address: String?): Color? {

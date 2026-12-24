@@ -380,9 +380,12 @@ private fun <T> LazyListScope.rowsOf(all: List<T>, across: Int, key: (T) -> Stri
         }
     }
 
-/** Row title; with [onMore] it gets an arrow and opens the full list. [logo] (a channel's, left of the title) is optional. */
+/**
+ * Row title; with [onMore] it gets an arrow and opens the full list. [logo] (a channel's, left of the title) is optional.
+ * [youTube]: YouTube's own heading on its You page, in its condensed bold face, 24 sp, with a grey arrow.
+ */
 @Composable
-fun RowHeading(title: String, logo: Any? = null, onMore: (() -> Unit)? = null) {
+fun RowHeading(title: String, logo: Any? = null, youTube: Boolean = false, onMore: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().then(if (onMore != null) Modifier.clickable(onClick = onMore) else Modifier)
             .padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 10.dp),
@@ -396,8 +399,9 @@ fun RowHeading(title: String, logo: Any? = null, onMore: (() -> Unit)? = null) {
             }
             Spacer(Modifier.width(8.dp))
         }
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-        if (onMore != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onBackground)
+        if (youTube) Text(title, fontFamily = com.ta3.downloader.player.TitleFace, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Yt.Light)
+        else Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        if (onMore != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = if (youTube) Yt.Grey else MaterialTheme.colorScheme.onBackground)
     }
 }
 
@@ -420,6 +424,10 @@ fun MediaCard(
     pending: Boolean = false,
     /** Stands in for a picture that isn't known, as in [PictureTile]. */
     logo: Any? = null,
+    /** YouTube's own card on its You page: a Medium title, two grey lines, a thin red progress line, and [short] for a Short. */
+    youTube: Boolean = false,
+    /** A Short: its mark in the length's place (with [youTube]). */
+    short: Boolean = false,
     onClick: () -> Unit,
 ) {
     val angle = if (jiggle != null) {
@@ -438,10 +446,12 @@ fun MediaCard(
             .background(MaterialTheme.colorScheme.surface)) {
             if (pending) PictureLoader(Modifier.fillMaxSize()) else if (picture == null && logo != null) Logo(logo, 40.dp, Modifier.align(Alignment.Center)) else Picture(picture, Modifier.fillMaxSize())
             if (fraction != null) {
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.55f)))
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(3.dp).background(MaterialTheme.colorScheme.primary))
+                val line = if (youTube) 2.dp else 3.dp
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(line).background(if (youTube) Color(0xFFC6C3C3) else Color.Black.copy(alpha = 0.55f)))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(line).background(if (youTube) Yt.Red else MaterialTheme.colorScheme.primary))
             }
-            if (length != null) LengthBadge(length, Modifier.align(Alignment.BottomEnd))
+            if (youTube && short) ShortBadge(Modifier.align(Alignment.BottomEnd))
+            else if (length != null) LengthBadge(length, Modifier.align(Alignment.BottomEnd))
             if (onRemove != null) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).clip(CircleShape)
@@ -451,7 +461,7 @@ fun MediaCard(
             }
         }
         Spacer(Modifier.height(if (poster) 4.dp else 6.dp))
-        if (poster) CardText(title, subtitle, 12.sp, 16.sp) else CardText(title, subtitle, 14.sp, 18.sp)
+        if (poster) CardText(title, subtitle, 12.sp, 16.sp) else if (youTube) CardText(title, subtitle, 14.sp, 15.5.sp, youTube = true) else CardText(title, subtitle, 14.sp, 18.sp)
     }
 }
 
@@ -460,16 +470,17 @@ fun MediaCard(
  * with [reserve], so cards in a sideways row are the same height and the rows below don't jump when a long title scrolls in.
  */
 @Composable
-fun CardText(title: String, subtitle: String?, size: androidx.compose.ui.unit.TextUnit, line: androidx.compose.ui.unit.TextUnit, reserve: Boolean = true) {
+fun CardText(title: String, subtitle: String?, size: androidx.compose.ui.unit.TextUnit, line: androidx.compose.ui.unit.TextUnit, reserve: Boolean = true, youTube: Boolean = false) {
     val sub = subtitle?.takeIf { it.isNotBlank() }
+    // YouTube's card: a Medium title, and the grey line may take two lines of 14.5 sp
     @Composable fun lines(t: String, s: String?) = Column {
-        Text(t, fontSize = size, lineHeight = line, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        Text(t, fontSize = size, lineHeight = line, fontWeight = if (youTube) FontWeight.Medium else FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onBackground)
-        if (s != null) Text(s, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (s != null) Text(s, fontSize = 12.sp, lineHeight = if (youTube) 14.5.sp else 16.sp, maxLines = if (youTube) 2 else 1, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Box {
-        if (reserve) Box(Modifier.alpha(0f)) { lines("X\nX", sub?.let { "X" }) }
+        if (reserve) Box(Modifier.alpha(0f)) { lines("X\nX", sub?.let { if (youTube) "X\nX" else "X" }) }
         lines(title, sub)
     }
 }
