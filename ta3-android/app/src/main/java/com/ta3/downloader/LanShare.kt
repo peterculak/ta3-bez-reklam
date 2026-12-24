@@ -212,7 +212,7 @@ object LanShare {
             r.method != "GET" && r.method != "HEAD" -> LanHttp.empty(out, "405 Method Not Allowed")
             r.path == "/api/info" -> json(out, r.method, "200 OK", info(context), noStore)
             r.path == "/api/pair" -> pair(context, r, socket.inetAddress?.hostAddress ?: "?").let { (st, body) -> json(out, r.method, st, body, noStore) }
-            parts.firstOrNull() !in setOf("api", "file", "pic", "stream") -> json(out, r.method, "404 Not Found", mapOf("error" to "not_found"))
+            parts.firstOrNull() !in setOf("api", "file", "pic", "stream", "logo") -> json(out, r.method, "404 Not Found", mapOf("error" to "not_found"))
             else -> when (val refused = refusal(context, socket, r)) {
                 null -> when {
                     r.path == "/api/downloads" -> json(out, r.method, "200 OK", downloads(context), noStore)
@@ -227,6 +227,14 @@ object LanShare {
                         else LanHttp.text(out, r.method, "200 OK", "application/vnd.apple.mpegurl", text, noStore)
                     }
                     parts.size == 2 && parts[0] == "file" -> LanHttp.file(out, r.method, find(context, parts[1])?.let { File(it.localPath) }, r.range)
+                    parts.size == 2 && parts[0] == "logo" -> {
+                        val bytes = logoBytes(context, parts[1])
+                        if (bytes == null) json(out, r.method, "404 Not Found", mapOf("error" to "no_logo"))
+                        else {
+                            LanHttp.head(out, "200 OK", listOf("Content-Type: image/png", "Content-Length: ${bytes.size}", "Cache-Control: max-age=86400"))
+                            if (r.method == "GET") out.write(bytes)
+                        }
+                    }
                     parts.size == 2 && parts[0] == "pic" -> {
                         // "<id>-<version>": a new way of making pictures gets new addresses, so TVs don't keep old ones
                         val pid = parts[1].substringBefore('-')
@@ -292,6 +300,8 @@ object LanShare {
                     "id" to id,
                     "title" to f.title,
                     "channel" to label.substringBefore(" • "),
+                    "channelKey" to channelOf(f.showName)?.key,
+                    "logo" to logoKeyOf(f)?.takeIf { logoBytes(context, it) != null }?.let { "/logo/$it" },
                     "show" to label.substringAfter(" • ", label),
                     "date" to f.date,
                     "time" to f.time,
@@ -308,6 +318,21 @@ object LanShare {
                 )
             }
         )
+    }
+
+    // ─── Channel logos, for TVs that have none of their own (YouTube) ───────────
+
+    /** "youtube" or the channel's key; null when the app has no logo for it. */
+    private fun logoKeyOf(f: DownloadedFile): String? = channelOf(f.showName)?.key
+        ?: "youtube".takeIf { PlayResolver.isYoutube(Episode(title = f.title, date = f.date, url = f.episodeUrl, showName = f.showName)) }
+
+    private val logos = ConcurrentHashMap<String, ByteArray>()
+    /** The app's own logo picture as PNG; null when there is none or it isn't a plain picture (a drawn one). */
+    private fun logoBytes(context: Context, key: String): ByteArray? = logos[key] ?: run {
+        val res = if (key == "youtube") R.drawable.logo_youtube else SHOW_CHANNELS.find { it.key == key }?.logo as? Int ?: return null
+        val bytes = try { context.resources.openRawResource(res).use { it.readBytes() } } catch (_: Exception) { return null }
+        if (bytes.size < 8 || bytes[1] != 'P'.code.toByte() || bytes[2] != 'N'.code.toByte()) return null
+        bytes.also { logos[key] = it }
     }
 
     // ─── The episode online, sharper than the download ─────────────────────────

@@ -109,6 +109,10 @@ This is the discovery probe: answering means "a phone with this app, sharing on"
 - `date`: usually `YYYY-MM-DD`; older entries may carry the source's own text. `time`: `HH:MM` or `null`.
 - `durationSec`: `null` when not known yet (the phone reads it in the background; a later list has it).
 - `video`: `true` for an `.mp4` file; `false` = sound only (`audio/mp4` or `audio/mpeg`): play it with its picture shown.
+- `channelKey`: the app's own id of the channel ("ta3", "stvr24", "markiza"), null for YouTube and the like; helps a TV
+  find the channel among its own (":24" is "STVR 24 HD").
+- `logo`: the phone app's own logo of the channel (`/logo/youtube`, PNG, white on clear), null when it has none; for a
+  channel the TV has no logo of its own.
 - `file`, `pic`: paths on the same phone; add `?key=…`.
 - `resumeSec`: where the phone's own player left it, `null` when not started or finished. A TV may start there when it has no
   position of its own.
