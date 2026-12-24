@@ -37,6 +37,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 21 | What is watched in the app goes into the YouTube account's history (user) | Sonnet | check |
 | 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | check |
 | 22b | One header row on every page: nothing moves up/down or sideways between pages; Naživo lit clearly (user) | Sonnet | check |
+| 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | building |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -985,6 +986,32 @@ Kanály, Stiahnuté, Vy. Measure in each the vertical centre of the search icon 
 docs/yt-parity/22b-*.png (the top 300 px of each, full width). Also confirm: no buttons on Shorts, a channel page, or search;
 tapping the lit icon does nothing. Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled: stop and report.
 22b built (Sonnet), with the user's change to point 2 (own button LAST: title · Naživo · Kanály · search · grid; Vy … search · settings): search centre y=197 on all five pages; trio x 723/861/999 on Domov+Stiahnuté, 585/723/861 on Naživo/Kanály/Vy; screenshots docs/yt-parity/22b-*.png.
+
+### 22c (spec; user, 2026-12-24, after 22b released: "i don't like that effect when we change tabs … make it smoother")
+Recorded (Domov → Stiahnuté, 30 fps): issue 18's dim makes the whole screen, header included, nearly black for 2 frames, then
+the new page rises 35 dp with its header. Against [no blank between views] and the header now being the same row everywhere.
+This replaces 18's dim and changes its rise; everything else of 18 (Shorts tab, pages inside a tab, covered/player) stays.
+1. No dim on a tab change: drop `before.dim = 1f` (DownloaderApp.kt `Layer.dim` and its draw can go; also `brighten`/the
+   "come back to the dimmed page" path, which no longer exists). The old page stays fully visible, unchanged, under the new one
+   until the new one is opaque; then `settle` as now.
+2. The new page: alpha 0 → 1 in `Motion.TAB_FADE` = 150 ms (was 100) with `Motion.Blend`; rise 12 dp → 0 (`TAB_RISE_DP` = 12f,
+   was 35) in `Motion.TAB_RISE` = 200 ms with `Motion.StandardDecelerate`. Update the Motion.kt comment (issue 22c, why).
+3. The header row does not rise: provide the layer's current rise in px via a new CompositionLocal `LocalTabRise` (Float, default
+   0) from `Layer`, and the three header rows translate by `-rise` in their `graphicsLayer`, so they stay at the same place
+   while the content under them rises: GlassHeader's top row only (GlassHeader.kt ~84; not its pills row), `LibraryTitle`'s row,
+   and Vy's header row. Their alpha still follows the layer (the new header fades in over the old one; the shared Naživo ·
+   Kanály · search icons are identical in both, so they look still).
+4. Reserve the page's own-button slot so the trio is at the same x on every page: on Domov (`HomeHeader`) and Stiahnuté (both
+   `LibraryTitle` calls; e.g. a `LibraryTitle` parameter `reserveEnd: Boolean`) an empty `Spacer(Modifier.size(48.dp))` after
+   search. Then Naživo/Kanály/search x must be 585/723/861 px on all five pages.
+5. Interrupted change (another tab tap during one): a layer still coming in fades out to 0 in TAB_FADE keeping its rise (as now);
+   the page under it is never dark now; never a frame without a page.
+Check: clean release build on the phone (ANDROID_SERIAL=1C211FDF6000D9). Recordings at --size 540x1200, frames at 30 fps, of
+Domov → Stiahnuté, Stiahnuté → Vy, Vy → Domov, Domov → Shorts, and a fast Domov → Stiahnuté → Vy (second tap ~60 ms after the
+first). Save strips docs/yt-parity/22c-<from>-<to>-frames.png. Report per strip: (a) mean brightness of the content area
+(below y=200 of 1200) per frame — no frame may be darker than both the old and new page's own (no dip); (b) the header row
+(y 60–110 of 1200) of the trio's crop must not move vertically between frames; (c) the x of the trio from `uiautomator dump`
+on all five pages. Unit tests pass. Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled: stop and report.
 
 ## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
 User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's
