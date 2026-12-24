@@ -38,6 +38,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | check |
 | 22b | One header row on every page: nothing moves up/down or sideways between pages; Naživo lit clearly (user) | Sonnet | check |
 | 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
+| 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | doing |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
@@ -1103,3 +1104,33 @@ Decided 2026-12-21: a = YouTube live only; b = YouTube's only; g = yes (issue 15
 - g. **Playlists**: YouTube can save a video to a playlist and create new ones (More actions → Save, You → Playlists). Ours only
   reads the user's playlists. Creating them or saving to them is another write through the sign-in, like subscribing.
   Recommend: ask the user; not built until they decide.
+
+## 23. Shorts tab signed out, and the logo's red (spec, Opus 2026-12-24)
+### 23a. Shorts without a sign-in
+Now: `ShortsTab` (player/Shorts.kt) takes its first Short from YouTube's Home feed, which is read with the sign-in only, so signed out
+it always shows "Shorts sa nepodarilo načítať". Measured from the Mac, signed out, 2026-12-24: what youtube.com/shorts itself asks,
+`reel/reel_item_watch` with `inputType = "REEL_WATCH_INPUT_TYPE_SEEDLESS"`, `params = "CA8%3D"`, `disablePlayerResponse = true`, answers a
+Short to start on at `replacementEndpoint.reelWatchEndpoint.videoId` and at `sequenceContinuation` a token that `reel/reel_watch_sequence`
+(`YouTubeLists.shortsAfter`) takes as its `sequenceParams` (8 entries came, with a next token).
+To do:
+1. YouTubeLists.kt: `suspend fun shortsStart(): FoundVideo` = `ask("reel/reel_item_watch", those three, own = false)` read by
+   `internal fun shortsStartIn(answer: JsonElement): FoundVideo?`; null (no videoId or no token) → `java.io.IOException("YouTube gave no Short to start on")`.
+   The FoundVideo is built as `shortsIn` builds an entry without a title (same Episode, `short = true`, `tall` = `https://i.ytimg.com/vi/$id/oar2.jpg`:
+   the answer's own picture is a frame0 and is not used), with `sequence = sequenceContinuation`. Share that construction with
+   `shortsIn` in one private function, don't copy it. The title comes from the player's look-up, as for the endless list's others.
+2. MainViewModel.kt: state `ytShortsStart: FoundResults = FoundResults()`; `fun loadYtShortsStart(again: Boolean = false)`: nothing when its job runs,
+   or when it has a video and not `again`; sets loading, then `videos = listOf(short)`, or `error = whyNot(e)` (CancellationException rethrown).
+3. `ShortsTab`: `signedIn` from `YouTubeAccount.isSignedIn`. Signed in: exactly as now. Signed out: loads and shows `ytShortsStart` in place
+   of the Home feed (first Short, spinner, error, "Skúsiť znova" → `loadYtShortsStart(again = true)`). `first` is remembered with `signedIn` as a
+   key too, so signing in or out picks a new one. `LaunchedEffect(shown)` gets `signedIn` as a key too.
+4. DownloaderApp.kt's read at app start: signed in as now; signed out `loadYtShortsStart()` instead of the Home feed.
+5. Unit test in YouTubeListsTest: `shortsStartIn` on a small hand-made JSON (id, sequence, short, blank title) and null without the token.
+### 23b. The logo's red
+`app/src/main/res/drawable-nodpi/logo_youtube.png` (222x76, RGB, on #0F0F0F) has the red #EA333D; YouTube's is #FF0033. Recolour the
+file in place, same size and format: only pixels where R − max(G, B) > 25 change. For those, write the pixel as a mix of the old red
+(234,51,61) with #0F0F0F or with white (whichever fits with the smaller error; share t by least squares, clamped 0–1) and rebuild it
+with (255,0,51) and the same t. Python: `~/.cache/ta3-flicker/venv/bin/python` (Pillow or cv2).
+### Check
+Unit tests green, release build compiles. Most common red in the PNG is exactly (255,0,51), no (234,51,61) left, white and
+background pixel counts unchanged. On the phone (Opus): a signed-out copy of the app (`-PappId=com.ta3.downloader.copy`, the
+user's own app and sign-in untouched) opens Shorts and swipes through 10 of them; signed in works as before; the logo looked at.
