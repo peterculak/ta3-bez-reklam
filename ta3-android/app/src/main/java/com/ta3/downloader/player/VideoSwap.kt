@@ -97,11 +97,19 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
     val episode = remember(item?.mediaId, Tv.device) {
         if (Tv.device != null) null else Playback.onlineEpisodeOf(item) // a TV shows the video itself
     }
-    var failed by remember(item?.mediaId) { mutableStateOf(false) }
+    // tried again once the internet is back
+    var failed by remember(item?.mediaId, OnlineVideo.connected) { mutableStateOf(false) }
     /** What is online is sound alone: its empty picture would lie black over the still one. */
     var soundOnly by remember(item?.mediaId) { mutableStateOf(false) }
     // laid ready by a page and not played yet: the still picture will do, nothing is fetched
-    val want = VideoSwap.on && Playback.started && episode != null && !failed && !soundOnly
+    // without internet the download's sound and still picture play on their own, nothing is tried
+    val want = VideoSwap.on && OnlineVideo.connected && Playback.started && episode != null && !failed && !soundOnly
+
+    // asked for with the button while offline: say why nothing comes
+    LaunchedEffect(VideoSwap.wanted && VideoSwap.byHand && !OnlineVideo.connected && episode != null) {
+        if (VideoSwap.wanted && VideoSwap.byHand && !OnlineVideo.connected && episode != null)
+            android.widget.Toast.makeText(context, "Bez internetu sa video nedá načítať", android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     var url by remember(item?.mediaId) { mutableStateOf(VideoSwap.handedFor(episode?.url)?.address) }
     LaunchedEffect(item?.mediaId, want) {
@@ -111,7 +119,11 @@ fun rememberOnlinePicture(c: MediaController, tick: Int): OnlinePicture {
         } catch (e: Exception) {
             AppLogger.e(TAG, "No online video for ${episode?.url}: ${e.message}")
             failed = true
-            android.widget.Toast.makeText(context, "Video sa nepodarilo načítať", android.widget.Toast.LENGTH_SHORT).show()
+            // no internet after all (the phone hadn't noticed yet): quiet, the sound plays from the download
+            if (e !is java.io.IOException || VideoSwap.byHand) android.widget.Toast.makeText(
+                context, if (e is java.io.IOException) "Bez internetu sa video nedá načítať" else "Video sa nepodarilo načítať",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
             if (VideoSwap.byHand) VideoSwap.wanted = false   // else the next episode tries again
             null
         }
