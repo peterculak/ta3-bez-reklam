@@ -104,7 +104,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
-                BottomNav(if (state.dest == Dest.CHANNELS || state.dest == Dest.NAZIVO) Dest.HOME else state.dest, state.activeDownloads.values) { dest ->
+                BottomNav((state.vyFrom ?: state.dest).let { if (it == Dest.CHANNELS || it == Dest.NAZIVO) Dest.HOME else it }, state.activeDownloads.values) { dest ->
                     if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
                     viewModel.goTo(dest)
                 }

@@ -55,6 +55,7 @@ fun VyScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
         page != null && page.startsWith(VyPage.LIST) -> VyPlaylistPage(page.removePrefix(VyPage.LIST), state, vm, modifier)
         page == VyPage.FOLLOWED -> VyFollowedPage(state, vm, modifier)
         page == VyPage.DOWNLOADING -> VyDownloadingPage(state, vm, modifier)
+        page == VyPage.NOTICES -> VyNoticesPage(state, vm, modifier)
         else -> VyMain(state, vm, modifier)
     }
 }
@@ -236,16 +237,22 @@ private fun VyPageOf(
     title: String, key: String, vm: MainViewModel, modifier: Modifier, cards: com.ta3.downloader.player.PageCards? = null,
     /** The page has its own big title in the list; the bar's comes in once that has gone up. */
     bigTitle: Boolean = false,
+    /** Pulled down, the page reads again; [refreshing] while it does. */
+    onRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
     val list = LocalScroll.current.list("vy:$key")
     TabRunsToTop(Dest.VY, list) {}
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR
     Box(modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.fillMaxSize().then(if (cards != null) Modifier.cardsPage(cards) else Modifier), state = list,
-            contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp), content = content
-        )
+        val column: @Composable () -> Unit = {
+            LazyColumn(
+                Modifier.fillMaxSize().then(if (cards != null) Modifier.cardsPage(cards) else Modifier), state = list,
+                contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp), content = content
+            )
+        }
+        if (onRefresh != null) RefreshBox(refreshing, onRefresh, bar, Modifier.fillMaxSize(), list = column) {} else column()
         val named by remember(list) { derivedStateOf { if (!bigTitle || list.firstVisibleItemIndex > 0) 1f else 0f } }
         ChannelTopBar(title, { named }, onBack = { vm.back() }) {}
     }
@@ -361,4 +368,62 @@ private fun VyFollowedPage(state: UiState, vm: MainViewModel, modifier: Modifier
 private fun VyDownloadingPage(state: UiState, vm: MainViewModel, modifier: Modifier) {
     val context = LocalContext.current
     VyPageOf("Sťahované", "downloading", vm, modifier) { downloading(state, vm, context, onFind = { vm.goTo(Dest.SEARCH, SearchScope.YOUTUBE) }) }
+}
+
+/** YouTube's bell page: its notifications under "Dnes", "Tento týždeň" and "Staršie". Tapping one plays the video; YouTube is told nothing, so the dot stays. */
+@Composable
+private fun VyNoticesPage(state: UiState, vm: MainViewModel, modifier: Modifier) {
+    val context = LocalContext.current
+    val signedIn by YouTubeAccount.isSignedIn.collectAsState()
+    LaunchedEffect(signedIn) { vm.loadYtNotices() }
+    val n = state.ytNotices
+    val groups = remember(n.list) { n.list.groupBy { YouTubeLists.noticeHeading(it.ago) } }
+    VyPageOf("Upozornenia", "notices", vm, modifier, onRefresh = { vm.loadYtNotices(true) }, refreshing = n.loading && n.list.isNotEmpty()) {
+        when {
+            n.list.isEmpty() && n.error != null -> item(key = "error") { Empty("Upozornenia sa nenačítali", n.error, { vm.loadYtNotices(true) }) }
+            n.list.isEmpty() && (n.loading || !n.loaded) -> items(3, key = { "ghost:$it" }) { GhostNotice() }
+            n.list.isEmpty() -> item(key = "none") { Empty("Žiadne upozornenia", "YouTube vám zatiaľ nič neposlal.", null) }
+            else -> for (heading in listOf("Dnes", "Tento týždeň", "Staršie")) {
+                val rows = groups[heading] ?: continue
+                item(key = "h:$heading") { Text(heading, fontSize = 16.sp, lineHeight = 24.sp, color = Yt.Grey, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)) }
+                items(rows, key = { "n:${it.id}" }) { r ->
+                    NoticeRow(r) {
+                        val found = YouTubeLists.foundIn(r) ?: return@NoticeRow
+                        if (found.short) com.ta3.downloader.player.ShortsPage.show(found, YtFeed.HOME, listOf(found))
+                        else Playback.playFound(context, found, listOf(found), state.downloadedFiles)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val NoticeBlue = Color(0xFF3EA6FF)
+
+/** A notification as YouTube's: the unread dot, the channel's picture, who and what in three lines, the video's small picture. */
+@Composable
+private fun NoticeRow(n: YtNotice, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.Top
+) {
+    Box(Modifier.width(20.dp).height(36.dp), contentAlignment = Alignment.CenterStart) {
+        if (!n.read) Box(Modifier.padding(start = 6.dp).size(4.dp).background(NoticeBlue, CircleShape))
+    }
+    ChannelCircle(n.avatar?.let(::Avatar), n.who ?: "", null, 36.dp)
+    Column(Modifier.weight(1f).padding(start = 17.dp)) {
+        n.who?.let { Text(it, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Text(n.text, fontSize = 16.sp, lineHeight = 24.sp, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(n.ago, fontSize = 14.sp, lineHeight = 24.sp, color = Yt.Grey)
+    }
+    Picture(n.picture, Modifier.padding(start = 8.dp, end = 30.dp).width(115.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Yt.Glass))
+}
+
+/** A row's place held while the notifications are read. */
+@Composable
+private fun GhostNotice() = Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
+    Spacer(Modifier.width(20.dp))
+    Box(Modifier.size(36.dp).clip(CircleShape).background(Yt.Glass))
+    Column(Modifier.weight(1f).padding(start = 17.dp)) {
+        GhostLine(16.sp, 0.5f); Spacer(Modifier.height(8.dp)); GhostLine(16.sp, 0.9f); Spacer(Modifier.height(8.dp)); GhostLine(14.sp, 0.3f)
+    }
+    Box(Modifier.padding(start = 8.dp, end = 30.dp).width(115.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Yt.Glass))
 }

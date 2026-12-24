@@ -85,7 +85,7 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
         vm.loadYtFeed(view.feed)
         // the filters' pills come from Home's answer
         if (view != YtView.HOME) vm.loadYtFeed(YtFeed.HOME)
-        vm.loadYtSubscriptions(); vm.loadYtNew()
+        vm.loadYtSubscriptions(); vm.loadYtNew(); vm.loadYtUnseen()
     }
     val lists = YtView.entries.associateWith { LocalScroll.current.list("youtube:${it.name}") }
     val list = lists.getValue(view)
@@ -133,6 +133,10 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
             Spacer(Modifier.width(7.dp))
             Image(painterResource(R.drawable.logo_youtube), null, contentScale = ContentScale.Fit, modifier = Modifier.height(37.4.dp).aspectRatio(222f / 76f))
             Spacer(Modifier.weight(1f))
+            if (signedIn) Box {
+                GlassIcon(YtIcons.Bell, "Upozornenia", size = 48.dp) { vm.openVyPage(VyPage.NOTICES, from = Dest.CHANNELS) }
+                UnseenBadge(state.ytUnseen, Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = 4.dp))
+            }
             GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, SearchScope.YOUTUBE) }
         }) { row ->
             // the filters Home's last answer had; read in the composition of the list that read it
@@ -201,6 +205,23 @@ private fun NewDot(on: Boolean) {
         exit = androidx.compose.animation.fadeOut(tween(Motion.SHORT4, easing = Motion.Blend))
     ) {
         Box(Modifier.size(15.dp).background(Yt.Page, CircleShape).padding(2.dp).background(Color(0xFF3EA6FF), CircleShape).semantics { contentDescription = "Nové videá" })
+    }
+}
+
+/** The red count at the bell's top right: 16 dp high, at least 16 dp wide, "9+" over 9. It fades in and moves nothing. */
+@Composable
+private fun UnseenBadge(count: Int, modifier: Modifier) {
+    // keeps the last number while it fades out
+    var last by remember { mutableIntStateOf(count) }
+    if (count > 0) last = count
+    androidx.compose.animation.AnimatedVisibility(
+        count > 0, modifier,
+        enter = androidx.compose.animation.fadeIn(tween(Motion.SHORT4, easing = Motion.Blend)),
+        exit = androidx.compose.animation.fadeOut(tween(Motion.SHORT4, easing = Motion.Blend))
+    ) {
+        Box(Modifier.heightIn(min = 16.dp).widthIn(min = 16.dp).background(Yt.Red, RoundedCornerShape(8.dp)).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+            Text(if (last > 9) "9+" else last.toString(), fontSize = 10.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1)
+        }
     }
 }
 

@@ -294,4 +294,45 @@ class YouTubeListsTest {
         assertEquals("https://i.ytimg.com/vi/abc123/oar2.jpg", short.tall)
         assertNull(YouTubeLists.shortsStartIn(JsonParser.parseString("""{"replacementEndpoint":{"reelWatchEndpoint":{"videoId":"abc123"}}}""")))
     }
+
+    @Test fun bellCountIsReadFromItsAction() {
+        assertEquals(3, YouTubeLists.unseenIn(JsonParser.parseString("""{"actions":[{"updateNotificationsUnseenCountAction":{"unseenCount":3,"timeoutMs":1800000}}]}""")))
+        assertEquals(0, YouTubeLists.unseenIn(JsonParser.parseString("""{"actions":[{"updateNotificationsUnseenCountAction":{"timeoutMs":1800000}}]}""")))
+        assertEquals(0, YouTubeLists.unseenIn(JsonParser.parseString("""{}""")))
+    }
+
+    /** The bell's page: a video, a Short and a message that isn't "X uploaded: Y". */
+    @Test fun noticesAreReadWithWhoAndWhatTheyOpen() {
+        fun notice(id: String, message: String, endpoint: String, read: Boolean) = """{"notificationRenderer":{"notificationId":"$id",
+            "thumbnail":{"thumbnails":[{"url":"https://a/small","width":48},{"url":"https://a/big","width":96}]},
+            "videoThumbnail":{"thumbnails":[{"url":"https://v/pic","width":240}]},
+            "shortMessage":{"simpleText":"$message"},"sentTimeText":{"simpleText":"pred 5 dňami"},"read":$read,
+            "navigationEndpoint":{"commandMetadata":{},$endpoint}}}"""
+        val answer = JsonParser.parseString("""{"actions":[{"openPopupAction":{"popup":{"multiPageMenuRenderer":{"sections":[{"multiPageMenuNotificationSectionRenderer":{"items":[
+            ${notice("n1", "Aktuality.sk uploaded: Tisícové platby", """"watchEndpoint":{"videoId":"VIDEO000001"}""", false)},
+            ${notice("n2", "Denník N uploaded: Revízor", """"reelWatchEndpoint":{"videoId":"SHORT000001"}""", true)},
+            ${notice("n3", "Someone liked your comment", """"browseEndpoint":{"browseId":"x"}""", false)}
+        ]}}]}}}}]}""")
+        val list = YouTubeLists.noticesIn(answer)
+        assertEquals(listOf("n1", "n2", "n3"), list.map { it.id })
+        with(list[0]) {
+            assertEquals("Aktuality.sk", who); assertEquals("Nové video: Tisícové platby", text); assertEquals("pred 5 dňami", ago)
+            assertEquals("https://a/big", avatar); assertEquals("https://v/pic", picture)
+            assertFalse(read); assertEquals("VIDEO000001", video); assertFalse(short)
+        }
+        assertEquals("SHORT000001", list[1].video); assertTrue(list[1].short); assertTrue(list[1].read)
+        with(list[2]) { assertNull(who); assertEquals("Someone liked your comment", text); assertNull(video); assertNull(YouTubeLists.foundIn(this)) }
+        assertEquals("Tisícové platby", YouTubeLists.foundIn(list[0])!!.episode.title)
+        assertTrue(YouTubeLists.foundIn(list[1])!!.short)
+    }
+
+    @Test fun noticeHeadingsGoByHowLongAgo() {
+        assertEquals("Dnes", YouTubeLists.noticeHeading("pred 5 sekundami"))
+        assertEquals("Dnes", YouTubeLists.noticeHeading("pred 3 minútami"))
+        assertEquals("Dnes", YouTubeLists.noticeHeading("pred 2 hodinami"))
+        assertEquals("Tento týždeň", YouTubeLists.noticeHeading("pred 5 dňami"))
+        assertEquals("Tento týždeň", YouTubeLists.noticeHeading("pred 1 dňom"))
+        assertEquals("Staršie", YouTubeLists.noticeHeading("pred 2 týždňami"))
+        assertEquals("Staršie", YouTubeLists.noticeHeading("pred 3 mesiacmi"))
+    }
 }

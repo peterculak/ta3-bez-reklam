@@ -45,6 +45,15 @@ enum class YtFeed(val label: String, internal val browseId: String, internal val
 data class YtAccount(val name: String, val handle: String, val avatar: String?)
 
 /** One day of what was watched on YouTube; [day] is null when its heading can't be read. The next page may go on with the same day. */
+/**
+ * One of YouTube's notifications (the bell). [who] is the channel when the message says "X uploaded: Title", else null;
+ * [video] is what it opens (a Short when [short]), null when it opens nothing we play.
+ */
+data class YtNotice(
+    val id: String, val who: String?, val text: String, val ago: String, val avatar: String?, val picture: String?,
+    val read: Boolean, val video: String?, val short: Boolean
+)
+
 data class YtDay(val day: LocalDate?, val videos: List<FoundVideo>, val shorts: List<FoundVideo>)
 
 /** What was watched on YouTube, newest first; [more] brings the next page, null at the end. */
@@ -164,6 +173,52 @@ object YouTubeLists {
             true
         }
         return channels.map { it.key to it.value }
+    }
+
+    /** How many notifications YouTube's bell says are new. */
+    suspend fun unseenNotices(): Int = unseenIn(ask("notification/get_unseen_count", emptyMap(), own = true, hl = "sk"))
+
+    /** The notifications of the bell's page, newest first; one page of them is enough. */
+    suspend fun notices(): List<YtNotice> = noticesIn(ask(
+        "notification/get_notification_menu", mapOf("notificationsMenuRequestType" to "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"), own = true, hl = "sk"
+    ))
+
+    internal fun unseenIn(answer: JsonElement): Int =
+        find(answer, "updateNotificationsUnseenCountAction")?.at("unseenCount")?.text?.toIntOrNull() ?: 0
+
+    /** YouTube's message is English even asked in Slovak. */
+    private val UPLOADED = Regex("""^(.+?) uploaded: (.+)$""")
+    internal const val NEW_VIDEO = "Nové video: "
+
+    internal fun noticesIn(answer: JsonElement): List<YtNotice> = all(answer, "notificationRenderer").mapNotNull { n ->
+        val message = n.get("shortMessage").words() ?: return@mapNotNull null
+        val up = UPLOADED.find(message)
+        val reel = find(n.get("navigationEndpoint"), "reelWatchEndpoint")
+        val video = (reel ?: find(n.get("navigationEndpoint"), "watchEndpoint"))?.at("videoId")?.text
+        val text = if (up != null) NEW_VIDEO + up.groupValues[2] else message
+        YtNotice(
+            n.at("notificationId")?.text ?: "${video.orEmpty()}:$text", up?.groupValues?.get(1), text, n.get("sentTimeText").words().orEmpty(),
+            pictureIn(n.at("thumbnail", "thumbnails")), pictureIn(n.at("videoThumbnail", "thumbnails")),
+            n.at("read")?.text == "true", video, reel != null
+        )
+    }
+
+    /** The video (or Short) a notice opens, as the lists carry one; null when it opens none. */
+    fun foundIn(n: YtNotice): FoundVideo? {
+        val id = n.video ?: return null
+        val from = n.who?.let { YtChannelRef("", it, avatar = n.avatar) }
+        val found = video(id, n.text.removePrefix(NEW_VIDEO), from, null, 0, false) ?: return null
+        return if (n.short) found.copy(short = true, tall = "https://i.ytimg.com/vi/$id/oar2.jpg") else found
+    }
+
+    /** The heading a notice stands under: what came minutes or hours ago is today's, days ago this week's, the rest older. */
+    internal fun noticeHeading(ago: String): String {
+        val unit = Regex("""\d+\s+(\p{L}+)""").find(ago)?.groupValues?.get(1)?.lowercase().orEmpty()
+        return when {
+            unit.startsWith("sekund") || unit.startsWith("min") || unit.startsWith("hod") -> "Dnes"
+            unit.startsWith("deň") || unit.startsWith("dň") || unit.startsWith("dní") -> "Tento týždeň"
+            else -> "Staršie"
+        }
     }
 
     suspend fun account(): YtAccount =
