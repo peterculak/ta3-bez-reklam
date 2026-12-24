@@ -173,7 +173,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
         // the top row stays; its ground comes in as the page goes up under it
         Row(
             Modifier.align(Alignment.TopStart).fillMaxWidth().drawBehind { drawRect(Yt.Page.copy(alpha = (up / (barPx / 2)).coerceIn(0f, 1f))) }
-                .statusBarsPadding().height(56.dp).padding(start = 12.dp, end = 4.dp),
+                .statusBarsPadding().height(48.dp).padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (signedIn) Box {

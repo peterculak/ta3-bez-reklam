@@ -973,6 +973,8 @@ Measured from 22-*.png: Domov's top row is 48 dp under the status bar (GlassHead
 2. The right end is the same on every page: `PageButtons` + search are always the LAST three, so they sit at the same x
    everywhere. A page's own buttons go LEFT of them: LibraryTitle's grid toggle moves before PageButtons (order: title ·
    grid toggle · Naživo · Kanály · search); Vy: Účet/Vy · settings · Naživo · Kanály · search. Domov unchanged.
+   CHANGED by the user the same day: the page's own button is first from the right instead: title · Naživo · Kanály · search ·
+   grid toggle; Vy: Účet/Vy · Naživo · Kanály · search · settings. The trio then sits one button further left on those pages.
 3. Naživo's lit icon must read as selected as clearly as Kanály's filled TV: in YtIcons.kt change `LiveOn` to draw WAVES with
    `line = 2.6f` and the dot radius 2.6 (path "M14.6 12 A2.6 2.6 0 1 1 9.4 12 A2.6 2.6 0 1 1 14.6 12 Z" as solid). `Live` unchanged.
 4. Nothing else moves: content under the header may start a few dp higher on Naživo/Kanály/Stiahnuté — that is expected. Stiahnuté's
@@ -982,6 +984,7 @@ Kanály, Stiahnuté, Vy. Measure in each the vertical centre of the search icon 
 (e.g. by cropping or `uiautomator dump` bounds): all five must match within 3 px; report the numbers. Save
 docs/yt-parity/22b-*.png (the top 300 px of each, full width). Also confirm: no buttons on Shorts, a channel page, or search;
 tapping the lit icon does nothing. Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled: stop and report.
+22b built (Sonnet), with the user's change to point 2 (own button LAST: title · Naživo · Kanály · search · grid; Vy … search · settings): search centre y=197 on all five pages; trio x 723/861/999 on Domov+Stiahnuté, 585/723/861 on Naživo/Kanály/Vy; screenshots docs/yt-parity/22b-*.png.
 
 ## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
 User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's

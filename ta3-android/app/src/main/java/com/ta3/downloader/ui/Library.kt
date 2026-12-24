@@ -107,12 +107,12 @@ fun showCount(n: Int): String = "$n " + when (n) { 1 -> "relácia"; in 2..4 -> "
 @Composable
 fun LibraryTitle(title: String, grid: Boolean? = null, onGrid: ((Boolean) -> Unit)? = null, onSearch: (() -> Unit)? = null, pages: Dest? = null, onPage: (Dest) -> Unit = {}) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            title, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f).padding(vertical = 8.dp)
+            title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f).padding(start = 16.dp)
         )
         if (pages != null) PageButtons(pages, onPage)
         if (onSearch != null) GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
