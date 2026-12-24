@@ -332,6 +332,7 @@ class YouTubeListsTest {
         assertEquals("Dnes", YouTubeLists.noticeHeading("pred 2 hodinami"))
         assertEquals("Tento týždeň", YouTubeLists.noticeHeading("pred 5 dňami"))
         assertEquals("Tento týždeň", YouTubeLists.noticeHeading("pred 1 dňom"))
+        assertEquals("Staršie", YouTubeLists.noticeHeading("pred 10 dňami"))
         assertEquals("Staršie", YouTubeLists.noticeHeading("pred 2 týždňami"))
         assertEquals("Staršie", YouTubeLists.noticeHeading("pred 3 mesiacmi"))
     }

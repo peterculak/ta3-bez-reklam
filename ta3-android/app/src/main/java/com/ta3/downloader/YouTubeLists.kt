@@ -211,12 +211,12 @@ object YouTubeLists {
         return if (n.short) found.copy(short = true, tall = "https://i.ytimg.com/vi/$id/oar2.jpg") else found
     }
 
-    /** The heading a notice stands under: what came minutes or hours ago is today's, days ago this week's, the rest older. */
+    /** The heading a notice stands under: what came minutes or hours ago is today's, up to a week ago this week's, the rest older. */
     internal fun noticeHeading(ago: String): String {
-        val unit = Regex("""\d+\s+(\p{L}+)""").find(ago)?.groupValues?.get(1)?.lowercase().orEmpty()
+        val (count, unit) = Regex("""(\d+)\s+(\p{L}+)""").find(ago)?.destructured?.let { (n, u) -> (n.toIntOrNull() ?: 0) to u.lowercase() } ?: (0 to "")
         return when {
             unit.startsWith("sekund") || unit.startsWith("min") || unit.startsWith("hod") -> "Dnes"
-            unit.startsWith("deň") || unit.startsWith("dň") || unit.startsWith("dní") -> "Tento týždeň"
+            (unit.startsWith("deň") || unit.startsWith("dň") || unit.startsWith("dní")) && count <= 7 -> "Tento týždeň"
             else -> "Staršie"
         }
     }

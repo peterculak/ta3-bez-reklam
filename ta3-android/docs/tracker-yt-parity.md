@@ -18,17 +18,17 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 1 | Open YouTube links in our app | Opus | done |
 | 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | done |
 | 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | done |
-| 3b | Filter Viac with Rebríčky and Hry (user: only these two) | Sonnet | ready |
+| 3b | Filter Viac with Rebríčky and Hry (user: only these two) | Sonnet | doing |
 | 4 | Feeds the same as YouTube's app | Opus | accepted (user: leave as is) |
 | 5 | Shorts tiles play in the feed, by position | Sonnet | done |
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | done |
 | 7 | Auto-download setup from the video page | Opus | done (in 6) |
-| 8 | New-video dots on Odbery's channel pictures; filled bell in the pill of a channel that downloads (user) | Sonnet | doing |
+| 8 | New-video dots on Odbery's channel pictures; filled bell in the pill of a channel that downloads (user) | Sonnet | check |
 | 9 | Opening a video: motion | Sonnet | done |
 | 10 | YouTube page header and text colours | Sonnet | done |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | done |
 | 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done |
-| 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Sonnet | ready |
+| 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Sonnet | check |
 | 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | done |
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
 | 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
@@ -1186,7 +1186,7 @@ youtube.com signed in gives: `notification/get_unseen_count` → `updateNotifica
 5. Rows, as YouTube's: unread dot 4 dp #3EA6FF at 6 dp from the left; channel picture 36 dp at 20 dp; text from 73 dp: who 16 sp Bold
    Yt.Light 1 line, text 16 sp Yt.Light 2 lines ellipsis, ago 14 sp Yt.Grey; picture 115 dp wide 16:9, corners 8 dp, its right edge 30 dp
    from the screen's; line height 24 dp-ish as the app's cards have; 12 dp above and below. Headings 16 sp Yt.Grey, 16 dp from the left:
-   "Dnes" (sekund/min/hod in `ago`), "Tento týždeň" (deň/dňami/dní), "Staršie" (the rest); only those that have rows.
+   "Dnes" (sekund/min/hod in `ago`), "Tento týždeň" (deň/dňami/dní, up to 7: YouTube has "10 days ago" under Older), "Staršie" (the rest); only those that have rows.
    Loading: three ghost rows in the same places; empty: Empty("Žiadne upozornenia", "YouTube vám zatiaľ nič neposlal."); error: Empty with retry.
    Pull to refresh as the other lists.
 6. Tap: a Short opens in the Shorts player as a search's Short does, a video plays with `Playback.playFound`; a row without a video does
