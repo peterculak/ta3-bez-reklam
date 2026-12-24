@@ -37,7 +37,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 21 | What is watched in the app goes into the YouTube account's history (user) | Sonnet | check |
 | 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | check |
 | 22b | One header row on every page: nothing moves up/down or sideways between pages; Naživo lit clearly (user) | Sonnet | check |
-| 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | building |
+| 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
 | 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
