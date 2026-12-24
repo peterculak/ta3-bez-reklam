@@ -40,9 +40,10 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
 | 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | done |
 | 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | doing |
-| 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, bell in the header, red progress lines, Shorts mark on Shorts | Sonnet | doing |
+| 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, bell in the header, red progress lines, Shorts mark on Shorts | Sonnet | check: 017f5ad; the Shorts mark needs the history answer to tell a Short |
 | 27b | Vy: ⋯ on history cards and playlist rows, the rows' second line ("Private · Playlist") | Opus | research: YouTube's two menus not measured yet |
 | 28 | Like / dislike on the video page (writes into the account) | Opus | decide |
+| 29 | Naživo: the row of live channels on top, the red LIVE mark also while the card plays, "24 watching". Podcasty: "Continue watching" and "Your recent shows". Feed cards: views beside the date, ♪ before a song's length | Opus | research: which of them the website's answers give |
 | 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
 | 19 | App logo (the splash is issue 26) | Opus | skipped for now (user, 2026-12-24) |
 | 26 | Splash screen exactly as YouTube's, in blue (user, 2026-12-24) | Sonnet | check |
