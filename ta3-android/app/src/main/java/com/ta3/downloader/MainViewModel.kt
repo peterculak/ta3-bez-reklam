@@ -305,6 +305,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val ytMore = HashMap<YtFeed, suspend () -> FoundPage>()
     private val ytJobs = HashMap<YtFeed, kotlinx.coroutines.Job>()
     private val ytReadAt = HashMap<YtFeed, Long>()
+    // forgetYtLists runs from init when nobody is signed in, so what it clears has to be made before init
+    private val ytSaveChanges = HashMap<String, MutableList<YtSaveChange>>()
+    private val ytSaveJobs = HashMap<Pair<String, String>, kotlinx.coroutines.Job>()
+    private val ytSaveReads = HashMap<String, kotlinx.coroutines.Job>()
+    private val ytPlaylistMore = HashMap<String, suspend () -> FoundPage>()
+    private val ytPlaylistJobs = HashMap<String, kotlinx.coroutines.Job>()
     private val _state = MutableStateFlow(
         UiState(
             syncIntervalHours = settings.syncIntervalHours,
@@ -2230,9 +2236,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ─── YouTube: Uložiť do playlistu ──────────────────────────────────────────
 
-    private val ytSaveChanges = HashMap<String, MutableList<YtSaveChange>>()
-    private val ytSaveJobs = HashMap<Pair<String, String>, kotlinx.coroutines.Job>()
-    private val ytSaveReads = HashMap<String, kotlinx.coroutines.Job>()
     private var ytSavedSerial = 0L
 
     private fun setSaveTargets(videoId: String, targets: List<YtSaveTarget>) = _state.update { it.copy(ytSaveTargets = it.ytSaveTargets + (videoId to targets)) }
@@ -2336,8 +2339,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var ytHistoryMore: (suspend () -> YtHistoryPage)? = null
     private var ytHistoryAt = 0L
     private var ytPlaylistsJob: kotlinx.coroutines.Job? = null
-    private val ytPlaylistMore = HashMap<String, suspend () -> FoundPage>()
-    private val ytPlaylistJobs = HashMap<String, kotlinx.coroutines.Job>()
 
     /** Reads what was watched on YouTube when it wasn't yet, is old, or [again]. */
     fun loadYtHistory(again: Boolean = false) {
