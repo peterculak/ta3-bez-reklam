@@ -5,12 +5,12 @@
     android:background="@drawable/widget_bg"
     android:clipToOutline="true">
 
-    <View
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#1A212B" />
 
-    <View
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@drawable/widget_scrim" />
