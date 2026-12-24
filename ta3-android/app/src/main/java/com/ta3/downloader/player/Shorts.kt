@@ -86,6 +86,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.compose.runtime.collectAsState
 import com.ta3.downloader.AppLogger
 import com.ta3.downloader.FoundVideo
 import com.ta3.downloader.MainViewModel
@@ -251,11 +252,13 @@ internal fun ShortsHost(state: UiState, vm: MainViewModel, bottomBar: Dp) {
 @Composable
 fun ShortsTab(state: UiState, vm: MainViewModel) {
     val shown = com.ta3.downloader.ui.LocalScreenShown.current
-    val feed = state.ytFeeds[YtFeed.HOME]
-    LaunchedEffect(shown) {
+    val signedIn by YouTubeAccount.isSignedIn.collectAsState()
+    // signed out there is no Home feed: the tab starts on the one Short YouTube gives anybody
+    val feed = if (signedIn) state.ytFeeds[YtFeed.HOME] else state.ytShortsStart
+    LaunchedEffect(shown, signedIn) {
         if (!shown) return@LaunchedEffect
         Playback.controllerOrNull()?.pause()
-        vm.loadYtFeed(YtFeed.HOME)
+        if (signedIn) vm.loadYtFeed(YtFeed.HOME) else vm.loadYtShortsStart()
     }
     DisposableEffect(shown) {
         if (shown) ShortsPage.inTab = true
@@ -263,14 +266,14 @@ fun ShortsTab(state: UiState, vm: MainViewModel) {
     }
     val found = shortsIn(feed?.videos.orEmpty())
     // the first one is chosen once: a feed read again doesn't change which Short the tab is on
-    val first = remember(found.isEmpty()) { found.firstOrNull { it.sequence != null } ?: found.firstOrNull() }
+    val first = remember(found.isEmpty(), signedIn) { found.firstOrNull { it.sequence != null } ?: found.firstOrNull() }
     val top = with(LocalDensity.current) { WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp() }
     Box(Modifier.fillMaxSize().padding(bottom = com.ta3.downloader.ui.LocalBottomBar.current).background(Color.Black).padding(top = top).clipToBounds()) {
         when {
             first != null -> key(first.episode.url) { Pages(ShortsPage.Opened(first, YtFeed.HOME), state, vm) }
             feed == null || feed.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(40.dp), color = Color.White, strokeWidth = 3.dp)
             else -> Box(Modifier.align(Alignment.Center)) {
-                com.ta3.downloader.ui.Empty("Shorts sa nepodarilo načítať", feed.error ?: "YouTube teraz nedal žiadne Shorts.") { vm.loadYtFeed(YtFeed.HOME, again = true) }
+                com.ta3.downloader.ui.Empty("Shorts sa nepodarilo načítať", feed.error ?: "YouTube teraz nedal žiadne Shorts.") { if (signedIn) vm.loadYtFeed(YtFeed.HOME, again = true) else vm.loadYtShortsStart(again = true) }
             }
         }
         // top right over the Short, white as its other buttons are

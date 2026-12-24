@@ -71,10 +71,12 @@ fun DownloaderApp(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // YouTube's Home feed is read once in the background after the first screen is drawn, so the Shorts tab has a Short at once
+    // YouTube's Home feed (signed out: the Short to start on) is read once in the background after the first screen is drawn, so the Shorts tab has a Short at once
     LaunchedEffect(Unit) {
         androidx.compose.runtime.withFrameNanos { }
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { viewModel.loadYtFeed(YtFeed.HOME) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (YouTubeAccount.isSignedIn.value) viewModel.loadYtFeed(YtFeed.HOME) else viewModel.loadYtShortsStart()
+        }
     }
 
     // The old collapsing header is gone (bottom bar instead); the helper stays off for screens that still use it

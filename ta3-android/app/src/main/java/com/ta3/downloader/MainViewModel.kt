@@ -130,6 +130,8 @@ data class UiState(
     val ytSearchQuery: String = "",
     /** The user's own lists on YouTube ([YouTubeAccount]); [ytRefreshing]: one is being read again, its cards stay. */
     val ytFeeds: Map<YtFeed, FoundResults> = emptyMap(),
+    /** The Short the Shorts tab starts on when nobody is signed in. */
+    val ytShortsStart: FoundResults = FoundResults(),
     val ytRefreshing: Boolean = false,
     /** When one of them last came: the page then shows it from its top. */
     val ytRefreshed: Long = 0,
@@ -2158,6 +2160,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (again && now.videos.isNotEmpty()) android.widget.Toast.makeText(getApplication(), "Obnovenie zlyhalo. $why", android.widget.Toast.LENGTH_LONG).show()
             }
             _state.update { it.copy(ytRefreshing = false) }
+        }
+    }
+
+    private var ytShortsStartJob: kotlinx.coroutines.Job? = null
+
+    /** Reads the Short the Shorts tab starts on without a sign-in, when it hasn't one or [again]. */
+    fun loadYtShortsStart(again: Boolean = false) {
+        val now = _state.value.ytShortsStart
+        if (ytShortsStartJob?.isActive == true || (now.videos.isNotEmpty() && !again)) return
+        _state.update { it.copy(ytShortsStart = now.copy(loading = true, error = null)) }
+        ytShortsStartJob = viewModelScope.launch {
+            try {
+                val short = YouTubeLists.shortsStart()
+                _state.update { it.copy(ytShortsStart = FoundResults(videos = listOf(short))) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(ytShortsStart = now.copy(loading = false, error = whyNot(e))) }
+            }
         }
     }
 

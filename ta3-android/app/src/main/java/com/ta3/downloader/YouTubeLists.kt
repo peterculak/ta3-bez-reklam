@@ -255,6 +255,25 @@ object YouTubeLists {
     suspend fun shortsAfter(sequence: String): YtShortsPage =
         shortsIn(ask("reel/reel_watch_sequence", mapOf("sequenceParams" to sequence), own = YouTubeAccount.headers() != null))
 
+    /** The Short to start on when nobody is signed in: what youtube.com/shorts itself asks, with the token its endless list goes on from. */
+    suspend fun shortsStart(): FoundVideo =
+        shortsStartIn(ask("reel/reel_item_watch", mapOf("inputType" to "REEL_WATCH_INPUT_TYPE_SEEDLESS", "params" to "CA8%3D", "disablePlayerResponse" to true)))
+            ?: throw java.io.IOException("YouTube gave no Short to start on")
+
+    /** The first Short of [answer] with the token for the ones after it; null when it has no video or no token. */
+    internal fun shortsStartIn(answer: JsonElement): FoundVideo? {
+        val id = answer.at("replacementEndpoint", "reelWatchEndpoint", "videoId")?.text ?: return null
+        val sequence = answer.at("sequenceContinuation")?.text ?: return null
+        // the answer's own picture is a frame from the video's start, so the upright one is used
+        return titlelessShort(id, "https://i.ytimg.com/vi/$id/oar2.jpg").copy(sequence = sequence)
+    }
+
+    /** A Short known by its id only; the player's look-up gives it a title. */
+    private fun titlelessShort(id: String, tall: String) = FoundVideo(
+        Episode("", "", url = "https://www.youtube.com/watch?v=$id", showName = "YouTube", thumbnailUrl = YouTubeScraper.thumbnailFor(id)),
+        channel = "", short = true, tall = tall
+    )
+
     /**
      * Every entry with a video is a Short; YouTube gives details for only the first of a page, so the others have no title
      * until the player has looked them up. Adverts have no video and are left out.
@@ -271,10 +290,7 @@ object YouTubeLists {
             val author = about?.at("author")?.text
             val tall = pictureIn(watch.at("thumbnail", "thumbnails")) ?: "https://i.ytimg.com/vi/$id/oar2.jpg"
             if (title == null) {
-                FoundVideo(
-                    Episode("", "", url = "https://www.youtube.com/watch?v=$id", showName = "YouTube", thumbnailUrl = YouTubeScraper.thumbnailFor(id)),
-                    channel = "", short = true, tall = tall
-                )
+                titlelessShort(id, tall)
             } else {
                 video(id, title, if (channelId != null && author != null) YtChannelRef(channelId, author) else null, published = null,
                     seconds = about.at("lengthSeconds")?.text?.toIntOrNull() ?: 0, live = false)?.copy(short = true, tall = tall)

@@ -270,4 +270,16 @@ class YouTubeListsTest {
         assertEquals(3, YouTubeLists.videosIn(page).size)
         assertEquals("TOKEN_13", YouTubeLists.continuationIn(page))
     }
+
+    @Test
+    fun `a Short to start on signed out comes with the token for the ones after it`() {
+        val answer = JsonParser.parseString("""{"replacementEndpoint":{"reelWatchEndpoint":{"videoId":"abc123"}},"sequenceContinuation":"SEQ_1"}""")
+        val short = YouTubeLists.shortsStartIn(answer)!!
+        assertEquals("https://www.youtube.com/watch?v=abc123", short.episode.url)
+        assertEquals("SEQ_1", short.sequence)
+        assertTrue(short.short)
+        assertEquals("", short.episode.title)
+        assertEquals("https://i.ytimg.com/vi/abc123/oar2.jpg", short.tall)
+        assertNull(YouTubeLists.shortsStartIn(JsonParser.parseString("""{"replacementEndpoint":{"reelWatchEndpoint":{"videoId":"abc123"}}}""")))
+    }
 }
