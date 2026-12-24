@@ -139,6 +139,9 @@ data class UiState(
     val ytFollowed: List<YtChannelRef> = emptyList(),
     val ytFollowedLoading: Boolean = false,
     val ytFollowedError: String? = null,
+    /** The ids of the followed channels YouTube marks with new videos, and the order its guide lists them in. */
+    val ytNew: Set<String> = emptySet(),
+    val ytGuideOrder: List<String> = emptyList(),
     /** Vy: which of its pages is open (null = Vy itself; see [VyPage]). */
     val vyPage: String? = null,
     /** What was watched on YouTube, its playlists, and the videos of those opened. */
@@ -280,6 +283,7 @@ private const val JOJ_FRESH_MS = 30 * 60_000L
 
 /** How long the user's YouTube lists are shown as they were, without asking again. */
 private const val YT_FRESH_MS = 15 * 60_000L
+private const val YT_NEW_MS = 5 * 60_000L
 
 /** How often the open app runs each feed's quick check ([NewestFeed.quickNew]), and how old a feed's last ask must be before returning to the app asks it again. */
 private const val FEED_QUICK_MS = 5 * 60_000L
@@ -313,6 +317,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val ytSaveReads = HashMap<String, kotlinx.coroutines.Job>()
     private val ytPlaylistMore = HashMap<String, suspend () -> FoundPage>()
     private val ytPlaylistJobs = HashMap<String, kotlinx.coroutines.Job>()
+    private var ytNewJob: kotlinx.coroutines.Job? = null
+    private var ytNewAt = 0L
     private val _state = MutableStateFlow(
         UiState(
             syncIntervalHours = settings.syncIntervalHours,
@@ -2220,6 +2226,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Reads which followed channels have new videos, at most once in 5 minutes. A failure leaves the row without dots. */
+    fun loadYtNew() {
+        if (!YouTubeAccount.isSignedIn.value || ytNewJob?.isActive == true || System.currentTimeMillis() - ytNewAt < YT_NEW_MS) return
+        ytNewJob = viewModelScope.launch {
+            try {
+                val guide = YouTubeLists.guideChannels()
+                ytNewAt = System.currentTimeMillis()
+                _state.update { st -> st.copy(ytNew = guide.filter { it.second }.map { it.first }.toSet(), ytGuideOrder = guide.map { it.first }) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { AppLogger.d("MainViewModel", "guide: ${e.message}") }
+        }
+    }
+
     private val ytSubscribeJobs = HashMap<String, kotlinx.coroutines.Job>()
 
     /**
@@ -2450,9 +2469,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ytMore.clear()
         ytReadAt.clear()
         ytHistoryJob?.cancel(); ytPlaylistsJob?.cancel(); ytPlaylistJobs.values.forEach { it.cancel() }
+        ytNewJob?.cancel(); ytNewAt = 0L
         ytHistoryMore = null; ytHistoryAt = 0L; ytPlaylistMore.clear(); ytPlaylistJobs.clear()
         ytSaveJobs.values.forEach { it.cancel() }; ytSaveJobs.clear(); ytSaveReads.values.forEach { it.cancel() }; ytSaveReads.clear(); ytSaveChanges.clear()
-        _state.update { it.copy(ytHistory = YtHistory(), ytPlaylists = YtPlaylists(), ytPlaylistVideos = emptyMap(), ytSave = null, ytNewPlaylist = null, ytSaveTargets = emptyMap(), ytSaved = null, ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytRefreshing = false) }
+        _state.update { it.copy(ytHistory = YtHistory(), ytPlaylists = YtPlaylists(), ytPlaylistVideos = emptyMap(), ytSave = null, ytNewPlaylist = null, ytSaveTargets = emptyMap(), ytSaved = null, ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytNew = emptySet(), ytGuideOrder = emptyList(), ytRefreshing = false) }
     }
 
     fun openYtPage(ref: YtChannelRef) {

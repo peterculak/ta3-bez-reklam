@@ -28,6 +28,18 @@ class YouTubeListsTest {
         assertNotNull(YouTubeLists.continuationIn(saved("channel_videos")))
     }
 
+    /** YouTube's guide: its followed channels in order, those with the blue dot marked; also those under "show more". */
+    @Test fun guideGivesChannelsInOrderWithWhichAreNew() {
+        fun entry(id: String, style: String = "DEFAULT") = """{"guideEntryRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":"$id"}},"presentationStyle":"GUIDE_ENTRY_PRESENTATION_STYLE_$style"}}"""
+        val answer = JsonParser.parseString("""{"items":[{"guideSubscriptionsSectionRenderer":{"items":[
+            ${entry("UCaaa", "NEW_CONTENT")},
+            ${entry("FEhistory")},
+            ${entry("UCbbb")},
+            {"guideCollapsibleEntryRenderer":{"expandableItems":[${entry("UCccc", "NEW_CONTENT")}, ${entry("UCaaa")}]}}
+        ]}}]}""")
+        assertEquals(listOf("UCaaa" to true, "UCbbb" to false, "UCccc" to true), YouTubeLists.guideChannelsIn(answer))
+    }
+
     @Test fun listOfVideosSaysWhoseEachIs() {
         val first = YouTubeLists.videosIn(saved("search")).first()
         assertEquals("UCtPtlvUpi7lD6eYRLBunbsQ", first.from!!.id)

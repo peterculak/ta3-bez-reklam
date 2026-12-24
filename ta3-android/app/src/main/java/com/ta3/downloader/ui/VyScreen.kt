@@ -84,7 +84,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
     val profile by YouTubeAccount.profile.collectAsState()
     LaunchedEffect(signedIn) {
         if (!signedIn) return@LaunchedEffect
-        vm.loadYtHistory(); vm.loadYtPlaylists(); vm.loadYtSubscriptions()
+        vm.loadYtHistory(); vm.loadYtPlaylists(); vm.loadYtSubscriptions(); vm.loadYtNew()
     }
     val list = LocalScroll.current.list("vy")
     TabRunsToTop(Dest.VY, list) {}
@@ -166,7 +166,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
                     // Odoberané kanály
                     if (state.ytFollowed.isNotEmpty()) {
                         item(key = "h:followed") { RowHeading("Odoberané kanály") }
-                        item(key = "r:followed") { FollowedRow(state.ytFollowed, onAll = { vm.openVyPage(VyPage.FOLLOWED) }, onOpen = vm::openYtPage) }
+                        item(key = "r:followed") { FollowedRow(state.ytFollowed, state.ytNew, state.ytGuideOrder, onAll = { vm.openVyPage(VyPage.FOLLOWED) }, onOpen = vm::openYtPage) }
                     }
                 }
             }

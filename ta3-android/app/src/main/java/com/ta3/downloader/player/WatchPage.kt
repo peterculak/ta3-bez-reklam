@@ -266,8 +266,8 @@ private val PillText = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeigh
 
 /**
  * YouTube's Subscribe for a YouTube channel. A tap on the white pill follows the channel: it flashes red and turns to glass
- * as YouTube's does, while the app asks YouTube. Followed, it shows a bell, or the download arrow when the app downloads
- * the channel, and a tap opens what can be done ([onOpen]). Stopped following, it is white again at once. With [signIn]
+ * as YouTube's does, while the app asks YouTube. Followed, it shows a bell, or a filled bell when the app downloads
+ * the channel (not the download arrow: that is the video's own button beside it), and a tap opens what can be done ([onOpen]). Stopped following, it is white again at once. With [signIn]
  * nobody is signed in: the tap only leads there.
  */
 @Composable
@@ -329,7 +329,7 @@ internal fun YtSubscribePill(subscribed: Boolean, downloads: Boolean, onSubscrib
         when {
             running && t >= GLASS_AT && t < ICONS_AT -> {}
             glass -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (downloads) YtIcons.Download else YtIcons.Bell, null, Modifier.size(24.dp), tint = Yt.Light)
+                Icon(if (downloads) YtIcons.BellOn else YtIcons.Bell, null, Modifier.size(24.dp), tint = Yt.Light)
                 Icon(YtIcons.Down, null, Modifier.size(16.dp), tint = Yt.Light)
             }
             // YouTube's word is "Subscribed" from the moment the pill widens, cut where the pill ends

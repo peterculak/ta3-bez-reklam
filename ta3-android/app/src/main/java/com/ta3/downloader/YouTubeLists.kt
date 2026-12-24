@@ -148,6 +148,24 @@ object YouTubeLists {
         return all.values.toList()
     }
 
+    /**
+     * The channels in YouTube's guide (the side list), in its order, each with whether YouTube shows the blue dot of new videos
+     * beside it. That is how Odbery's row of pictures knows which channels have something new.
+     */
+    suspend fun guideChannels(): List<Pair<String, Boolean>> = guideChannelsIn(ask("guide", emptyMap(), own = true))
+
+    internal fun guideChannelsIn(answer: JsonElement): List<Pair<String, Boolean>> {
+        val channels = LinkedHashMap<String, Boolean>()
+        // also the entries inside the collapsed "show more": walk goes into them by itself
+        walk(answer) { key, v ->
+            if (key != "guideEntryRenderer") return@walk false
+            val id = v.at("navigationEndpoint", "browseEndpoint", "browseId")?.text
+            if (id != null && id.startsWith("UC")) channels.putIfAbsent(id, v.at("presentationStyle")?.text == "GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT")
+            true
+        }
+        return channels.map { it.key to it.value }
+    }
+
     suspend fun account(): YtAccount =
         accountIn(ask("account/account_menu", emptyMap(), own = true)) ?: throw java.io.IOException("YouTube didn't say who is signed in")
 

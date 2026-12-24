@@ -11,7 +11,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,7 +26,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -80,7 +85,7 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
         vm.loadYtFeed(view.feed)
         // the filters' pills come from Home's answer
         if (view != YtView.HOME) vm.loadYtFeed(YtFeed.HOME)
-        vm.loadYtSubscriptions()
+        vm.loadYtSubscriptions(); vm.loadYtNew()
     }
     val lists = YtView.entries.associateWith { LocalScroll.current.list("youtube:${it.name}") }
     val list = lists.getValue(view)
@@ -109,7 +114,7 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
                 !signedIn -> item(key = "signin") { SignInCard { context.startActivity(Intent(context, YouTubeLoginActivity::class.java)) } }
                 else -> {
                     if (view == YtView.SUBSCRIPTIONS && state.ytFollowed.isNotEmpty()) item(key = "channels") {
-                        FollowedRow(state.ytFollowed, onAll = { vm.openVyPage(VyPage.FOLLOWED) }, onOpen = vm::openYtPage)
+                        FollowedRow(state.ytFollowed, state.ytNew, state.ytGuideOrder, onAll = { vm.openVyPage(VyPage.FOLLOWED) }, onOpen = vm::openYtPage)
                     }
                     if (found.videos.isEmpty() && found.loading) items(3, key = { "ghost:$it" }) { GhostCard() }
                     else foundList(
@@ -158,20 +163,45 @@ internal fun SignInCard(onSignIn: () -> Unit) = Column(
     PillButton("Prihlásiť sa", onClick = onSignIn)
 }
 
-/** The followed channels' round pictures over the newest videos, as on YouTube's Subscriptions. */
+/**
+ * The followed channels' round pictures over the newest videos, as on YouTube's Subscriptions. The channels YouTube's guide
+ * lists come first in its order (as YouTube's row does), the rest after them; those in [fresh] carry its blue dot.
+ */
 @Composable
-internal fun FollowedRow(channels: List<YtChannelRef>, onAll: () -> Unit, onOpen: (YtChannelRef) -> Unit) = Row(
+internal fun FollowedRow(channels: List<YtChannelRef>, fresh: Set<String>, order: List<String>, onAll: () -> Unit, onOpen: (YtChannelRef) -> Unit) = Row(
     Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically
 ) {
+    val shown = remember(channels, order) {
+        val rank = order.withIndex().associate { it.value to it.index }
+        channels.sortedBy { rank[it.id] ?: Int.MAX_VALUE }   // stable: the rest keep their own order
+    }
     LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp)) {
-        items(channels, key = { it.id }) { c ->
+        items(shown, key = { it.id }) { c ->
             Column(Modifier.width(72.dp).clip(RoundedCornerShape(8.dp)).clickable { onOpen(c) }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                ChannelCircle(c.avatar?.let(::Avatar), c.name, null, 52.dp)
+                Box(Modifier.size(56.dp)) {
+                    ChannelCircle(c.avatar?.let(::Avatar), c.name, null, 56.dp)
+                    NewDot(c.id in fresh)
+                }
                 Text(c.name, fontSize = 12.sp, lineHeight = 16.sp, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp))
             }
         }
     }
     AllLink(onAll)
+}
+
+/** YouTube's blue dot of new videos: 11 dp in a 2 dp ring of the page's colour, its middle 8 dp in from the picture's right and bottom edges. */
+@Composable
+private fun NewDot(on: Boolean) {
+    // fades in when the guide says so, moves nothing
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(on) { shown = on }
+    androidx.compose.animation.AnimatedVisibility(
+        shown, Modifier.offset(40.5.dp, 40.5.dp),
+        enter = androidx.compose.animation.fadeIn(tween(Motion.SHORT4, easing = Motion.Blend)),
+        exit = androidx.compose.animation.fadeOut(tween(Motion.SHORT4, easing = Motion.Blend))
+    ) {
+        Box(Modifier.size(15.dp).background(Yt.Page, CircleShape).padding(2.dp).background(Color(0xFF3EA6FF), CircleShape).semantics { contentDescription = "Nové videá" })
+    }
 }
 
 /** The blue "Všetky" at the right of a row: opens the whole list. */
