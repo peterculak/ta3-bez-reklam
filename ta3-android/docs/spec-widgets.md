@@ -90,7 +90,8 @@ there isn't one already.
   (`values-v31/widget_dimens.xml`); otherwise 16 dp.
 - **Large card** (`widget_large_card.xml`):
   - a FrameLayout filling the cell, with the picture in an ImageView, `centerCrop`, match_parent;
-  - a bottom gradient drawable `widget_scrim.xml` (transparent → #E600050D) covering the lower 60%;
+  - a bottom gradient drawable `widget_scrim.xml` (transparent → #E600050D) covering the lower 60%, done as an
+    `<inset android:insetTop="40%">` around the gradient on a match_parent view (RemoteViews has no percent heights);
   - bottom-left, with 14 dp padding: the title (16 sp, bold, white, maxLines 2, ellipsize end) and line 2 under it
     (12 sp, maxLines 1);
   - bottom-right: the ▶ button, a 44 dp white circle (`widget_play_bg.xml`) holding a black play triangle vector
@@ -101,8 +102,9 @@ there isn't one already.
   stand-in and the texts "Najnovšie stiahnuté" / "TA3 · Dnes 19:00"), description `@string/widget_large_desc`.
 - **Small widget** (`widget_small.xml`): a horizontal LinearLayout with 8 dp padding:
   - a ‹ ImageButton (28 dp wide, white chevron vector, transparent background);
-  - 3 equal-weight slots (`widget_small_slot` content, included 3 times with ids slot0..2). Each slot is a vertical
-    LinearLayout:
+  - 3 equal-weight slots written out directly in `widget_small.xml` (no `<include>`, no separate slot layout:
+    RemoteViews finds views by id, so every child id must be unique). Ids per slot n = 0..2: `slotN` (slot root,
+    the open tap), `pictureN`, `playN`, `titleN`. Each slot is a vertical LinearLayout:
     - a FrameLayout with the picture (16:9, set by fixed height 56 dp + centerCrop, 8 dp corners via `widget_thumb_bg`
       and clipToOutline) and in its bottom-right corner a 24 dp white circle with an 12 dp black ▶ (`play` id);
     - the title under it: 11 sp, white, maxLines 2, lineSpacing tight;
