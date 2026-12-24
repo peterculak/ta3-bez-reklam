@@ -484,9 +484,9 @@ private fun NoticeRow(n: YtNotice, onClick: () -> Unit) = Row(
     }
     ChannelCircle(n.avatar?.let(::Avatar), n.who ?: "", null, 36.dp)
     Column(Modifier.weight(1f).padding(start = 17.dp)) {
-        n.who?.let { Text(it, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        Text(n.text, fontSize = 16.sp, lineHeight = 24.sp, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(n.ago, fontSize = 14.sp, lineHeight = 24.sp, color = Yt.Grey)
+        n.who?.let { Text(it, fontSize = 16.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Text(n.text, fontSize = 16.sp, lineHeight = 17.sp, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(n.ago, fontSize = 12.sp, lineHeight = 17.sp, color = Yt.Grey, maxLines = 1)
     }
     Picture(n.picture, Modifier.padding(start = 8.dp, end = 30.dp).width(115.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Yt.Glass))
 }

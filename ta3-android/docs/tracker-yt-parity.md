@@ -18,7 +18,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 1 | Open YouTube links in our app | Opus | done |
 | 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | done |
 | 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | done |
-| 3b | Filter Viac with Rebríčky and Hry (user: only these two) | Sonnet | doing |
+| 3b | Filter Viac with Rebríčky and Hry (user: only these two) | Sonnet | check |
 | 4 | Feeds the same as YouTube's app | Opus | accepted (user: leave as is) |
 | 5 | Shorts tiles play in the feed, by position | Sonnet | done |
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | done |
@@ -38,7 +38,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | check |
 | 22b | One header row on every page: nothing moves up/down or sideways between pages; Naživo lit clearly (user) | Sonnet | check |
 | 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
-| 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | ready |
+| 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | doing |
 | 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | research |
 | 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
 | 19 | Splash screen and an app logo | Opus | skipped for now (user, 2026-12-24) |
