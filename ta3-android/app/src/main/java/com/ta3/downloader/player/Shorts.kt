@@ -264,7 +264,8 @@ fun ShortsTab(state: UiState, vm: MainViewModel) {
         if (shown) ShortsPage.inTab = true
         onDispose { if (shown) ShortsPage.inTab = false }
     }
-    val found = shortsIn(feed?.videos.orEmpty())
+    // the Home feed has its Shorts in blocks under videos; the one for anybody is the Short itself
+    val found = feed?.videos.orEmpty().let { if (signedIn) shortsIn(it) else it }
     // the first one is chosen once: a feed read again doesn't change which Short the tab is on
     val first = remember(found.isEmpty(), signedIn) { found.firstOrNull { it.sequence != null } ?: found.firstOrNull() }
     val top = with(LocalDensity.current) { WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp() }

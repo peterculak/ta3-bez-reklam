@@ -84,6 +84,11 @@
 22c-fast-stiahnute-vy-frames.png 7773202c
 22c-stiahnute-vy-frames.png a5d908f2
 22c-vy-domov-frames.png 9636334c
+24-yt-bell.png 561c1eb2
+24-yt-more.png 2e80bc9b
+24-yt-subs.png 3550e8bd
+3b-yt-charts-gaming.png 9bfc2d09
+3b-yt-pages.png ec3fb7ee
 6-ours-not-subscribed.png eb3e50a1
 6-ours-rule-sheet-edit.png 69d0915c
 6-ours-rule-sheet.png db37c18c

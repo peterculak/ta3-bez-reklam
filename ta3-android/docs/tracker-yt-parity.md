@@ -18,17 +18,17 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 1 | Open YouTube links in our app | Opus | done |
 | 2 | Gap checker: same video, Shorts, You, Save, explore | Sonnet | done |
 | 3a | Filters Domov · Odbery · Hudba · Naživo · Podcasty | Sonnet | done |
-| 3b | Filter Viac and its list (Príspevky, Filmy, Rebríčky, …) | Opus | research |
+| 3b | Filter Viac with Rebríčky and Hry (user: only these two) | Sonnet | ready |
 | 4 | Feeds the same as YouTube's app | Opus | accepted (user: leave as is) |
 | 5 | Shorts tiles play in the feed, by position | Sonnet | done |
 | 6 | Odoberať on a YouTube video's page (real subscribe) | Opus | done |
 | 7 | Auto-download setup from the video page | Opus | done (in 6) |
-| 8 | New-video dots on Odbery's channel pictures | Haiku | research |
+| 8 | New-video dots on Odbery's channel pictures; filled bell in the pill of a channel that downloads (user) | Sonnet | doing |
 | 9 | Opening a video: motion | Sonnet | done |
 | 10 | YouTube page header and text colours | Sonnet | done |
 | 11 | "Iba zvuk" turns on by itself after a few seconds | Sonnet | done |
 | 12a | Shorts tab in place of Naživo; Naživo grid from Domov (user) | Sonnet | done |
-| 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Opus | research |
+| 12b | Notifications: the bell, its page and the unread count (split from 12 by the user) | Sonnet | ready |
 | 12c | Follow-ups to 12a (user): Domov lit while the Naživo grid is open; YouTube's Home feed read at app start so the Shorts tab has a Short at once | Sonnet | done |
 | 18 | Tab switch fade as YouTube's (~200 ms, 6 frames; ours 3–4) (user: separate ticket) | Sonnet | check |
 | 20a | Bar: Naživo in place of Kanály; Kanály button beside search on Domov; no "Všetky" on Home's live card (user) | Sonnet | check |
@@ -38,8 +38,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 22 | Naživo · Kanály buttons on every page but Shorts, lit on their own page (user) | Sonnet | check |
 | 22b | One header row on every page: nothing moves up/down or sideways between pages; Naživo lit clearly (user) | Sonnet | check |
 | 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
-| 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | doing |
-| 19 | Splash screen and an app logo (user: we have neither yet) | Opus | research |
+| 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
+| 19 | Splash screen and an app logo | Opus | skipped for now (user, 2026-12-24) |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
@@ -1134,3 +1134,87 @@ with (255,0,51) and the same t. Python: `~/.cache/ta3-flicker/venv/bin/python` (
 Unit tests green, release build compiles. Most common red in the PNG is exactly (255,0,51), no (234,51,61) left, white and
 background pixel counts unchanged. On the phone (Opus): a signed-out copy of the app (`-PappId=com.ta3.downloader.copy`, the
 user's own app and sign-in untouched) opens Shorts and swipes through 10 of them; signed in works as before; the logo looked at.
+
+23 built 2026-12-24 (70087fc). Opus on the phone with a signed-out copy: the app crashed at launch when nobody is signed in to YouTube
+(there since issue 15, 2026-12-21, so released too): `forgetYtLists` ran from init before its maps were made; fixed in 8744026. The tab
+itself still showed the error: `ShortsTab` took only Shorts nested under videos; fixed after it. To check again on the phone.
+
+User's answers 2026-12-24: Viac has only Rebríčky and Hry; the pill's bell stays plain; a channel that downloads shows a filled bell
+in its pill in place of the arrow; logo and splash skipped for now.
+
+All measured 2026-12-24 on the phone (1080x2400, density 460 = 2.875 px/dp, font scale 1.5), pictures docs/yt-parity/24-yt-*.png, 3b-yt-*.png.
+
+## 8 (spec, Opus 2026-12-24). Dots on Odbery's channels, filled bell in the pill
+1. YouTubeLists.kt: `suspend fun guideChannels(): List<Pair<String, Boolean>>` = `ask("guide", emptyMap(), own = true)` read by
+   `internal fun guideChannelsIn(answer)`: every `guideEntryRenderer` (also those inside the collapsed "show more" entries) whose
+   `navigationEndpoint.browseEndpoint.browseId` starts with "UC", in order, once each, with true when `presentationStyle` is
+   `GUIDE_ENTRY_PRESENTATION_STYLE_NEW_CONTENT`. The user's own channel or others not followed do no harm: only ids are used below.
+2. MainViewModel: state `ytNew: Set<String> = emptySet()` (channel ids with new videos) and `ytGuideOrder: List<String> = emptyList()`;
+   `fun loadYtNew()` reads the guide, at most once in 5 minutes, nothing while its job runs, signed in only; a failure is silent
+   (the row stays without dots). Called where `loadYtSubscriptions()` is called in ui/YouTubeHome.kt and ui/VyScreen.kt.
+   Cleared in `forgetYtLists`; anything it touches there must be declared above `init` (see issue 23's crash).
+3. `FollowedRow` (ui/YouTubeHome.kt) gets `fresh: Set<String>` and `order: List<String>`: the channels the guide lists come first in its
+   order (YouTube's row does so), the rest after them as now. Picture 56 dp (was 52; YouTube 161 px). On a channel in `fresh`: a
+   dot 11 dp, #3EA6FF, its middle 8 dp in from the picture's right edge and 8 dp up from its bottom edge, with a 2 dp ring around it
+   in the page's colour (Yt.Page). The dot has the content description "Nové videá". It appears with `Motion.fadeIn`-like fade, moves nothing.
+4. `AllLink`'s colour: #3EA6FF (YouTube's measured), if the theme's primary isn't already that.
+5. player/WatchPage.kt `YtSubscribePill`: `downloads` → `YtIcons.BellOn` in place of `YtIcons.Download`; its KDoc says so.
+6. Unit test: `guideChannelsIn` on a small hand-made JSON (two channels, one new, one entry that isn't a channel, one inside
+   `guideCollapsibleEntryRenderer.expandableItems`).
+
+## 12b (spec, Opus 2026-12-24). Notifications: bell, count, page
+youtube.com signed in gives: `notification/get_unseen_count` → `updateNotificationsUnseenCountAction.unseenCount` (0 for the user now);
+`notification/get_notification_menu` with `notificationsMenuRequestType = NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX` → `notificationRenderer`s:
+`thumbnail` (channel), `videoThumbnail`, `shortMessage` ("Aktuality.sk uploaded: Title", English in Slovak too), `sentTimeText`
+("pred 5 dňami"), `read`, `navigationEndpoint` with `watchEndpoint.videoId` or `reelWatchEndpoint.videoId`, `notificationId`.
+1. YouTubeLists.kt: `data class YtNotice(id, who: String?, text, ago, avatar, picture, read, video: String?, short: Boolean)`;
+   `unseenNotices(): Int`, `notices(): List<YtNotice>` with pure readers `unseenIn`, `noticesIn` (asked with hl = "sk"). `shortMessage`
+   matching `^(.+?) uploaded: (.+)$` → who + text "Nové video: Title"; else who null, text whole. A list with a
+   `continuationItemRenderer` isn't read on (one page is enough).
+2. MainViewModel: state `ytUnseen: Int = 0`, `ytNotices: YtNotices(list, loading, error)`; `loadYtUnseen()` at most every 30 min
+   (YouTube's own `timeoutMs`), silent on failure; `loadYtNotices(again)`; opening the page sets `ytUnseen` to 0. Cleared in
+   `forgetYtLists`, maps and jobs it touches declared above `init`.
+3. ui/YouTubeHome.kt header: `GlassIcon(YtIcons.Bell, "Upozornenia", size = 48.dp)` directly left of the search, signed in only. With
+   `ytUnseen > 0` a badge at the bell's top right: #FF0033 pill, 16 dp high, at least 16 dp wide, white 10 sp Medium number,
+   "9+" over 9 (YouTube's couldn't be measured: the user has 0). It fades in, nothing moves.
+4. Page `VyPage.NOTICES` (ui/VyScreen.kt, `VyPageOf("Upozornenia", …)`) opened from the bell **over Kanály → YouTube**: state `vyFrom: Dest?` like
+   `settingsFrom`; `openVyPage(page, from: Dest? = null)`; `backOf`: on a Vy page with `vyFrom` set, back returns to that Dest with
+   `vyPage` and `vyFrom` null (openChannel untouched, so the YouTube page is as it was). The bottom bar lights what it lights on `vyFrom`.
+   Any other way of changing the Dest or Vy page clears `vyFrom`.
+5. Rows, as YouTube's: unread dot 4 dp #3EA6FF at 6 dp from the left; channel picture 36 dp at 20 dp; text from 73 dp: who 16 sp Bold
+   Yt.Light 1 line, text 16 sp Yt.Light 2 lines ellipsis, ago 14 sp Yt.Grey; picture 115 dp wide 16:9, corners 8 dp, its right edge 30 dp
+   from the screen's; line height 24 dp-ish as the app's cards have; 12 dp above and below. Headings 16 sp Yt.Grey, 16 dp from the left:
+   "Dnes" (sekund/min/hod in `ago`), "Tento týždeň" (deň/dňami/dní), "Staršie" (the rest); only those that have rows.
+   Loading: three ghost rows in the same places; empty: Empty("Žiadne upozornenia", "YouTube vám zatiaľ nič neposlal."); error: Empty with retry.
+   Pull to refresh as the other lists.
+6. Tap: a Short opens in the Shorts player as a search's Short does, a video plays with `Playback.playFound`; a row without a video does
+   nothing. The app sends YouTube nothing about it (no `record_interactions`): the unread dot stays till YouTube says otherwise.
+   Not built: ⋯, Mentions, "Turn on notifications".
+7. Unit tests for `unseenIn`, `noticesIn` (a video, a Short, one without " uploaded: ") and the headings' function.
+
+## 3b (spec, Opus 2026-12-24). Viac with Rebríčky and Hry
+YouTube: "More" is the last chip; chosen, the list under the chips is replaced by rows 48 dp high: icon 24 dp at 16 dp, text at 54 dp,
+16 sp Medium Yt.Light. Its pages open over it with a back arrow.
+1. `YtView` gets MORE ("Viac"), always last, shown signed in; it has no feed (`feed: YtFeed?`; everything that reads the feed skips it). Its
+   list: rows "Rebríčky" (new `YtIcons.Trend`: "M3.4 17.4 L9.2 11.4 L13 15 L20.4 7.4 M15.4 7.2 H20.6 V12.4") and "Hry" (new `YtIcons.Game`: a heart-like
+   pad: "M12 20 L4.4 14.6 C3.6 14 3.2 13.2 3.2 12.2 V8.4 C3.2 7.2 4.2 6.2 5.4 6.2 H8.6 L12 8.4 L15.4 6.2 H18.6 C19.8 6.2 20.8 7.2 20.8 8.4 V12.2 C20.8 13.2 20.4 14 19.6 14.6 Z
+   M7.8 9.6 V13 M6.1 11.3 H9.5 M15 11.3 H15.1 M17.4 11.3 H17.5"). Pull to refresh does nothing there.
+2. `VyPage.CHARTS`, `VyPage.GAMING`, opened with `from = Dest.CHANNELS` (12b's `vyFrom`). A playlist opened from the charts: state
+   `vyUnder: String?`, the Vy page under it; back goes to it first. Cleared like `vyFrom`.
+3. **Rebríčky** (title "Rebríčky"), two pills "Hudba" and "Hype" as the history page's chips:
+   - Hudba: heading "Denné rebríčky" with "Najlepšie hudobné videá dňa" (PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0); heading "Týždenné rebríčky" with
+     "100 naj skladieb na svete" (PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i), "100 najlepších hudobných videí" (PL4fGSI1pDJn5kI81J1fYWK5eZRl1zJ5kM). They are YouTube's
+     own playlists, kept in one list `YtCharts` in YouTubeLists.kt. Shown with `PlaylistRow` (owner "YouTube Charts"), picture = the
+     first video's once `loadYtPlaylist(id)` has read it (read when the page opens); tap opens `VyPage.LIST + id`, whose title falls back to
+     `YtCharts` when it isn't among the user's playlists.
+   - Hype: `browse FEhype_leaderboard`: `shelfRenderer`s, each a category with `gridVideoRenderer`s in the order of their rank. A second
+     row of pills has the shelves' titles, the first chosen; the videos under it as `foundList` cards. (YouTube's big rank numbers: left out.)
+4. **Hry** (title "Hry"): `browse FEgaming_destination`: all `videoCardRenderer`, `gridVideoRenderer` and Shorts blocks in page order as one
+   `foundList`. The rows of games on air (`gameCardRenderer`) and YouTube Playables are left out: skip a `horizontalCardListRenderer` that has no video cards.
+5. Reading: `videosIn` gets `cards: Boolean = false`; only with it are `videoCardRenderer` (title, bylineText + its channel id, metadataText
+   "110 tis. zhliadnutí · pred 4 dňami", lengthText, live by the overlay's style code) and `gridVideoRenderer` read, through one shared function;
+   every other list stays exactly as it is. Asked with hl = "sk", signed in when signed in. State and loading as `ytPlaylistVideos` has them.
+6. Unit tests: both renderers on small hand-made JSON, `cards = false` leaves them out, the Hype shelves' titles and order.
+
+Check for 8, 12b, 3b (subagent): `./gradlew compileReleaseKotlin testDebugUnitTest` green (no release APK: Opus builds one per batch). Opus: phone
+screenshots of each state beside YouTube's, taps and back, then the gap checker's flows; flicker check once at the very end.
