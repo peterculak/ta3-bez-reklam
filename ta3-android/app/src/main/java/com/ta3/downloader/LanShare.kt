@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -211,13 +212,25 @@ object LanShare {
             r.method != "GET" && r.method != "HEAD" -> LanHttp.empty(out, "405 Method Not Allowed")
             r.path == "/api/info" -> json(out, r.method, "200 OK", info(context), noStore)
             r.path == "/api/pair" -> pair(context, r, socket.inetAddress?.hostAddress ?: "?").let { (st, body) -> json(out, r.method, st, body, noStore) }
-            parts.firstOrNull() !in setOf("api", "file", "pic") -> json(out, r.method, "404 Not Found", mapOf("error" to "not_found"))
+            parts.firstOrNull() !in setOf("api", "file", "pic", "stream") -> json(out, r.method, "404 Not Found", mapOf("error" to "not_found"))
             else -> when (val refused = refusal(context, socket, r)) {
                 null -> when {
                     r.path == "/api/downloads" -> json(out, r.method, "200 OK", downloads(context), noStore)
+                    parts.size == 3 && parts[0] == "api" && parts[1] == "stream" -> {
+                        val got = find(context, parts[2])?.let { online(context, parts[2], it) }
+                        if (got == null) json(out, r.method, "404 Not Found", mapOf("error" to "no_stream"), noStore)
+                        else json(out, r.method, "200 OK", linkedMapOf("url" to got.url, "height" to got.height, "kind" to got.kind), noStore)
+                    }
+                    parts.size == 2 && parts[0] == "stream" -> {
+                        val text = onlineFound[parts[1].substringBefore('.')]?.playlist
+                        if (text == null) json(out, r.method, "404 Not Found", mapOf("error" to "no_stream"))
+                        else LanHttp.text(out, r.method, "200 OK", "application/vnd.apple.mpegurl", text, noStore)
+                    }
                     parts.size == 2 && parts[0] == "file" -> LanHttp.file(out, r.method, find(context, parts[1])?.let { File(it.localPath) }, r.range)
                     parts.size == 2 && parts[0] == "pic" -> {
-                        val pic = find(context, parts[1])?.let { picture(context, parts[1], it) }
+                        // "<id>-<version>": a new way of making pictures gets new addresses, so TVs don't keep old ones
+                        val pid = parts[1].substringBefore('-')
+                        val pic = find(context, pid)?.let { picture(context, pid, it) }
                         if (pic == null) json(out, r.method, "404 Not Found", mapOf("error" to "no_picture"))
                         else LanHttp.file(out, r.method, pic, r.range, imageType(pic), listOf("Cache-Control: max-age=86400"))
                     }
@@ -289,12 +302,97 @@ object LanShare {
                     "video" to isVideo(f),
                     "mime" to LanHttp.mimeOf(File(f.localPath)),
                     "file" to "/file/$id",
-                    "pic" to "/pic/$id",
+                    "pic" to "/pic/$id-$PICTURE_VERSION",
                     "resumeSec" to (resume / 1000).takeIf { it > 0 },
                     "watched" to PlaybackPositions.isFinished(context, f.localPath)
                 )
             }
         )
+    }
+
+    // ─── The episode online, sharper than the download ─────────────────────────
+
+    /** Where a TV plays an episode online: [url] is the phone's own playlist ("/stream/…") or the site's file. */
+    private class Online(val url: String, val height: Int, val kind: String, val playlist: String?, val at: Long = System.currentTimeMillis())
+    private val onlineFound = ConcurrentHashMap<String, Online>()
+    private val onlineNone = ConcurrentHashMap<String, Long>()
+    /** Stream addresses stop working after some hours; one found this long ago is looked up again. */
+    private const val ONLINE_GOOD_MS = 20 * 60 * 1000L
+    private val heights = ConcurrentHashMap<String, Int>()
+
+    /** The height of [f]'s picture; 0 for a sound-only file. */
+    private fun heightOf(f: DownloadedFile): Int = heights.getOrPut(f.localPath) {
+        if (!isVideo(f)) 0 else try {
+            val r = MediaMetadataRetriever()
+            try { r.setDataSource(f.localPath); r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0 } finally { r.release() }
+        } catch (_: Exception) { 0 }
+    }
+
+    /**
+     * [f] online in the largest size the site has, when that is sharper than the download (or the download is sound
+     * only); null otherwise. HLS: a playlist of the phone's own naming only the largest size, so the TV can't settle on
+     * a small one. JOJ24: its 1080p file. YouTube is left out: its downloads are 720p already and its streams need the phone.
+     */
+    private fun online(context: Context, id: String, f: DownloadedFile): Online? {
+        val now = System.currentTimeMillis()
+        onlineFound[id]?.takeIf { now - it.at < ONLINE_GOOD_MS }?.let { return it }
+        if ((onlineNone[id] ?: 0) > now) return null
+        val episode = Episode(title = f.title, date = f.date, url = f.episodeUrl, showName = f.showName, thumbnailUrl = f.thumbnailUrl)
+        val have = heightOf(f)
+        val got = try {
+            if (f.episodeUrl.startsWith("file:") || PlayResolver.isYoutube(episode)) null
+            else runBlocking { kotlinx.coroutines.withTimeout(20_000) { PlayResolver.resolve(episode) } }.let { url ->
+                when {
+                    Joj24Scraper.isJoj24Url(f.episodeUrl) -> joj24Best(url)
+                    url.contains(".m3u8") -> hlsBest(id, url)
+                    else -> null
+                }
+            }?.takeIf { it.height > have || (have == 0 && isVideo(f).not()) }
+        } catch (e: Exception) { AppLogger.w("LanShare", "No online stream for ${f.title}: ${e.message}"); null }
+        if (got == null) onlineNone[id] = now + 10 * 60 * 1000L else onlineFound[id] = got
+        AppLogger.i("LanShare", "Online for ${f.title}: ${got?.let { "${it.kind} ${it.height}p" } ?: "none"} (download ${have}p)")
+        return got
+    }
+
+    private fun joj24Best(url: String): Online? {
+        val m = Regex("""-(\d{3,4})p\.mp4""").find(url) ?: return null
+        for (h in listOf(1080, 720)) {
+            val u = url.replaceRange(m.groups[1]!!.range, "$h")
+            val ok = try { http.newCall(okhttp3.Request.Builder().url(u).head().build()).execute().use { it.isSuccessful } } catch (_: Exception) { false }
+            if (ok) return Online(u, h, "mp4", null)
+        }
+        return Online(url, m.groupValues[1].toInt(), "mp4", null)
+    }
+
+    /** The master playlist at [url] cut down to its largest size (with its sound), addresses made whole. */
+    private fun hlsBest(id: String, url: String): Online? {
+        val (base, master) = http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { a ->
+            if (!a.isSuccessful) return null
+            a.request.url.toString() to (a.body?.string() ?: return null)
+        }
+        val variants = Hls.variants(master, base)
+        val best = variants.maxWithOrNull(compareBy({ it.height }, { it.bandwidth })) ?: return null
+        if (best.height <= 0) return null
+        fun whole(link: String) = base.toHttpUrl().resolve(link)?.toString() ?: link
+        val lines = master.lines().map { it.trim() }
+        val out = StringBuilder()
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            when {
+                line.startsWith("#EXT-X-STREAM-INF:") -> {
+                    val j = (i + 1 until lines.size).firstOrNull { lines[it].isNotEmpty() && !lines[it].startsWith("#") }
+                    if (j != null && whole(lines[j]) == best.url) out.append(line).append('\n').append(best.url).append('\n')
+                    i = (j ?: i) + 1
+                    continue
+                }
+                line.startsWith("#EXT-X-I-FRAME-STREAM-INF") -> {}
+                line.startsWith("#EXT-X-MEDIA:") -> out.append(Regex("""URI="([^"]*)"""").replace(line) { "URI=\"${whole(it.groupValues[1])}\"" }).append('\n')
+                line.startsWith("#") -> out.append(line).append('\n')
+            }
+            i++
+        }
+        return Online("/stream/$id.m3u8", best.height, "hls", out.toString())
     }
 
     // ─── Pictures ───────────────────────────────────────────────────────────────
@@ -307,7 +405,7 @@ object LanShare {
      * cover inside a sound file.
      */
     private fun picture(context: Context, id: String, f: DownloadedFile): File? {
-        val dir = File(context.cacheDir, "lan-pics2").also { it.mkdirs() }
+        val dir = File(context.cacheDir, "lan-pics3").also { it.mkdirs() }
         val out = File(dir, "$id.pic")
         if (out.length() > 0) return out
         synchronized(picturing.getOrPut(id) { Any() }) {
@@ -325,14 +423,23 @@ object LanShare {
         }
     }
 
+    /** Raised when pictures are made differently: part of their address, see /pic. */
+    private const val PICTURE_VERSION = 3
+
     /** Below this width a stored picture looks soft on a TV tile; a frame of the video is sharper. */
     private const val SHARP_WIDTH = 900
 
-    /** Larger versions of a YouTube picture (1280×720, without the black bars of hqdefault), best first. */
-    private fun sharper(url: String): List<String> {
-        if (!url.contains("ytimg.com/vi")) return emptyList()
-        val base = url.substringBeforeLast('/')
-        return listOf("$base/maxresdefault.jpg", "$base/hq720.jpg")
+    /**
+     * Larger versions of a stored picture, best first, by the sizes the sites name in their addresses (measured
+     * 2026-12-24): YouTube's 1280×720 (hqdefault has black bars), JOJ's and Markíza's resized ones at 1280×720, TA3's
+     * "16x9-big" instead of "16x9-medium". Empty when the address names no size.
+     */
+    internal fun sharper(url: String): List<String> = when {
+        url.contains("ytimg.com/vi") -> url.substringBeforeLast('/').let { listOf("$it/maxresdefault.jpg", "$it/hq720.jpg") }
+        url.contains("img.joj.sk/r") || url.contains("cdn.cra.cz/r") ->
+            listOf(url.replace(Regex("""/r\d+x\d+n?/"""), "/r1280x720n/")).filter { it != url }
+        url.contains("ta3.com/cdn/") && url.contains("/16x9-medium/") -> listOf(url.replace("/16x9-medium/", "/16x9-big/"))
+        else -> emptyList()
     }
 
     private fun widthOf(f: File): Int = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }

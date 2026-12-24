@@ -26,3 +26,13 @@ class TvFilesTest {
         assertEquals("PT61S", doc.documentElement.getAttribute("mediaPresentationDuration"))
     }
 }
+
+class LanSharePicturesTest {
+    @Test fun largerPicturesBySiteAddress() {
+        assertEquals(listOf("https://i.ytimg.com/vi/ab/maxresdefault.jpg", "https://i.ytimg.com/vi/ab/hq720.jpg"), LanShare.sharper("https://i.ytimg.com/vi/ab/hqdefault.jpg"))
+        assertEquals(listOf("https://img.joj.sk/r1280x720n/x"), LanShare.sharper("https://img.joj.sk/r400x225/x"))
+        assertEquals(listOf("https://cmesk-ott-images-avod.ssl.cdn.cra.cz/r1280x720n/q80/y.jpg"), LanShare.sharper("https://cmesk-ott-images-avod.ssl.cdn.cra.cz/r959x532n/q80/y.jpg"))
+        assertEquals(listOf("https://www.ta3.com/cdn/a/16x9-big/b.jpg?v=1"), LanShare.sharper("https://www.ta3.com/cdn/a/16x9-medium/b.jpg?v=1"))
+        assertEquals(emptyList<String>(), LanShare.sharper("https://www.stvr.sk/media/a501/image/file/2/1609/k.jpg"))
+    }
+}
