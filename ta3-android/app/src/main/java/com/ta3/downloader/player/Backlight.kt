@@ -58,9 +58,9 @@ internal object Glow {
         val up: Boolean, val strength: Float, val colour: Float, val ySpread: Float, val xSpread: Float, val xFar: Float,
         val at: FloatArray, val left: FloatArray
     ) {
-        /** In cinema mode over the picture, and under it: the same for both (cinema mode, 21 s of both apps, 2026-12-25). */
-        CINEMA_OVER(true, 0.62f, 0.95f, 0.30f, 0.25f, 0f, CINEMA_AT, CINEMA_LEFT),
-        CINEMA_UNDER(false, 0.62f, 0.95f, 0.30f, 0.25f, 0f, CINEMA_AT, CINEMA_LEFT),
+        /** In cinema mode over the picture, and under it: the same for both (fitted to the storyboard pictures themselves, which are lighter than the video on the screen, 2026-12-25). */
+        CINEMA_OVER(true, 0.47f, 1f, 0.30f, 0.25f, 0f, CINEMA_AT, CINEMA_LEFT),
+        CINEMA_UNDER(false, 0.47f, 1f, 0.30f, 0.25f, 0f, CINEMA_AT, CINEMA_LEFT),
         /** On the page, behind the clock. */
         CLOCK(true, 0.34f, 1f, 0.16f, 0.11f, 0.12f, DARK_AT, DARK),
         // on the sheet it falls evenly to nothing (14 recordings of YouTube, 2026-12-21 and 24: 31 26 22 18 15 11 7 4 2 0 of 255 at 3 23 37 50 64 78 92 106 120 162 dp)
@@ -350,7 +350,8 @@ internal class CinemaLight {
             }
             prev = next
             show(next, next, 0f)
-            played = 0L
+            // the next one follows at once: waiting here too left a new scene unnoticed for up to ten seconds
+            played = FRAME_BLEND_MS
         }
     }
 }

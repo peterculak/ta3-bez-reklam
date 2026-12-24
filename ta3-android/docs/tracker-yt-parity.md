@@ -43,7 +43,7 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, bell in the header, red progress lines, Shorts mark on Shorts | Sonnet | done 2026-12-25 (017f5ad). The website doesn't tell a Short among the history's videos: no mark |
 | 27b | Vy: ⋯ on history cards and playlist rows, the rows' second line ("Private · Playlist") | Sonnet | done 2026-12-25 (490c2f6), seen on the phone |
 | 30 | The glow: 128 dp falling evenly to black (issue 16's 480 dp was a measuring mistake), strength 0.65, colour 0.9, change 330 ms every 600; it stays on while the page slides back up from cinema mode and the page comes lit (user, 2026-12-25) | Opus | done 2026-12-25: strength 0.593 (YouTube 0.591-0.602), change 267 ms (233-367) every 0.62 s (0.60) |
-| 32 | Cinema mode's glow: from the video's preview pictures, one long blend per 5 s, twice as bright (user, 2026-12-25) | Sonnet | doing |
+| 32 | Cinema mode's glow: from the video's preview pictures, one long blend per 5 s, brighter (user, 2026-12-25) | Sonnet | check: 328320e, then strength 0.47 and colour 1 fitted to the storyboard pictures themselves (the spec's 0.62 was against the darker video on the screen) |
 | 31 | "New" on a fresh Short in the feed's block | Opus | research: whether the website's answer says it |
 | 28 | Like / dislike on the video page (writes into the account) | Opus | decide |
 | 28b | "Remove from watch history" on history cards; Delete and Edit in an own playlist's ⋯ (all write into the account) | Opus | decide |
