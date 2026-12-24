@@ -3,6 +3,8 @@ package com.ta3.downloader.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -72,18 +74,15 @@ internal fun rememberHistory(state: UiState): List<YtDay> {
     return remember(state.ytHistory.days, now?.id) { VyHistory.merge(state.ytHistory.days, FoundHistory.allWithTime(context)) }
 }
 
-private fun playlistOrder(all: List<YtPlaylist>): List<YtPlaylist> =
-    all.sortedBy { when { it.id == YtPlaylist.WATCH_LATER -> 0; it.id == YtPlaylist.LIKED -> 1; it.owner == null -> 2; else -> 3 } }
-
 /** The Library's orders (YouTube's "Recent", "A-Z", "Z-A"). */
 internal enum class LibraryOrder(val label: String) { RECENT("Nedávne"), A_Z("A – Z"), Z_A("Z – A") }
 
 /** The Library's filters; Playlisty shows all of it, as every one of the user's lists is a playlist here. */
 internal enum class LibraryFilter(val label: String) { PLAYLISTS("Playlisty"), MUSIC("Hudba") }
 
-/** [all] in [order]: A – Z and Z – A by title with Slovak letters (Č after C, Š after S), Watch Later and Liked mixed in. */
+/** [all] in [order]: as YouTube gives them (the last used first, under Watch Later and Liked), or A – Z and Z – A by title with Slovak letters (Č after C, Š after S), Watch Later and Liked mixed in. */
 internal fun libraryOrder(all: List<YtPlaylist>, order: LibraryOrder): List<YtPlaylist> = when (order) {
-    LibraryOrder.RECENT -> playlistOrder(all)
+    LibraryOrder.RECENT -> all
     LibraryOrder.A_Z -> all.sortedWith(compareBy(java.text.Collator.getInstance(Locale("sk"))) { it.title })
     LibraryOrder.Z_A -> all.sortedWith(compareBy(java.text.Collator.getInstance(Locale("sk"))) { it.title }).reversed()
 }
@@ -276,7 +275,8 @@ private fun GhostPlaylist() = Row(Modifier.fillMaxWidth().padding(start = 16.dp,
 @Composable
 private fun LibraryChips(order: LibraryOrder, filter: LibraryFilter?, onOrder: (LibraryOrder) -> Unit, onFilter: (LibraryFilter) -> Unit) {
     var sheet by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // scrolls sideways: with large letters the three are wider than the screen
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LibraryChip(order.label, false, chevron = true) { sheet = true }
         for (f in LibraryFilter.entries) LibraryChip(f.label, filter == f) { onFilter(f) }
     }

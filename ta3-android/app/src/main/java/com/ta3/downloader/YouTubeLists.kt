@@ -644,7 +644,7 @@ object YouTubeLists {
         )
     }
 
-    /** A card of Hry (videoCardRenderer: with its views and age) or of Hype (gridVideoRenderer: only the channel). */
+    /** A card of Hry (its views and age in one text, or each in its own) or of Hype (only the channel). */
     private fun ofCard(v: JsonObject, channel: YtChannelRef?): FoundVideo? {
         val by = v.get("bylineText") ?: v.get("shortBylineText")
         val from = channel ?: channelAt(by, by.words(), pictureIn(v.at("channelThumbnail", "thumbnails")))
@@ -652,6 +652,7 @@ object YouTubeLists {
         val length = v.get("lengthText").words() ?: overlay?.get("text").words()
         // "110 tis. zhliadnutí · pred 4 dňami", shown as it is
         val meta = v.get("metadataText").words()
+            ?: listOfNotNull(v.get("shortViewCountText").words(), v.get("publishedTimeText").words()).joinToString(" · ").ifBlank { null }
         return video(
             v.at("videoId")?.text, v.get("title").words(), from, meta?.split(" · ")?.lastOrNull { WHEN.containsMatchIn(it) }, seconds(length),
             // by YouTube's code, not its words

@@ -5,20 +5,20 @@
 # `snap` pairs screens of the same name; `feed` also compares the videos listed. `rec`..`endrec` pairs are compared as motion.
 # A step ours can't do is reported as a missing flow. Positions are for the user's Pixel 6 (1080x2400, large font).
 home yt | start; wait 2; snap home feed; swipe up; wait 1.5; snap home2 feed
-home ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 5; snap home feed; swipe up; wait 1.5; snap home2 feed
+home ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 5; snap home feed; swipe up; wait 1.5; snap home2 feed
 subs yt | start; tap 'Subs'; wait 4; snap subs feed
-subs ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; tap 'Odbery'; wait 4; snap subs feed
+subs ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 3; tap 'Odbery'; wait 4; snap subs feed
 music yt | start; tap 'Music'; wait 4; snap music feed
-music ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; tap 'Hudba' top; wait 4; snap music feed
+music ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 3; tap 'Hudba' top; wait 4; snap music feed
 live yt | start; tap 'Live'; wait 4; snap live feed
-live ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; tap 'Naživo' top; wait 4; snap live feed
+live ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 3; tap 'Naživo' top; wait 4; snap live feed
 podcasts yt | start; swipe left 332; wait 1; tap 'Podcasts'; wait 4; snap podcasts feed
-podcasts ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; swipe left 332; wait 1; tap 'Podcasty' top; wait 4; snap podcasts feed
+podcasts ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 3; swipe left 332; wait 1; tap 'Podcasty' top; wait 4; snap podcasts feed
 more yt | start; swipe left 332; wait 1; tap 'More'; wait 2; snap more
-more ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; swipe left 332; wait 1; tap 'Viac' top; wait 2; snap more
+more ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 3; swipe left 332; wait 1; swipe left 332; wait 1; tap 'Viac' top; wait 2; snap more
 # a video opening from the list in Odbery: the motion of the tap
 open yt | start; tap 'Subs'; wait 4; rec open; tapre 'pred \d|ago|\d+ (hr|min|day)|watching' 1000; endrec 2
-open ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 3; tap 'Odbery'; wait 4; rec open; tapre 'pred \d|pred (hod|min|d)|sleduj' 1000; endrec 2
+open ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 3; tap 'Odbery'; wait 4; rec open; tapre 'pred \d|pred (hod|min|d)|sleduj' 1000; endrec 2
 # the same video in both (a link, so recommendations don't matter): its page
 watch yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; pause; tapif 'Collapse ad'; snap watch; swipe up; wait 1.5; snap watch2 feed
 watch ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 3; pause; snap watch; swipe up; wait 1.5; snap watch2 feed
@@ -27,10 +27,13 @@ glow yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait
 glow ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 4; rec glow; endrec 20
 # the Shorts block of the home page (four tiles) at five places on the screen: which of them move
 shorts yt | start; wait 2; toshorts; rec shorts1; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts2; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts3; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts4; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts5; endrec 8
-shorts ours | start; xy 324 2262; wait 1.5; tap 'YouTube'; wait 4; toshorts; rec shorts1; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts2; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts3; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts4; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts5; endrec 8
+shorts ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 4; toshorts; rec shorts1; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts2; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts3; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts4; endrec 8; drag 540 1500 540 1200 1000; wait 1; rec shorts5; endrec 8
 you yt | start; tap 'You' bottom; wait 3; snap you; swipe up; wait 1.5; snap you2
 you ours | start; xy 972 2262; wait 2; snap you; swipe up; wait 1.5; snap you2
 # YouTube's Save is a bookmark with no text: its description is 'Save to playlist'. Only snapped, never tapped in the sheet.
 # ours has no Uložiť: this flow is meant to report it as missing
 save yt | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; skipads; wait 3; pause; tapif 'Collapse ad'; tap 'Save to playlist' middle; wait 2; snap save
 save ours | start; link https://www.youtube.com/watch?v=LXb3EKWsInQ; wait 3; tap 'Uložiť' middle; wait 2; snap save
+# the bell's page
+notices yt | start; tap 'Notifications' top; wait 4; snap notices
+notices ours | start; tap 'Kanály' top; wait 1.5; tap 'YouTube'; wait 3; tap 'Upozornenia' top; wait 3; snap notices

@@ -299,7 +299,8 @@ class YouTubeListsTest {
             p("c", "Čaj"), p("d", "Sen"), p(YtPlaylist.WATCH_LATER, "Pozrieť neskôr")
         )
         fun titles(o: LibraryOrder) = libraryOrder(all, o).map { it.title }
-        assertEquals(listOf("Pozrieť neskôr", "Páči sa mi to", "Cesta", "Čaj", "Sen", "Šport"), titles(LibraryOrder.RECENT))
+        // as YouTube gave them
+        assertEquals(all.map { it.title }, titles(LibraryOrder.RECENT))
         assertEquals(listOf("Cesta", "Čaj", "Páči sa mi to", "Pozrieť neskôr", "Sen", "Šport"), titles(LibraryOrder.A_Z))
         assertEquals(listOf("Šport", "Sen", "Pozrieť neskôr", "Páči sa mi to", "Čaj", "Cesta"), titles(LibraryOrder.Z_A))
     }
