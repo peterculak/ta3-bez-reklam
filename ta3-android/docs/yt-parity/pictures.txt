@@ -93,6 +93,7 @@
 26-yt-start-frames.png a4d0a9f1
 27-yt-you.png 3d1043a5
 27b-yt-menus.png feb82ecf
+32-cinema-yt-over-ours.png 0ca64a66
 3b-yt-charts-gaming.png 9bfc2d09
 3b-yt-pages.png ec3fb7ee
 6-ours-not-subscribed.png eb3e50a1

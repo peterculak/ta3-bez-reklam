@@ -42,7 +42,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | doing |
 | 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, bell in the header, red progress lines, Shorts mark on Shorts | Sonnet | done 2026-12-25 (017f5ad). The website doesn't tell a Short among the history's videos: no mark |
 | 27b | Vy: ⋯ on history cards and playlist rows, the rows' second line ("Private · Playlist") | Sonnet | done 2026-12-25 (490c2f6), seen on the phone |
-| 30 | The glow: 128 dp falling evenly to black (issue 16's 480 dp was a measuring mistake), strength 0.65, colour 0.9, change 330 ms every 600; it stays on while the page slides back up from cinema mode and the page comes lit (user, 2026-12-25) | Opus | check |
+| 30 | The glow: 128 dp falling evenly to black (issue 16's 480 dp was a measuring mistake), strength 0.65, colour 0.9, change 330 ms every 600; it stays on while the page slides back up from cinema mode and the page comes lit (user, 2026-12-25) | Opus | done 2026-12-25: strength 0.593 (YouTube 0.591-0.602), change 267 ms (233-367) every 0.62 s (0.60) |
+| 32 | Cinema mode's glow: from the video's preview pictures, one long blend per 5 s, twice as bright (user, 2026-12-25) | Sonnet | doing |
 | 31 | "New" on a fresh Short in the feed's block | Opus | research: whether the website's answer says it |
 | 28 | Like / dislike on the video page (writes into the account) | Opus | decide |
 | 28b | "Remove from watch history" on history cards; Delete and Edit in an own playlist's ⋯ (all write into the account) | Opus | decide |
@@ -1326,3 +1327,28 @@ YouTube's menus: docs/yt-parity/27b-yt-menus.png. Queue and "Play on a different
 3. **Sizes**: RowHeading's `youTube` 26 sp; the name on Vy 23 sp, line 27 sp.
 4. Take out what can't show: `ShortBadge` and MediaCard's `short` (the website lists those Shorts as ordinary videos).
 Check: compile + unit tests (privacy words in both languages, owner, unknown). Opus on the phone: beside YouTube's You page; menu opens and closes; Domov and Hľadať unchanged.
+
+## 32 (spec, Opus 2026-12-25). Cinema mode's glow as YouTube's
+Measured from 21 s of cinema mode in both apps (docs/yt-parity/32-cinema-yt-over-ours.png, YouTube above). YouTube does not take it from the playing picture: it blends from one of the video's **storyboard** pictures to the next
+(this video: one per 5000 ms), so that at the time of picture k the glow is picture k's; it starts towards a scene before the scene comes. The blend takes the whole interval, on the curve
+CubicBezier(0.25, 0.1, 0.6, 1). Ours takes the playing frame every 0.6 s. The page's glow (the `sheet` piece, and what shines behind the clock on the page) is right as it is: **don't change it**.
+| | YouTube | ours now |
+|---|---|---|
+| strength over / under | 0.62 / 0.62 | 0.34 / 0.26 |
+| colour against grey | 0.95 | 1 |
+| spread of what it sees (of Glow.of: y in H, x in W) | 0.30, 0.25 | 0.16, 0.11 / 0.16 (+ 0.12 far) |
+| left on the way out at 8 36 64 92 120 147 175 203 231 259 278 dp | 1 .97 .91 .815 .675 .51 .34 .20 .09 .035 0 | |
+Build:
+1. `player/Previews.kt`: the storyboards of the last few YouTube videos (by video id, LruCache of 8). Filled in `YouTubeScraper.lookUp` from `info.previewFrames` (no request of its own). It picks the frameset with a
+   `durationPerFrame` > 0 and the smallest width of at least 80. `suspend fun at(id, index): IntArray?` gives picture index as Glow.W x Glow.H pixels: its page is loaded with the app's Coil loader (as `small()` in Backlight.kt),
+   the place in it from `Frameset.getFrameBoundsAt`. An index past the end gives the last. Pages kept decoded: at most 2.
+2. `Glow.of` gets the cinema pieces with the table's numbers; the page's `sheet` and the clock's `over` stay with today's numbers (so the clock needs its own piece from now on; name them for what they are).
+3. A light of its own for cinema mode in Backlight.kt, running **only while cinema mode is on** (`cinema` in PortraitPlayer.kt) and nothing when it isn't:
+   - with storyboards: k = position / interval; the lights of k and k + 1 (made on Dispatchers.Default, the next one ahead of time), mixed by curve((position % interval) / interval). The position is read every frame
+     (withFrameNanos, `c.currentPosition`) and only the drawing depends on it, not composition. After a seek it goes on from what is shown to the new place's in 330 ms, linear, no jump. Paused: it stands still.
+   - without (every other source, downloaded files whose video wasn't looked up, live): the playing frame on entering, then every 5 s, each blended on the same curve over 5 s.
+   - until its first light is ready the still picture's light, as now.
+4. PortraitPlayer.kt: the cinema Box and the strip behind the clock draw this light. When the picture comes to rest on the page, the strip goes from cinema's light to the page's in FADE_MS (they no longer look the same); the glow
+   around the picture stays through the slide exactly as commit 54a613a made it, and the page still comes up lit.
+5. Unit tests: picking the frameset; index and share of the blend from a position (0, 4999, 5000, past the end); strength and fall-off of the cinema pieces; the page's pieces unchanged.
+Check: compile + unit tests. Opus on the phone: both apps' cinema mode again, the slide up again, a downloaded video, a TA3 episode, gfxinfo before and after.
