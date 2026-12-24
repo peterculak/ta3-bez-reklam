@@ -137,6 +137,18 @@ plain tile.
 - Keep phones by `id`; when the same `id` answers from a new address, update its address.
 - A phone that stops answering disappears from the screen without errors (decision 3: no phone → the tab / chip is hidden).
 
+## `GET /api/stream/<id>?key=…`
+
+The episode online, when that is sharper than the download (or the download is sound only):
+`{"url": "/stream/<id>.m3u8" | "https://…", "height": 1080, "kind": "hls" | "mp4"}`, else `404 {"error":"no_stream"}`.
+Finding it can take some seconds; it is kept 20 minutes. A `url` starting with `/` is on the phone (add `?key=`): a
+playlist that has only the largest size, so the TV can't settle on a smaller one; its pieces come from the site.
+YouTube isn't offered (its downloads are 720p, its streams need the phone). The TV plays this first and the file if it
+fails or doesn't come within ~6 s.
+
+Picture addresses (`pic`) carry a version (`/pic/<id>-3`): when pictures are made differently they get new addresses,
+so a TV doesn't keep showing the old ones.
+
 ## Showing and playing (TV side)
 
 - When the tab / chip opens: ask every phone that answers `401` (`/api/pair`), showing "Potvrďte pripojenie na telefóne
