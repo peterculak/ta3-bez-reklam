@@ -21,14 +21,21 @@ object Widgets {
         if (path == nowPath && playing == nowPlaying) return
         nowPath = path
         nowPlaying = playing
-        runCatching { refresh(context) }
+        runCatching { refresh(context) }.onFailure { android.util.Log.w("Widgets", "refresh failed", it) }
     }
 
     /** Tells both widgets the list of downloads changed. Does nothing when the user has no such widget. */
     fun refresh(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val large = manager.getAppWidgetIds(ComponentName(context, LargeWidgetProvider::class.java))
-        if (large.isNotEmpty()) manager.notifyAppWidgetViewDataChanged(large, R.id.stack)
+        if (large.isNotEmpty()) {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                context.sendBroadcast(Intent(context, LargeWidgetProvider::class.java).setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, large))
+            } else {
+                @Suppress("DEPRECATION") manager.notifyAppWidgetViewDataChanged(large, R.id.stack)
+            }
+        }
         val small = manager.getAppWidgetIds(ComponentName(context, SmallWidgetProvider::class.java))
         if (small.isNotEmpty()) {
             context.sendBroadcast(Intent(context, SmallWidgetProvider::class.java).setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)

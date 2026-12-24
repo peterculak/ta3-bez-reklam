@@ -27,6 +27,20 @@ object WidgetData {
 
     /** The picture of [file], at most [w]×[h]; null when there is none. Blocking: call it only off the main thread. */
     fun picture(context: Context, file: DownloadedFile, w: Int, h: Int): Bitmap? {
+        val key = "${file.localPath}|${file.thumbnailUrl}|$w|$h"
+        synchronized(pictures) { pictures.get(key) }?.let { return it }
+        return load(context, file, w, h)?.also { synchronized(pictures) { pictures.put(key, it) } }
+    }
+
+    /**
+     * Pictures already made: the widgets are redrawn whenever play/pause changes, which must not load them again.
+     * RGB_565 halves them, so that 20 large cards stay under the launcher's limit on a widget's pictures.
+     */
+    private val pictures = object : android.util.LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+
+    private fun load(context: Context, file: DownloadedFile, w: Int, h: Int): Bitmap? {
         val fromAddress = downloadedThumbnail(file)?.let { url ->
             runCatching {
                 val loader = coil.Coil.imageLoader(context)
@@ -44,7 +58,7 @@ object WidgetData {
                 retriever.release()
             }
         }.getOrNull()
-        return bitmap?.let { scaleDown(it, w, h) }
+        return bitmap?.let { scaleDown(it, w, h) }?.let { if (it.config == Bitmap.Config.RGB_565) it else it.copy(Bitmap.Config.RGB_565, false) ?: it }
     }
 
     private fun android.graphics.drawable.Drawable.toBitmapSafe(): Bitmap? {
