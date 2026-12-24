@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.*
@@ -382,7 +383,7 @@ private fun <T> LazyListScope.rowsOf(all: List<T>, across: Int, key: (T) -> Stri
 
 /**
  * Row title; with [onMore] it gets an arrow and opens the full list. [logo] (a channel's, left of the title) is optional.
- * [youTube]: YouTube's own heading on its You page, in its condensed bold face, 24 sp, with a grey arrow.
+ * [youTube]: YouTube's own heading on its You page, in its condensed bold face, 26 sp, with a grey arrow.
  */
 @Composable
 fun RowHeading(title: String, logo: Any? = null, youTube: Boolean = false, onMore: (() -> Unit)? = null) {
@@ -399,7 +400,7 @@ fun RowHeading(title: String, logo: Any? = null, youTube: Boolean = false, onMor
             }
             Spacer(Modifier.width(8.dp))
         }
-        if (youTube) Text(title, fontFamily = com.ta3.downloader.player.TitleFace, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Yt.Light)
+        if (youTube) Text(title, fontFamily = com.ta3.downloader.player.TitleFace, fontWeight = FontWeight.Bold, fontSize = 26.sp, color = Yt.Light)
         else Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         if (onMore != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = if (youTube) Yt.Grey else MaterialTheme.colorScheme.onBackground)
     }
@@ -424,10 +425,10 @@ fun MediaCard(
     pending: Boolean = false,
     /** Stands in for a picture that isn't known, as in [PictureTile]. */
     logo: Any? = null,
-    /** YouTube's own card on its You page: a Medium title, two grey lines, a thin red progress line, and [short] for a Short. */
+    /** YouTube's own card on its You page: a Medium title, two grey lines, and a thin red progress line. */
     youTube: Boolean = false,
-    /** A Short: its mark in the length's place (with [youTube]). */
-    short: Boolean = false,
+    /** The ⋯ at the right of the title's first line (with [youTube]): it draws its own button and menu, in a 40 dp box at the corner of the text. */
+    menu: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val angle = if (jiggle != null) {
@@ -450,8 +451,7 @@ fun MediaCard(
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(line).background(if (youTube) Color(0xFFC6C3C3) else Color.Black.copy(alpha = 0.55f)))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(fraction).height(line).background(if (youTube) Yt.Red else MaterialTheme.colorScheme.primary))
             }
-            if (youTube && short) ShortBadge(Modifier.align(Alignment.BottomEnd))
-            else if (length != null) LengthBadge(length, Modifier.align(Alignment.BottomEnd))
+            if (length != null) LengthBadge(length, Modifier.align(Alignment.BottomEnd))
             if (onRemove != null) {
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(32.dp).clip(CircleShape)
@@ -461,7 +461,13 @@ fun MediaCard(
             }
         }
         Spacer(Modifier.height(if (poster) 4.dp else 6.dp))
-        if (poster) CardText(title, subtitle, 12.sp, 16.sp) else if (youTube) CardText(title, subtitle, 14.sp, 15.5.sp, youTube = true) else CardText(title, subtitle, 14.sp, 18.sp)
+        if (poster) CardText(title, subtitle, 12.sp, 16.sp)
+        else if (youTube) Box {
+            // with the ⋯ the text, grey lines too, ends 20 dp before the card's edge, as YouTube's
+            Box(Modifier.padding(end = if (menu != null) 20.dp else 0.dp)) { CardText(title, subtitle, 14.sp, 15.5.sp, youTube = true) }
+            if (menu != null) Box(Modifier.align(Alignment.TopEnd).size(40.dp)) { menu() }
+        }
+        else CardText(title, subtitle, 14.sp, 18.sp)
     }
 }
 
@@ -482,5 +488,19 @@ fun CardText(title: String, subtitle: String?, size: androidx.compose.ui.unit.Te
     Box {
         if (reserve) Box(Modifier.alpha(0f)) { lines("X\nX", sub?.let { if (youTube) "X\nX" else "X" }) }
         lines(title, sub)
+    }
+}
+
+/**
+ * The ⋯ of a YouTube card on Vy, for [MediaCard]'s `menu`: 18 dp, its right edge at the card's edge and its middle on the title's first line (15.5 sp),
+ * in a 40 dp touch area that reaches down and left. Opens [actions] as the feed's cards do.
+ */
+@Composable
+internal fun CardMore(actions: List<MenuAction>) {
+    var open by remember { mutableStateOf(false) }
+    val up = with(androidx.compose.ui.platform.LocalDensity.current) { (15.5.sp / 2).toDp() } - 9.dp
+    Box(Modifier.fillMaxSize().clickable(onClickLabel = "Ďalšie možnosti") { open = true }) {
+        Icon(androidx.compose.material.icons.Icons.Filled.MoreHoriz, "Ďalšie možnosti", tint = Yt.Light, modifier = Modifier.align(Alignment.TopEnd).offset(y = up).size(18.dp))
+        if (open) GlassMenu(true, { open = false }, actions)
     }
 }

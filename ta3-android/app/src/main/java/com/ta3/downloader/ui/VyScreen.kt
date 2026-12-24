@@ -111,6 +111,8 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
     val list = LocalScroll.current.list("vy")
     TabRunsToTop(Dest.VY, list) {}
     val days = rememberHistory(state)
+    // only download, cancel and share, as in Hľadať
+    val found = remember(vm, context) { feedActions(vm, context).let { FeedActions(it.onDownload, it.onCancel, it.onShare, null, null) } }
     val recent = remember(days) { VyHistory.newest(days, 12) }
     val density = LocalDensity.current
     val tabRise = LocalTabRise.current
@@ -138,7 +140,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         ChannelCircle(picture?.let(::Avatar), profile?.name ?: "", null, 72.dp)
                         Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                            Text(profile?.name ?: "YouTube", fontFamily = com.ta3.downloader.player.TitleFace, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(profile?.name ?: "YouTube", fontFamily = com.ta3.downloader.player.TitleFace, fontSize = 23.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             profile?.handle?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = handleInk(tint), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                     }
@@ -162,7 +164,8 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
                                 MediaCard(
                                     v.episode.thumbnailUrl, v.episode.title, v.channel, v.seen?.let { it / 100f }, 144.dp,
                                     length = v.episode.durationSeconds.takeIf { it > 0 }?.let { formatTime(it * 1000L) },
-                                    youTube = true, short = v.short
+                                    youTube = true,
+                                    menu = { CardMore(menuOf(v.episode, state.downloadedFiles.firstOrNull { it.episodeUrl == v.episode.url }, state.activeDownloads[v.episode.url], found)) }
                                 ) { Playback.playFound(context, v, recent, state.downloadedFiles) }
                             }
                         }
@@ -255,7 +258,7 @@ internal fun PlaylistRow(p: YtPlaylist, modifier: Modifier = Modifier, onClick: 
         }
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(p.title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(p.owner?.name, videos(p.count).ifBlank { null }).joinToString(" · "), fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.kind, fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

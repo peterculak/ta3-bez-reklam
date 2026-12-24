@@ -329,7 +329,7 @@ private fun logoLook(logo: Int): LogoLook {
 }
 
 @Composable
-private fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownload?, actions: FeedActions): List<MenuAction> {
+internal fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownload?, actions: FeedActions): List<MenuAction> {
     val context = LocalContext.current
     val changed by Subscriptions.changes.collectAsState()
     val sub = remember(episode.showName) { Subscriptions.of(episode.showName) }

@@ -62,8 +62,18 @@ class YtShortsPage(val shorts: List<FoundVideo>, val next: String?)
 
 class YtHistoryPage(val days: List<YtDay>, val more: (suspend () -> YtHistoryPage)?)
 
-/** A playlist in the user's library. [owner]: whose it is when they only saved it; null for their own. */
-data class YtPlaylist(val id: String, val title: String, val count: Int?, val picture: String?, val owner: YtChannelRef? = null) {
+/** A playlist in the user's library. [owner]: whose it is when they only saved it; null for their own, which say [privacy] (null when unknown). */
+data class YtPlaylist(
+    val id: String, val title: String, val count: Int?, val picture: String?, val owner: YtChannelRef? = null, val privacy: YtPrivacy? = null
+) {
+    /** The grey line under its name in the Library, as YouTube's: "Súkromné · Playlist", "<owner> · Playlist"; Watch Later and Liked only "Súkromné". */
+    val kind: String get() = when {
+        id == WATCH_LATER || id == LIKED -> YtPrivacy.PRIVATE.label
+        owner != null -> "${owner.name} · Playlist"
+        privacy != null -> "${privacy.label} · Playlist"
+        else -> "Playlist"
+    }
+
     companion object {
         const val WATCH_LATER = "WL"
         const val LIKED = "LL"
@@ -94,7 +104,11 @@ enum class YtPrivacy(val key: String, val label: String, val line: String) {
     PUBLIC("PUBLIC", "Verejné", "Ktokoľvek ho môže vyhľadať a pozrieť"),
     UNLISTED("UNLISTED", "Nezaradené", "Ktokoľvek s odkazom ho môže pozrieť"),
     PRIVATE("PRIVATE", "Súkromné", "Môžete ho pozrieť iba vy");
-    companion object { fun of(key: String): YtPrivacy = entries.firstOrNull { it.key == key } ?: PRIVATE }
+    companion object {
+        fun of(key: String): YtPrivacy = entries.firstOrNull { it.key == key } ?: PRIVATE
+        /** What a playlist's first line says, in English or Slovak ("Private", "Súkromné"); null for anything else, such as a channel's name. */
+        fun ofWord(word: String?): YtPrivacy? = entries.firstOrNull { it.key.equals(word, true) || it.label.equals(word, true) }
+    }
 }
 
 /** Which of a channel's videos: [tab] is [YouTubeChannel.tab]. */
@@ -749,7 +763,8 @@ object YouTubeLists {
                     id, when (id) { YtPlaylist.WATCH_LATER -> "Pozrieť neskôr"; YtPlaylist.LIKED -> "Páči sa mi to"; else -> title },
                     count?.value?.substringBefore(' ')?.filter(Char::isDigit)?.let { it.toIntOrNull() ?: 0 },
                     pictureIn(find(v.at("contentImage", "collectionThumbnailViewModel", "primaryThumbnail"), "image")?.get("sources")),
-                    owner = channelAt(about?.at("metadata"), first, avatar = null)
+                    owner = channelAt(about?.at("metadata"), first, avatar = null),
+                    privacy = YtPrivacy.ofWord(first)
                 )
             }
             true

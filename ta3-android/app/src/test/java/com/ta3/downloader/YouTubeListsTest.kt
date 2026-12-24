@@ -152,6 +152,18 @@ class YouTubeListsTest {
         assertTrue("a playlist isn't a video", YouTubeLists.videosIn(saved("playlists")).isEmpty())
     }
 
+    @Test fun playlistsSayWhoCanSeeThemAsYouTubeDoes() {
+        val all = YouTubeLists.playlistsIn(saved("playlists"))
+        assertEquals(listOf(YtPrivacy.PRIVATE, YtPrivacy.PRIVATE, YtPrivacy.PRIVATE, null), all.map { it.privacy })
+        assertEquals(listOf("Súkromné", "Súkromné", "Súkromné · Playlist", "Filharmónia · Playlist"), all.map { it.kind })
+        assertEquals(YtPrivacy.PUBLIC, YtPrivacy.ofWord("Public")); assertEquals(YtPrivacy.PUBLIC, YtPrivacy.ofWord("Verejné"))
+        assertEquals(YtPrivacy.UNLISTED, YtPrivacy.ofWord("Unlisted")); assertEquals(YtPrivacy.UNLISTED, YtPrivacy.ofWord("Nezaradené"))
+        assertEquals(YtPrivacy.PRIVATE, YtPrivacy.ofWord("Súkromné"))
+        assertNull(YtPrivacy.ofWord("Filharmónia")); assertNull(YtPrivacy.ofWord(null))
+        assertEquals("Verejné · Playlist", YtPlaylist("PLx", "X", null, null, privacy = YtPrivacy.PUBLIC).kind)
+        assertEquals("unknown privacy", "Playlist", YtPlaylist("PLx", "X", null, null).kind)
+    }
+
     @Test fun playlistGivesItsVideos() {
         val videos = YouTubeLists.videosIn(saved("playlist_long"))
         assertEquals(listOf("Pozreté", "Nepozreté", "Bez kanála"), videos.map { it.episode.title })
