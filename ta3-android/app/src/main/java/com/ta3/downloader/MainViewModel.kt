@@ -756,6 +756,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         com.ta3.downloader.player.Playback.playFiles(context, all, from = file, open = true)
     }
 
+    /** A video tapped on a home screen widget: [openDownloaded] of the file at [path], loading the registry first if it isn't in the state. */
+    fun openDownloadedPath(context: android.content.Context, path: String) {
+        viewModelScope.launch {
+            if (_state.value.downloadedFiles.none { it.localPath == path }) {
+                val files = downloadManager.loadRegistry()
+                _state.update { it.copy(downloadedFiles = files) }
+            }
+            val file = _state.value.downloadedFiles.firstOrNull { it.localPath == path }
+            if (file == null) android.widget.Toast.makeText(context, "Súbor sa nenašiel", android.widget.Toast.LENGTH_SHORT).show()
+            else openDownloaded(context, file)
+        }
+    }
+
     fun setDownloadsChannel(channel: String?) = _state.update { it.copy(downloadsChannel = channel) }
     fun swipeTipSeen() {
         if (!_state.value.swipeTip) return

@@ -105,7 +105,7 @@ class MainActivity : PipActivity() {
             AutoDownloadWorker.runNow(this)
         }
 
-        if (savedInstanceState == null || intent?.action !in setOf(ACTION_OPEN_PLAYER, ACTION_UPDATE)) handleIntent(intent)
+        if (savedInstanceState == null || intent?.action !in setOf(ACTION_OPEN_PLAYER, ACTION_UPDATE, ACTION_OPEN_DOWNLOAD)) handleIntent(intent)
 
         setContentView(PipFrame(this, this).apply {
             addView(ComposeView(context).apply {
@@ -135,6 +135,8 @@ class MainActivity : PipActivity() {
         const val ACTION_OPEN_PLAYER = "com.ta3.downloader.OPEN_PLAYER"
         /** The "new version is ready" notification: installs it. */
         const val ACTION_UPDATE = "com.ta3.downloader.UPDATE"
+        /** A video tapped on a home screen widget: opens its page over Stiahnuté. */
+        const val ACTION_OPEN_DOWNLOAD = "com.ta3.downloader.OPEN_DOWNLOAD"
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -151,6 +153,10 @@ class MainActivity : PipActivity() {
         }
         if (intent?.action == ACTION_OPEN_PLAYER) {
             viewModel.openPlayer()
+            return
+        }
+        if (intent?.action == ACTION_OPEN_DOWNLOAD) {
+            intent.getStringExtra(com.ta3.downloader.widget.WidgetActionActivity.EXTRA_PATH)?.let { viewModel.openDownloadedPath(this, it) }
             return
         }
         if (intent?.action == ACTION_UPDATE) {

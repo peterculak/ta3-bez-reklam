@@ -342,6 +342,7 @@ class DownloadManager(private val context: Context) {
             if (it.source == SCROLL_SOURCE && keepWhenSaved.remove(recordingKey(it.episodeUrl))) it.copy(source = "manual") else it
         }
         registryFile.writeText(gson.toJson(kept))
+        runCatching { com.ta3.downloader.widget.Widgets.refresh(context) }
     }
 
     /** Turns an episode saved by watching into a download by hand, with no fetching. False when there is none saved. */
