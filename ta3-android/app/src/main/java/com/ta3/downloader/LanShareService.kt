@@ -44,6 +44,8 @@ class LanShareService : Service() {
         override fun run() {
             val active = LanShare.busy.get() > 0 || System.currentTimeMillis() - LanShare.lastRequestAt < AWAKE_AFTER_MS
             if (active) hold() else release()
+            // the network callbacks come while a lost Wi-Fi is still listed: its address is looked at again here
+            follow()
             main.postDelayed(this, 5_000)
         }
     }
@@ -75,14 +77,17 @@ class LanShareService : Service() {
         else startForeground(NOTIF_ID, n)
     }
 
-    private fun refresh() { main.post {
+    private fun refresh() { main.post { follow() } }
+
+    /** Serves on the Wi-Fi's address as it is now, none off Wi-Fi; the notification says which. */
+    private fun follow() {
         LanShare.serve(this, LanHttp.wifiAddress(this))
         val address = LanShare.status.value.address
         if (address != shownAddress) {
             shownAddress = address
             getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(address))
         }
-    } }
+    }
 
     private fun notification(address: String?): Notification {
         val open = PendingIntent.getActivity(

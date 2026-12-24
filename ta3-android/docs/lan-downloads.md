@@ -110,7 +110,7 @@ The file. `Range` requests answer `206` with `Content-Range`; no `Range` → `20
 
 ## `GET /pic/<id>?code=…`
 
-The episode's picture as an image (`image/jpeg`; a cover taken from inside a sound file may be PNG), so the TV needs no
+The episode's picture as an image (`image/jpeg`, `image/png` or `image/webp`, as the source gave it), so the TV needs no
 internet for it. Made once on the phone: from the app's picture cache, else fetched from the internet, else the cover inside
 the file or a frame 10 s into the video. `Cache-Control: max-age=86400`. None at all → `404 {"error":"no_picture"}`: show a
 plain tile.

@@ -50,7 +50,8 @@ object LanShare {
     @Volatile var onRequest: (() -> Unit)? = null
 
     private var server: ServerSocket? = null
-    private val gson = Gson()
+    /** Nulls written out, so a TV sees `"time": null` rather than no field. */
+    private val gson = com.google.gson.GsonBuilder().serializeNulls().create()
     private val wrong = ConcurrentHashMap<String, Pair<Int, Long>>()
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -165,7 +166,7 @@ object LanShare {
                     parts.size == 2 && parts[0] == "pic" -> {
                         val pic = find(context, parts[1])?.let { picture(context, parts[1], it) }
                         if (pic == null) json(out, r.method, "404 Not Found", mapOf("error" to "no_picture"))
-                        else LanHttp.file(out, r.method, pic, r.range, "image/jpeg", listOf("Cache-Control: max-age=86400"))
+                        else LanHttp.file(out, r.method, pic, r.range, imageType(pic), listOf("Cache-Control: max-age=86400"))
                     }
                     else -> json(out, r.method, "404 Not Found", mapOf("error" to "not_found"))
                 }
@@ -246,10 +247,10 @@ object LanShare {
 
     private val picturing = ConcurrentHashMap<String, Any>()
 
-    /** [f]'s picture as a jpeg, made once: from the app's picture cache, the internet, or the file itself. */
+    /** [f]'s picture, made once: from the app's picture cache, the internet, or the file itself. */
     private fun picture(context: Context, id: String, f: DownloadedFile): File? {
         val dir = File(context.cacheDir, "lan-pics").also { it.mkdirs() }
-        val out = File(dir, "$id.jpg")
+        val out = File(dir, "$id.pic")
         if (out.length() > 0) return out
         synchronized(picturing.getOrPut(id) { Any() }) {
             if (out.length() > 0) return out
@@ -284,6 +285,17 @@ object LanShare {
             } ?: false
         } finally { r.release() }
     } catch (_: Exception) { false }
+
+    /** What the picture is by its first bytes (sites give PNG and WebP too). */
+    private fun imageType(f: File): String {
+        val b = ByteArray(12).also { f.inputStream().use { s -> s.read(it) } }
+        return when {
+            b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() -> "image/png"
+            b[0] == 'R'.code.toByte() && b[8] == 'W'.code.toByte() -> "image/webp"
+            b[0] == 'G'.code.toByte() && b[1] == 'I'.code.toByte() -> "image/gif"
+            else -> "image/jpeg"
+        }
+    }
 
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
 }
