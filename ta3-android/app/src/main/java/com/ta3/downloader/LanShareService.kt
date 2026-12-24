@@ -138,7 +138,45 @@ class LanShareService : Service() {
         }
     }
 
+    /** Povoliť / Odmietnuť tapped in the notification of a TV asking to connect. */
+    class AskAnswer : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            LanShare.answerAsk(context, intent.getBooleanExtra("allow", false))
+        }
+    }
+
     companion object {
+        private const val ASK_CHANNEL = "lan_share_ask"
+        private const val ASK_ID = 8766
+
+        /** A TV asks to connect: a heads-up notification with Povoliť / Odmietnuť, unless the app is open (it shows a dialog). */
+        fun showAsk(context: Context, ask: LanShare.Ask) {
+            if (AppVisible.isVisible) return
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(ASK_CHANNEL, "Pripojenie televízora", NotificationManager.IMPORTANCE_HIGH))
+            fun answer(allow: Boolean) = PendingIntent.getBroadcast(
+                context, if (allow) 1 else 2, Intent(context, AskAnswer::class.java).putExtra("allow", allow),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val open = PendingIntent.getActivity(
+                context, 3, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE
+            )
+            nm.notify(ASK_ID, NotificationCompat.Builder(context, ASK_CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                .setContentTitle("${ask.name} sa chce pripojiť")
+                .setContentText("Uvidí a prehrá stiahnuté epizódy z tohto telefónu.")
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setTimeoutAfter(2 * 60 * 1000L).setAutoCancel(true)
+                .setContentIntent(open)
+                .addAction(0, "Odmietnuť", answer(false))
+                .addAction(0, "Povoliť", answer(true))
+                .build())
+        }
+
+        fun cancelAsk(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ASK_ID)
+
         private const val CHANNEL = "lan_share"
         private const val NOTIF_ID = 8765
         /** How long after a TV's last request Wi-Fi and the CPU stay awake: a paused video is picked up again at once. */

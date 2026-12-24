@@ -113,6 +113,7 @@ class MainActivity : PipActivity() {
                 setContent {
                     TA3Theme {
                         DownloaderApp(viewModel = viewModel)
+                        com.ta3.downloader.ui.LanAskDialog()
                     }
                 }
             })

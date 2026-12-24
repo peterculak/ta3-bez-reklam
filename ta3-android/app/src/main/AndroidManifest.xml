@@ -77,6 +77,9 @@
             android:foregroundServiceType="connectedDevice"
             android:exported="false" />
         <receiver
+            android:name=".LanShareService$AskAnswer"
+            android:exported="false" />
+        <receiver
             android:name=".LanShareService$Restart"
             android:exported="false">
             <intent-filter>

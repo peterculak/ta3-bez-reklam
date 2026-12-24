@@ -27,14 +27,14 @@ import kotlin.concurrent.thread
 
 /**
  * The phone's downloads for the TV apps on the home Wi-Fi ("Zdieľať stiahnuté s TV"): a list, the files (they seek)
- * and their pictures, on a fixed port of the Wi-Fi address only, behind a 6-digit code typed once on each TV.
- * Nothing else of the phone can be had. The protocol is docs/lan-downloads.md; [LanShareService] keeps it running.
+ * and their pictures, on a fixed port of the Wi-Fi address only, to TVs the user allowed on the phone (a TV asks,
+ * the phone shows Povoliť / Odmietnuť). Nothing else of the phone can be had. The protocol is docs/lan-downloads.md; [LanShareService] keeps it running.
  */
 object LanShare {
     const val PORT = 8765
     const val VERSION = 1
     private const val PREFS = "lan_share"
-    /** Wrong codes one address may send in [WRONG_WINDOW_MS] before it is turned away until the window ends. */
+    /** Unknown keys one address may send in [WRONG_WINDOW_MS] before it is turned away until the window ends. */
     private const val WRONG_LIMIT = 10
     private const val WRONG_WINDOW_MS = 10 * 60 * 1000L
 
@@ -83,7 +83,7 @@ object LanShare {
         val device = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
         p.getString("id", null)?.takeIf { p.getString("id_device", null) == device }?.let { return it }
         val id = hex(ByteArray(8).also { SecureRandom().nextBytes(it) })
-        p.edit().putString("id", id).putString("id_device", device).remove("code").apply()
+        p.edit().putString("id", id).putString("id_device", device).remove("tvs").apply()
         return id
     }
 
@@ -93,17 +93,69 @@ object LanShare {
     fun defaultName(context: Context): String =
         android.provider.Settings.Global.getString(context.contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
 
-    /** The code the TVs must send; made on first use, a new one locks out every TV that had the old one. */
-    fun code(context: Context): String {
-        id(context) // a restored copy's code goes with its id
-        prefs(context).getString("code", null)?.let { return it }
-        return newCode(context)
+    // ─── Televisions the user allowed ───────────────────────────────────────────
+
+    /** A TV allowed on this phone: it sends [key] (made by the TV itself) with every request. */
+    data class Tv(val id: String, val name: String, val key: String, val at: Long)
+    /** A TV asking to be allowed, waiting for Povoliť / Odmietnuť. */
+    data class Ask(val tvId: String, val name: String, val key: String, val from: String, val at: Long)
+
+    private const val ASK_VALID_MS = 2 * 60 * 1000L
+    private const val DECLINED_MS = 2 * 60 * 1000L
+    private val _asking = MutableStateFlow<Ask?>(null)
+    /** The TV asking now; the app shows a dialog for it, otherwise a notification does. */
+    val asking: StateFlow<Ask?> = _asking
+    private val declined = ConcurrentHashMap<String, Long>()
+    private val _tvs = MutableStateFlow<List<Tv>?>(null)
+    val tvsFlow: StateFlow<List<Tv>?> = _tvs
+
+    fun tvs(context: Context): List<Tv> = _tvs.value ?: run {
+        id(context) // a restored copy loses the TVs with its id
+        val list = try {
+            com.google.gson.Gson().fromJson<List<Tv>>(prefs(context).getString("tvs", "[]"), object : com.google.gson.reflect.TypeToken<List<Tv>>() {}.type) ?: emptyList()
+        } catch (_: Exception) { emptyList() }
+        list.also { _tvs.value = it }
     }
 
-    fun newCode(context: Context): String {
-        val code = (SecureRandom().nextInt(900_000) + 100_000).toString()
-        prefs(context).edit().putString("code", code).apply()
-        return code
+    private fun saveTvs(context: Context, list: List<Tv>) {
+        prefs(context).edit().putString("tvs", com.google.gson.Gson().toJson(list)).apply()
+        _tvs.value = list
+    }
+
+    fun removeTv(context: Context, id: String) = saveTvs(context, tvs(context).filter { it.id != id })
+
+    /** The user's answer to the TV asking now. */
+    fun answerAsk(context: Context, allow: Boolean) {
+        val a = _asking.value ?: return
+        _asking.value = null
+        LanShareService.cancelAsk(context)
+        if (allow) {
+            saveTvs(context, tvs(context).filter { it.id != a.tvId } + Tv(a.tvId, a.name, a.key, System.currentTimeMillis()))
+            AppLogger.i("LanShare", "Allowed ${a.name} (${a.from})")
+        } else {
+            declined[a.tvId] = System.currentTimeMillis() + DECLINED_MS
+            AppLogger.i("LanShare", "Declined ${a.name} (${a.from})")
+        }
+    }
+
+    /** GET /api/pair?tv=&name=&key=: a TV asks to be allowed; it asks again every few seconds until it is answered. */
+    private fun pair(context: Context, r: LanHttp.Request, from: String): Pair<String, Map<String, Any>> {
+        val tv = r.query["tv"].orEmpty()
+        val key = r.query["key"].orEmpty()
+        val name = r.query["name"].orEmpty().trim().take(40).ifEmpty { "Televízor" }
+        if (!Regex("[0-9a-f]{8,64}").matches(tv) || !Regex("[0-9a-f]{32,128}").matches(key)) return "400 Bad Request" to mapOf("error" to "bad_request")
+        if (tvs(context).any { it.id == tv && it.key == key }) return "200 OK" to mapOf("status" to "ok")
+        val now = System.currentTimeMillis()
+        if ((declined[tv] ?: 0) > now) return "200 OK" to mapOf("status" to "declined")
+        synchronized(this) {
+            val cur = _asking.value?.takeIf { now - it.at < ASK_VALID_MS }
+            if (cur == null || cur.tvId == tv) {
+                val ask = Ask(tv, name, key, from, cur?.at ?: now)
+                _asking.value = ask
+                if (cur == null) { AppLogger.i("LanShare", "$name ($from) asks to connect"); LanShareService.showAsk(context, ask) }
+            }
+        }
+        return "200 OK" to mapOf("status" to "pending")
     }
 
     // ─── Server ─────────────────────────────────────────────────────────────────
@@ -158,6 +210,7 @@ object LanShare {
             r.method == "OPTIONS" -> LanHttp.head(out, "204 No Content", listOf("Access-Control-Max-Age: 86400", "Content-Length: 0"))
             r.method != "GET" && r.method != "HEAD" -> LanHttp.empty(out, "405 Method Not Allowed")
             r.path == "/api/info" -> json(out, r.method, "200 OK", info(context), noStore)
+            r.path == "/api/pair" -> pair(context, r, socket.inetAddress?.hostAddress ?: "?").let { (st, body) -> json(out, r.method, st, body, noStore) }
             parts.firstOrNull() !in setOf("api", "file", "pic") -> json(out, r.method, "404 Not Found", mapOf("error" to "not_found"))
             else -> when (val refused = refusal(context, socket, r)) {
                 null -> when {
@@ -176,23 +229,24 @@ object LanShare {
         out.flush()
     }
 
-    /** Why [r] is turned away (status, error), or null when its code is right. */
+    /** Why [r] is turned away (status, error), or null when it comes from a TV the user allowed. */
     private fun refusal(context: Context, socket: Socket, r: LanHttp.Request): Pair<String, String>? {
         val from = socket.inetAddress?.hostAddress ?: "?"
         val now = System.currentTimeMillis()
         val (count, since) = wrong[from]?.takeIf { now - it.second < WRONG_WINDOW_MS } ?: (0 to now)
         if (count >= WRONG_LIMIT) return "429 Too Many Requests" to "too_many"
-        if (r.query["code"] == code(context)) return null
-        wrong[from] = (count + 1) to since
-        AppLogger.w("LanShare", "Wrong code from $from (${count + 1})")
-        return "401 Unauthorized" to "code"
+        val key = r.query["key"]
+        if (key != null && tvs(context).any { it.key == key }) return null
+        if (key != null) wrong[from] = (count + 1) to since // no key at all is a TV that hasn't asked yet, not a guess
+        AppLogger.w("LanShare", "Not allowed: $from${if (key != null) " (${count + 1})" else ""}")
+        return "401 Unauthorized" to "pair"
     }
 
     private fun json(out: java.io.OutputStream, method: String, status: String, body: Any, more: List<String> = emptyList()) =
         LanHttp.text(out, method, status, "application/json; charset=utf-8", gson.toJson(body), more)
 
     private fun info(context: Context) = linkedMapOf(
-        "id" to id(context), "name" to name(context), "count" to shared(context).size, "version" to VERSION, "codeRequired" to true
+        "id" to id(context), "name" to name(context), "count" to shared(context).size, "version" to VERSION
     )
 
     /** The downloads a TV may have: kept ones only, not those fetched ahead of time ("Predstiahnuté"). */
@@ -247,17 +301,73 @@ object LanShare {
 
     private val picturing = ConcurrentHashMap<String, Any>()
 
-    /** [f]'s picture, made once: from the app's picture cache, the internet, or the file itself. */
+    /**
+     * [f]'s picture, made once, sharp enough for a TV: YouTube's 1280×720 one where it has it; else the stored picture
+     * when it is large; else, for a video, a frame of the file itself (720p); else the stored picture as it is, or the
+     * cover inside a sound file.
+     */
     private fun picture(context: Context, id: String, f: DownloadedFile): File? {
-        val dir = File(context.cacheDir, "lan-pics").also { it.mkdirs() }
+        val dir = File(context.cacheDir, "lan-pics2").also { it.mkdirs() }
         val out = File(dir, "$id.pic")
         if (out.length() > 0) return out
         synchronized(picturing.getOrPut(id) { Any() }) {
             if (out.length() > 0) return out
             val tmp = File(dir, "$id.tmp")
-            val got = downloadedThumbnail(f)?.let { url -> fromCoil(context, url, tmp) || fromInternet(url, tmp) } == true || fromFile(f, tmp)
+            val url = downloadedThumbnail(f)
+            var got = url != null && sharper(url).any { fromInternet(it, tmp) && widthOf(tmp) >= 1000 }
+            if (!got && url != null) got = fromCoil(context, url, tmp) || fromInternet(url, tmp)
+            if (isVideo(f) && (!got || widthOf(tmp) < SHARP_WIDTH)) {
+                val frame = File(dir, "$id.frame")
+                if (frameOf(f, frame)) { tmp.delete(); got = frame.renameTo(tmp) } else frame.delete()
+            }
+            if (!got) got = fromFile(f, tmp)
             return if (got && tmp.renameTo(out)) out else { tmp.delete(); null }
         }
+    }
+
+    /** Below this width a stored picture looks soft on a TV tile; a frame of the video is sharper. */
+    private const val SHARP_WIDTH = 900
+
+    /** Larger versions of a YouTube picture (1280×720, without the black bars of hqdefault), best first. */
+    private fun sharper(url: String): List<String> {
+        if (!url.contains("ytimg.com/vi")) return emptyList()
+        val base = url.substringBeforeLast('/')
+        return listOf("$base/maxresdefault.jpg", "$base/hq720.jpg")
+    }
+
+    private fun widthOf(f: File): Int = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        .also { android.graphics.BitmapFactory.decodeFile(f.path, it) }.outWidth
+
+    /** A frame of the video, 720p at most: a fifth of the way in, later when that one is (nearly) black. */
+    private fun frameOf(f: DownloadedFile, to: File): Boolean = try {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(f.localPath)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val times = if (ms > 0) listOf(0.2, 0.35, 0.5).map { (ms * it).toLong() * 1000 } else listOf(10_000_000L)
+            val frame = times.asSequence().mapNotNull { t ->
+                val b = if (android.os.Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 1280, 720)
+                    else r.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                b?.takeIf { brightness(it) > 0.08 } ?: run { b?.recycle(); null }
+            }.firstOrNull()
+            if (frame == null) false else {
+                to.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                frame.recycle()
+                true
+            }
+        } finally { r.release() }
+    } catch (e: Exception) { AppLogger.w("LanShare", "No frame of ${f.title}: ${e.message}"); false }
+
+    /** How light a picture is on average, 0..1. */
+    private fun brightness(b: Bitmap): Double {
+        val small = Bitmap.createScaledBitmap(b, 16, 9, true)
+        var sum = 0.0
+        for (y in 0 until 9) for (x in 0 until 16) {
+            val c = small.getPixel(x, y)
+            sum += (0.299 * ((c shr 16) and 255) + 0.587 * ((c shr 8) and 255) + 0.114 * (c and 255)) / 255
+        }
+        if (small !== b) small.recycle()
+        return sum / (16 * 9)
     }
 
     private fun fromCoil(context: Context, url: String, to: File): Boolean = try {

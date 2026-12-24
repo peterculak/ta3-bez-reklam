@@ -35,13 +35,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.LanShare
 
-/** Nastavenia's card for sharing the downloads with the TV apps: the switch, the phone's name, the code and address. */
+/** Nastavenia's card for sharing the downloads with the TV apps: the switch, the phone's name, the TVs allowed and the address. */
 @Composable
 fun LanShareCard() {
     val context = LocalContext.current
     var on by remember { mutableStateOf(LanShare.isOn(context)) }
     var name by remember { mutableStateOf(LanShare.name(context)) }
-    var code by remember { mutableStateOf(if (on) LanShare.code(context) else "") }
+    val tvsLoaded by LanShare.tvsFlow.collectAsState()
+    val tvs = tvsLoaded ?: remember { LanShare.tvs(context) }
     val status by LanShare.status.collectAsState()
     val divider = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -59,7 +60,6 @@ fun LanShareCard() {
             }
             Switch(checked = on, onCheckedChange = {
                 on = it
-                if (it) code = LanShare.code(context)
                 LanShare.setOn(context, it)
             })
         }
@@ -74,13 +74,18 @@ fun LanShareCard() {
                     )
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Kód pre TV", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                        Text(code.chunked(3).joinToString(" "), color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 24.sp, letterSpacing = 2.sp)
-                        Text("Zadáva sa raz na každom televízore.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
+                    Text("Povolené televízory", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    if (tvs.isEmpty()) Text(
+                        "Zatiaľ žiadny. Otvorte na televízore „Z telefónu“ a pripojenie tu povoľte.",
+                        color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp, end = 8.dp)
+                    )
+                    tvs.forEach { tv ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(tv.name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onBackground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = { LanShare.removeTv(context, tv.id) }) { Text("Odobrať", fontWeight = FontWeight.Bold) }
+                        }
                     }
-                    TextButton(onClick = { code = LanShare.newCode(context) }) { Text("Nový kód", fontWeight = FontWeight.Bold) }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = divider)
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -94,4 +99,19 @@ fun LanShareCard() {
             }
         }
     }
+}
+
+/** A TV asks to connect while the app is open: Povoliť / Odmietnuť (otherwise a notification asks). */
+@Composable
+fun LanAskDialog() {
+    val context = LocalContext.current
+    val ask by LanShare.asking.collectAsState()
+    val a = ask ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = {},
+        title = { Text("${a.name} sa chce pripojiť") },
+        text = { Text("Televízor uvidí a prehrá stiahnuté epizódy z tohto telefónu. Povolenie môžete neskôr odobrať v Nastaveniach.") },
+        confirmButton = { TextButton(onClick = { LanShare.answerAsk(context, true) }) { Text("Povoliť", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { LanShare.answerAsk(context, false) }) { Text("Odmietnuť") } }
+    )
 }
