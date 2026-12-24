@@ -79,6 +79,11 @@
 22b-nazivo.png 17ef594f
 22b-stiahnute.png 63f9ddc4
 22b-vy.png 8d9a8c91
+22c-domov-shorts-frames.png 83a18974
+22c-domov-stiahnute-frames.png e1c96cad
+22c-fast-stiahnute-vy-frames.png 7773202c
+22c-stiahnute-vy-frames.png a5d908f2
+22c-vy-domov-frames.png 9636334c
 6-ours-not-subscribed.png eb3e50a1
 6-ours-rule-sheet-edit.png 69d0915c
 6-ours-rule-sheet.png db37c18c

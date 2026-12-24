@@ -1012,6 +1012,7 @@ first). Save strips docs/yt-parity/22c-<from>-<to>-frames.png. Report per strip:
 (below y=200 of 1200) per frame — no frame may be darker than both the old and new page's own (no dip); (b) the header row
 (y 60–110 of 1200) of the trio's crop must not move vertically between frames; (c) the x of the trio from `uiautomator dump`
 on all five pages. Unit tests pass. Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled: stop and report.
+22c built (Sonnet): no dim, 150 ms fade + 12 dp rise, header rows counter-rise via LocalTabRise, own-button slot reserved; trio x 585/723/861 y 197 on all five pages; strips docs/yt-parity/22c-*.png.
 
 ## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
 User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's

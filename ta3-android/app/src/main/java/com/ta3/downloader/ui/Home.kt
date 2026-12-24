@@ -320,6 +320,7 @@ private fun HomeHeader(
     Text("Downloader", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
     PageButtons(com.ta3.downloader.Dest.HOME) { if (it == com.ta3.downloader.Dest.NAZIVO) onNazivo() else onChannels() }
     GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
+    Spacer(Modifier.size(48.dp))   // the place of the page's own button, so the three sit where they do on every page
     Spacer(Modifier.width(4.dp))
 }) { row ->
     item(key = ALL) { Pill("Všetko", chosen == ALL, { onChoose(ALL) }, row, glass = true) }

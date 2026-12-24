@@ -105,9 +105,10 @@ fun showCount(n: Int): String = "$n " + when (n) { 1 -> "relácia"; in 2..4 -> "
 
 /** Title row of a bottom-bar screen: big title and optional grid/list switch. */
 @Composable
-fun LibraryTitle(title: String, grid: Boolean? = null, onGrid: ((Boolean) -> Unit)? = null, onSearch: (() -> Unit)? = null, pages: Dest? = null, onPage: (Dest) -> Unit = {}) {
+fun LibraryTitle(title: String, grid: Boolean? = null, onGrid: ((Boolean) -> Unit)? = null, onSearch: (() -> Unit)? = null, pages: Dest? = null, onPage: (Dest) -> Unit = {}, reserveEnd: Boolean = false) {
+    val rise = LocalTabRise.current
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(end = 4.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().graphicsLayer { translationY = -rise() }.height(48.dp).padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -117,6 +118,7 @@ fun LibraryTitle(title: String, grid: Boolean? = null, onGrid: ((Boolean) -> Uni
         if (pages != null) PageButtons(pages, onPage)
         if (onSearch != null) GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
         if (grid != null && onGrid != null) GridToggle(grid, onGrid)
+        else if (reserveEnd) Spacer(Modifier.size(48.dp))
     }
 }
 

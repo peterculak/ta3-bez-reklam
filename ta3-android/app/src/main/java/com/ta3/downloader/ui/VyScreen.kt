@@ -91,6 +91,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
     val days = rememberHistory(state)
     val recent = remember(days) { VyHistory.newest(days, 12) }
     val density = LocalDensity.current
+    val tabRise = LocalTabRise.current
     val statusTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val refreshing = state.ytHistory.loading && state.ytHistory.days.isNotEmpty()
     val picture = profile?.picture?.let { android.net.Uri.fromFile(it).toString() }
@@ -172,7 +173,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
         }) {}
         // the top row stays; its ground comes in as the page goes up under it
         Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().drawBehind { drawRect(Yt.Page.copy(alpha = (up / (barPx / 2)).coerceIn(0f, 1f))) }
+            Modifier.align(Alignment.TopStart).fillMaxWidth().graphicsLayer { translationY = -tabRise() }.drawBehind { drawRect(Yt.Page.copy(alpha = (up / (barPx / 2)).coerceIn(0f, 1f))) }
                 .statusBarsPadding().height(48.dp).padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

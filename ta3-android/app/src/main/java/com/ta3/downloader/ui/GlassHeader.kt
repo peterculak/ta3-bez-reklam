@@ -81,7 +81,8 @@ internal fun GlassHeader(backdrop: Backdrop, lift: () -> Float, statusTop: Int, 
             .pointerInput(Unit) { detectTapGestures { } }   // what is under the glass takes no taps through it
     ) {
         Column(Modifier.requiredHeight(status + HEADER).wrapContentHeight(Alignment.Top, unbounded = true).align(Alignment.BottomStart).graphicsLayer { alpha = 1f + lift() / (size.height / 2f).coerceAtLeast(1f) }.padding(top = status)) {
-            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically, content = top)
+            val rise = LocalTabRise.current
+            Row(Modifier.fillMaxWidth().graphicsLayer { translationY = -rise() }.height(48.dp), verticalAlignment = Alignment.CenterVertically, content = top)
             val row = rememberPills()
             LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { pills(row) }
         }
