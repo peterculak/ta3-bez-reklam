@@ -102,6 +102,9 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
     val profile by YouTubeAccount.profile.collectAsState()
     var order by rememberSaveable { mutableStateOf(LibraryOrder.RECENT) }
     var filter by rememberSaveable { mutableStateOf<LibraryFilter?>(null) }
+    // read when Hudba is chosen, and again when a refresh or a changed playlist dropped the list while it is
+    val noMusic = state.ytPlaylists.music == null && state.ytPlaylists.musicError == null
+    LaunchedEffect(signedIn, filter, noMusic) { if (signedIn && filter == LibraryFilter.MUSIC && noMusic) vm.loadYtMusicPlaylists() }
     LaunchedEffect(signedIn) {
         if (!signedIn) return@LaunchedEffect
         vm.loadYtHistory(); vm.loadYtPlaylists(); vm.loadYtSubscriptions(); vm.loadYtNew()
@@ -177,7 +180,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
                     val s = state.ytPlaylists
                     // the chips stay under the heading whatever the list under them does
                     item(key = "c:library") {
-                        LibraryChips(order, filter, { order = it }, { filter = if (filter == it) null else it; if (filter == LibraryFilter.MUSIC) vm.loadYtMusicPlaylists() })
+                        LibraryChips(order, filter, { order = it }, { filter = if (filter == it) null else it })
                     }
                     val music = filter == LibraryFilter.MUSIC
                     val all = libraryOrder(if (music) s.music.orEmpty() else s.all, order)
