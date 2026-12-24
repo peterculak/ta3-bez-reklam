@@ -105,7 +105,7 @@ fun showCount(n: Int): String = "$n " + when (n) { 1 -> "relácia"; in 2..4 -> "
 
 /** Title row of a bottom-bar screen: big title and optional grid/list switch. */
 @Composable
-fun LibraryTitle(title: String, grid: Boolean? = null, onGrid: ((Boolean) -> Unit)? = null, onSearch: (() -> Unit)? = null) {
+fun LibraryTitle(title: String, grid: Boolean? = null, onGrid: ((Boolean) -> Unit)? = null, onSearch: (() -> Unit)? = null, pages: Dest? = null, onPage: (Dest) -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -114,6 +114,7 @@ fun LibraryTitle(title: String, grid: Boolean? = null, onGrid: ((Boolean) -> Uni
             title, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f).padding(vertical = 8.dp)
         )
+        if (pages != null) PageButtons(pages, onPage)
         if (onSearch != null) GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
         if (grid != null && onGrid != null) GridToggle(grid, onGrid)
     }
@@ -175,7 +176,7 @@ fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, bad
 fun ChannelsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val channels = channelsOf(state)
     Column(modifier.fillMaxSize()) {
-        LibraryTitle("Kanály", grid = state.gridView, onGrid = vm::setGridView, onSearch = { vm.goTo(Dest.SEARCH, SearchScope.CHANNELS) })
+        LibraryTitle("Kanály", grid = state.gridView, onGrid = vm::setGridView, onSearch = { vm.goTo(Dest.SEARCH, SearchScope.CHANNELS) }, pages = Dest.CHANNELS, onPage = { vm.goTo(it) })
         val scroll = LocalScroll.current
         KeepPlace(state.gridView, scroll.grid("channels"), scroll.list("channels:list"))
         GridOrList(state.gridView, Modifier.weight(1f)) { grid -> if (grid) {

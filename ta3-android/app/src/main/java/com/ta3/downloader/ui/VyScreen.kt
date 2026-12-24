@@ -188,6 +188,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
                 GlassMenu(menu, { menu = false }, listOf(MenuAction(Icons.AutoMirrored.Outlined.Logout, "Odhlásiť sa z YouTube") { vm.signOutOfYouTube() }))
             } else Text("Vy", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(start = 4.dp))
             Spacer(Modifier.weight(1f))
+            PageButtons(Dest.VY) { vm.goTo(it) }
             GlassIcon(YtIcons.Search, "Hľadať v histórii a playlistoch", size = 48.dp) { vm.goTo(Dest.SEARCH, SearchScope.VY) }
             GlassIcon(YtIcons.Settings, "Nastavenia", size = 48.dp) { vm.openSettings() }
         }

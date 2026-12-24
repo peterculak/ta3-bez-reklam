@@ -109,7 +109,7 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     // the channels that are not playing in a card get their frames from one muted player that goes round them
     if (shown) LiveSnapshots(stills) { key, address -> stills[key] = address }
     Column(pad) {
-        LibraryTitle("Naživo", grid = state.gridView, onGrid = vm::setGridView, onSearch = { vm.goTo(Dest.SEARCH, SearchScope.LIVE) })
+        LibraryTitle("Naživo", grid = state.gridView, onGrid = vm::setGridView, onSearch = { vm.goTo(Dest.SEARCH, SearchScope.LIVE) }, pages = Dest.NAZIVO, onPage = { vm.goTo(it) })
         LazyColumn(Modifier.fillMaxSize().cardsPage(cards), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
             val onStill = { key: String, address: String -> stills[key] = address }
             if (state.gridView) items(onAir.chunked(2), key = { row -> row.first().channel.key }) { row ->

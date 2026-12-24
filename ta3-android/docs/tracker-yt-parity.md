@@ -960,6 +960,7 @@ have selected state". Asked where: every page but Shorts (Domov, Naživo, Kanál
 Check: release build (clean) on the phone (ANDROID_SERIAL=1C211FDF6000D9); screenshots of the header on Domov, Naživo (Naživo lit),
 Kanály (Kanály lit), Stiahnuté, Vy → docs/yt-parity/22-*.png; Stiahnuté → Naživo icon → Kanály icon → Back lands on Domov.
 Commit on feat/yt-parity, don't push, no /flicker-check. Anything not settled here: stop and report.
+22 built (Sonnet): PageButtons on Domov, Naživo, Kanály, Stiahnuté, Vy; checked on the phone, screenshots docs/yt-parity/22-*.png, Back from Stiahnuté → Naživo → Kanály lands on Domov, no title cut.
 
 ## 21. Watched in the app = in the YouTube account's history (user, 2026-12-23)
 User: "when I use YouTube I should see what I watch in my history". Decided the same day: report each watch to the user's

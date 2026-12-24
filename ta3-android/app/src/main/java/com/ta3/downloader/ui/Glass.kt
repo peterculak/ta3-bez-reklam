@@ -1,6 +1,7 @@
 package com.ta3.downloader.ui
 
 import android.os.Build
+import com.ta3.downloader.Dest
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -141,6 +142,15 @@ fun GlassIcon(icon: ImageVector, said: String?, modifier: Modifier = Modifier, s
         modifier.size(size).clip(CircleShape).clickable(remember { MutableInteractionSource() }, GlassPress, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, said, tint = tint, modifier = Modifier.size(glyph)) }
+}
+
+/** Naživo and Kanály buttons: the open page's own one is filled (selected), the tap on it does nothing. */
+@Composable
+fun PageButtons(current: Dest, onGo: (Dest) -> Unit) {
+    val live = current == Dest.NAZIVO
+    val tv = current == Dest.CHANNELS
+    GlassIcon(if (live) YtIcons.LiveOn else YtIcons.Live, "Naživo", size = 48.dp) { if (!live) onGo(Dest.NAZIVO) }
+    GlassIcon(if (tv) YtIcons.TvOn else YtIcons.Tv, "Kanály", size = 48.dp) { if (!tv) onGo(Dest.CHANNELS) }
 }
 
 /** One line of a ⋯ menu. */

@@ -318,8 +318,7 @@ private fun HomeHeader(
     Logo(com.ta3.downloader.R.drawable.logo_ta3, 22.dp)
     Spacer(Modifier.width(8.dp))
     Text("Downloader", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
-    GlassIcon(YtIcons.Live, "Naživo", size = 48.dp, onClick = onNazivo)
-    GlassIcon(YtIcons.Tv, "Kanály", size = 48.dp, onClick = onChannels)
+    PageButtons(com.ta3.downloader.Dest.HOME) { if (it == com.ta3.downloader.Dest.NAZIVO) onNazivo() else onChannels() }
     GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
     Spacer(Modifier.width(4.dp))
 }) { row ->

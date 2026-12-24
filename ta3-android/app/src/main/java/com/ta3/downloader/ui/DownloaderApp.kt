@@ -633,7 +633,8 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                 onClearAll = { viewModel.clearAllDownloads() },
                 onChannel = viewModel::setDownloadsChannel,
                 onSwipeTipSeen = viewModel::swipeTipSeen,
-                onSearch = { viewModel.goTo(Dest.SEARCH, SearchScope.DOWNLOADS) }
+                onSearch = { viewModel.goTo(Dest.SEARCH, SearchScope.DOWNLOADS) },
+                onPage = { viewModel.goTo(it) }
             )
         }
         Dest.NAZIVO -> NazivoScreen(state, viewModel, pad)
@@ -979,6 +980,7 @@ fun DownloadsTab(
     onChannel: (String?) -> Unit,
     onSwipeTipSeen: () -> Unit,
     onSearch: () -> Unit,
+    onPage: (Dest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -1021,7 +1023,7 @@ fun DownloadsTab(
     val context = androidx.compose.ui.platform.LocalContext.current
     val bottomBar = LocalBottomBar.current
     if (allRows.isEmpty() && cachedSorted.isEmpty()) {
-        LibraryTitle("Stiahnuté", onSearch = onSearch)
+        LibraryTitle("Stiahnuté", onSearch = onSearch, pages = Dest.DOWNLOADED, onPage = onPage)
         if (!storageGranted) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { StorageAccessCard() }
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1089,7 +1091,7 @@ fun DownloadsTab(
                 .background(MaterialTheme.colorScheme.background)
                 .pointerInput(Unit) { detectTapGestures { } }
         ) {
-            LibraryTitle("Stiahnuté", onSearch = onSearch)
+            LibraryTitle("Stiahnuté", onSearch = onSearch, pages = Dest.DOWNLOADED, onPage = onPage)
             chips()
         }
     }
