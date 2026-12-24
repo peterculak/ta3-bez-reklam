@@ -40,13 +40,14 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
 | 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | done |
 | 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | doing |
-| 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, bell in the header, red progress lines, Shorts mark on Shorts | Sonnet | check: 017f5ad; the Shorts mark needs the history answer to tell a Short |
-| 27b | Vy: ⋯ on history cards and playlist rows, the rows' second line ("Private · Playlist") | Opus | research: YouTube's two menus not measured yet |
+| 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, bell in the header, red progress lines, Shorts mark on Shorts | Sonnet | check: 017f5ad seen on the phone; letters a little small, corrected in 27b. The website doesn't tell a Short among the history's videos: no mark |
+| 27b | Vy: ⋯ on history cards and playlist rows, the rows' second line ("Private · Playlist") | Sonnet | doing |
 | 28 | Like / dislike on the video page (writes into the account) | Opus | decide |
+| 28b | "Remove from watch history" on history cards; Delete and Edit in an own playlist's ⋯ (all write into the account) | Opus | decide |
 | 29 | Naživo: the row of live channels on top, the red LIVE mark also while the card plays, "24 watching". Podcasty: "Continue watching" and "Your recent shows". Feed cards: views beside the date, ♪ before a song's length | Opus | research: which of them the website's answers give |
 | 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
 | 19 | App logo (the splash is issue 26) | Opus | skipped for now (user, 2026-12-24) |
-| 26 | Splash screen exactly as YouTube's, in blue (user, 2026-12-24) | Sonnet | check |
+| 26 | Splash screen exactly as YouTube's, in blue (user, 2026-12-24) | Sonnet | done 2026-12-24: shapes and times match YouTube's (708 ms, mark's fade 110 ms); opens in 1.34 s, 0.71 s before; reopening and other starts without it |
 | 15 | Save to playlists and create playlists (real, through the sign-in) | Opus | done |
 | 16 | The glow under the video behaves like YouTube's | Sonnet | done (colour strength unsteady, see notes) |
 | 17 | Shorts never run out: YouTube's endless sequence after the tapped Short | Sonnet | done |
@@ -1310,3 +1311,16 @@ Measured on the phone on the same account (docs/yt-parity/27-yt-you.png), font s
    it opens the notices page from Vy, and Back returns to Vy.
 4–6 by one parameter of MediaCard for YouTube's look, off by default.
 Check: compile + unit tests. Opus on the phone: Vy beside YouTube's You page; Home, Hľadať and Kanály unchanged; the header fits at font scale 1.5.
+
+## 27b (spec, Opus 2026-12-24). ⋯ on Vy's history cards, the playlist rows' second line, sizes
+YouTube's menus: docs/yt-parity/27b-yt-menus.png. Queue and "Play on a different device" aren't in our app; removing, deleting and editing are issue 28b: none of them here.
+1. **⋯ on history cards**: right of the title's first line, inside the card's width: glyph MoreHoriz 18 dp in Yt.Light, its right edge at the card's right edge, its middle on the first line's middle; touch area 40 dp reaching
+   down and left without moving anything. The title's two lines then end 20 dp before the card's right edge, the grey lines too (YouTube wraps "Jacob + Katie Schwarz" and "Truelife CZ & SK" there).
+   It opens GlassMenu with the same `menuOf` (Feed.kt; make it internal) as the feed's cards, with `FeedActions` made as Search.kt l. 245 (only download, cancel, share): Pozrieť neskôr, Uložiť do playlistu, Stiahnuť (or
+   Zrušiť sťahovanie), Zdieľať. By a slot parameter of MediaCard (`menu: (@Composable () -> Unit)?`), null by default. Loading placeholder cards have none.
+2. **Playlist rows on Vy**: second line as YouTube's: Watch Later and Liked "Súkromné"; own ones "Súkromné · Playlist" (Verejné, Nezaradené by what the answer says); others' "<owner> · Playlist". The answer's first line
+   is the privacy word for own ones (YouTubeLists.playlistsIn has it as `first`): keep it in YtPlaylist as `privacy: YtPrivacy?`, read from the English and the Slovak words; the labels are those the Save sheet uses.
+   Unknown privacy: only "Playlist". PlaylistRow in Hľadať gets the same line. The count stays on the playlist's own page.
+3. **Sizes**: RowHeading's `youTube` 26 sp; the name on Vy 23 sp, line 27 sp.
+4. Take out what can't show: `ShortBadge` and MediaCard's `short` (the website lists those Shorts as ordinary videos).
+Check: compile + unit tests (privacy words in both languages, owner, unknown). Opus on the phone: beside YouTube's You page; menu opens and closes; Domov and Hľadať unchanged.
