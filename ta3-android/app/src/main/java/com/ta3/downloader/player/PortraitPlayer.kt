@@ -99,7 +99,6 @@ private const val FADE_MS = 200          // the sheet and the bottom strip fadin
 private const val FINGER_TO_PICTURE = 0.46f
 private const val SHEET_AHEAD = 1.1f
 private const val GLOW_MS = 900
-private const val PAGE_LIGHT_MS = 250    // the light behind the clock and on the sheet, once the picture is back
 /** Let go this far on the way, it goes on to cinema mode; nearer, back to the page. */
 private const val CINEMA_FROM = 0.2f
 // the picture may be pulled up to 60 px under the dark band behind the status bar (Prime)
@@ -392,18 +391,22 @@ internal fun PortraitPlayer(
     val sheetAlpha = { (1f - p.value).coerceIn(0f, 1f) }
     val onSheetAlphaNow by rememberUpdatedState(onSheetAlpha)
     LaunchedEffect(Unit) { androidx.compose.runtime.snapshotFlow { sheetAlpha() }.collect { onSheetAlphaNow(it) } }
-    val glow = animateFloatAsState(if (focused) 1f else 0f, tween(if (focused) GLOW_MS else FADE_MS, easing = LinearEasing), label = "glow")
     // the light of what plays: behind the clock, on the sheet's top, and around the picture in cinema mode
     var moving by remember { mutableStateOf<android.view.TextureView?>(null) }
     var online by remember(picture.player) { mutableStateOf<android.view.TextureView?>(null) }
     val artwork = (coming ?: c.currentMediaItem?.mediaMetadata?.artworkUri ?: emptyPicture)?.toString()
     val lightFrame = { (online?.takeIf { picture.showing } ?: moving)?.takeIf { it.isAvailable }?.getBitmap(Glow.W, Glow.H) }
     val light = rememberBacklight(artwork, live = mini?.open != false && playing && (picture.showing || c.videoSize.width > 0) && coming == null, lightFrame)
-    // on the page it is there once the picture rests in its place; pulled down, it stays until cinema mode takes over
     val resting by remember { derivedStateOf { !focused && p.value < 0.01f } }
-    var lit by remember { mutableStateOf(true) }
-    LaunchedEffect(focused, resting) { if (focused) lit = false else if (resting) lit = true }
-    val pageLight by animateFloatAsState(if (lit) 1f else 0f, tween(if (lit) PAGE_LIGHT_MS else FADE_MS, easing = LinearEasing), label = "page light")
+    // cinema mode's light stays as it is while the page is slid back up, and the page comes over it already lit; only when the
+    // picture rests does the page's light take its place, at once: they look the same there (YouTube, measured 2026-12-25)
+    var cinema by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, resting) { if (focused) cinema = true else if (resting) cinema = false }
+    val glowIn = animateFloatAsState(if (cinema) 1f else 0f, tween(if (cinema) GLOW_MS else 0, easing = LinearEasing), label = "glow")
+    val glow = { if (cinema) glowIn.value else 0f }
+    // behind the clock: goes as cinema mode comes
+    val clockOut = animateFloatAsState(if (cinema) 0f else 1f, tween(if (cinema) FADE_MS else 0, easing = LinearEasing), label = "page light")
+    val clockLight = { if (cinema) clockOut.value else 1f }
     val stripAlpha by animateFloatAsState(if (focused) 1f else 0f, tween(FADE_MS), label = "strip")
 
     val statusTop = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
@@ -469,6 +472,13 @@ internal fun PortraitPlayer(
         val landed by remember(mini) { derivedStateOf { mini != null && mini.m.value == 1f } }
         val ramp = { from: Float, width: Float -> ((p.value - from) / width).coerceIn(0f, 1f) }
 
+        // Cinema mode: the video's colours glow over and under it (under the sheet, which slides back over them)
+        if (glow() > 0f && controlsOnPage) Box(Modifier.fillMaxSize().graphicsLayer { alpha = glow() * (1f - small()) }.drawBehind {
+            val top = videoTop(); val reach = Glow.REACH.toPx()
+            light.draw(this, top - reach, reach) { it.over }
+            light.draw(this, top + videoH, reach) { it.under }
+        })
+
         // The sheet: title and episodes, sinking faster than the picture; fades away in cinema mode
         // The sheet stays built while it is faded out (cinema mode) and is only taken off the screen, so it shows
         // again on the very next frame when it comes back (building a page's sheet then cost a 55 ms frame)
@@ -486,7 +496,7 @@ internal fun PortraitPlayer(
                     .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                     .drawBehind {
                         drawRect(Color.Black)
-                        light.draw(this, 0f, Glow.SHEET_REACH.toPx(), pageLight) { it.sheet }
+                        light.draw(this, 0f, Glow.SHEET_REACH.toPx()) { it.sheet }
                     }
                     // nothing of the list under the gesture line: YouTube's strip there is black
                     .drawWithContent { drawContent(); drawRect(Color.Black, androidx.compose.ui.geometry.Offset(0f, size.height - navBottom), androidx.compose.ui.geometry.Size(size.width, navBottom.toFloat())) }
@@ -500,13 +510,6 @@ internal fun PortraitPlayer(
                 }
             }
         }
-
-        // Cinema mode: the video's colours glow over and under it
-        if (glow.value > 0f && controlsOnPage) Box(Modifier.fillMaxSize().graphicsLayer { alpha = glow.value * (1f - small()) }.drawBehind {
-            val top = videoTop(); val reach = Glow.REACH.toPx()
-            light.draw(this, top - reach, reach) { it.over }
-            light.draw(this, top + videoH, reach) { it.under }
-        })
 
         // Cinema mode: a tap on the dark screen around the picture shows or hides the controls
         if (focused && onPage) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { controlsVisible = !controlsVisible; touch() } })
@@ -627,8 +630,8 @@ internal fun PortraitPlayer(
         // the dark band behind the status bar stays on top: the picture slides under it when pulled up too far
         Box(Modifier.fillMaxWidth().height(dp(statusTop.toFloat())).graphicsLayer { alpha = if (small() == 0f) mini?.alpha?.invoke() ?: 1f else 0f }.clipToBounds().drawBehind {
             drawRect(PLAYER_BG)
-            if (focused) light.draw(this, videoTop() - Glow.REACH.toPx(), Glow.REACH.toPx(), glow.value) { it.over }
-            light.draw(this, statusTop - Glow.REACH.toPx(), Glow.REACH.toPx(), pageLight) { it.over }
+            if (cinema) light.draw(this, videoTop() - Glow.REACH.toPx(), Glow.REACH.toPx(), glow()) { it.over }
+            light.draw(this, statusTop - Glow.REACH.toPx(), Glow.REACH.toPx(), clockLight()) { it.over }
         })
 
         // they go the moment the picture leaves for the corner

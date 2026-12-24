@@ -194,7 +194,10 @@ private suspend fun small(context: Context, address: String): IntArray? = try {
         .precision(coil.size.Precision.EXACT).allowHardware(false).memoryCacheKey("glow:$address").build()
     (coil.Coil.imageLoader(context).execute(request).drawable as? BitmapDrawable)?.bitmap?.let { b ->
         withContext(Dispatchers.Default) {
-            val s = if (b.width == Glow.W && b.height == Glow.H) b else Bitmap.createScaledBitmap(b, Glow.W, Glow.H, true)
+            // a 4:3 still of YouTube's has black bars over and under the picture: left in, the light began almost black
+            val high = b.width * Glow.H / Glow.W
+            val wide = if (b.height > high) Bitmap.createBitmap(b, 0, (b.height - high) / 2, b.width, high) else b
+            val s = if (wide.width == Glow.W && wide.height == Glow.H) wide else Bitmap.createScaledBitmap(wide, Glow.W, Glow.H, true)
             IntArray(Glow.W * Glow.H).also { s.getPixels(it, 0, Glow.W, 0, 0, Glow.W, Glow.H) }
         }
     }
