@@ -40,7 +40,8 @@ touched; `/flicker-check` after UI changes; run the issue's gap flow before and 
 | 22c | Tab change: header stays still, content blends in without going dark (user) | Sonnet | check |
 | 24 | Filters over Knižnica on Vy (user, 2026-12-24: YouTube has them, ours doesn't) | Sonnet | done |
 | 25 | Every page compared with YouTube again (gap checker, all flows + explore), before anything is called finished | Opus | doing |
-| 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, ⋯ on history cards and playlist rows, bell in the header, red progress lines, Shorts mark on Shorts | Opus | research |
+| 27 | Vy, details found by 25: headings as large as YouTube's, the handle smaller and tinted, bell in the header, red progress lines, Shorts mark on Shorts | Sonnet | doing |
+| 27b | Vy: ⋯ on history cards and playlist rows, the rows' second line ("Private · Playlist") | Opus | research: YouTube's two menus not measured yet |
 | 28 | Like / dislike on the video page (writes into the account) | Opus | decide |
 | 23 | Shorts tab signed out; YouTube logo's red #FF0033 (leftovers of 12a and 10) | Sonnet | check |
 | 19 | App logo (the splash is issue 26) | Opus | skipped for now (user, 2026-12-24) |
@@ -1293,3 +1294,18 @@ Build:
 6. Unit test of `splashAt`: at 0, 67, 100, 167, 433, 700 and between two rows.
 Check: compile + unit tests. Opus: the same recording of ours beside YouTube's, frame by frame; time from the first sign to the page; opening from a widget, a link and a notification without part 2;
 opening again from recents without anything.
+
+## 27 (spec, Opus 2026-12-24). Vy's details as YouTube's You page
+Measured on the phone on the same account (docs/yt-parity/27-yt-you.png), font scale 1.5. Only VyMain changes: RowHeading, MediaCard and CardText are used on other pages, which must look as before.
+1. **Headings** (História, Knižnica, Odoberané kanály on Vy): `TitleFace` (player/WatchPage.kt, condensed bold), 24 sp, Yt.Light; the arrow after História in Yt.Grey. By a parameter of RowHeading, off by default.
+2. **Name**: TitleFace 22 sp, line 26 sp. **Handle**: 12 sp, line 16 sp, tinted: the hue of `tint` with HSV saturation 0.23 and value 0.87 (YouTube #DECAAB); without a tint, or when the tint itself is
+   grey (saturation under 0.05), Yt.Grey.
+3. **"Zobraziť kanál"**: ground = the hue of `tint` with saturation 0.155 and value 0.957 (YouTube #F4E6CE); without a tint or with a grey one, Yt.Light. One pure function for 2 and 3, with a unit test.
+4. **History cards**: title 14 sp **Medium** (now Bold), line 15.5 sp; grey line 12 sp, line 14.5 sp, up to **2** lines. All cards keep the same height (the reserve then counts 2 + 2 lines).
+5. **Progress line on them**: 2 dp high, watched part `Yt.Red`, the rest #C6C3C3 (now 3 dp, blue on black).
+6. **A Short among them** has the Shorts mark (the app's own Shorts icon, YtIcons) in white instead of its length: same pill ground and place as LengthBadge, 12 dp glyph. A Short is a video out of `YtDay.shorts`.
+   If VyHistory.newest loses that, carry it through; don't guess from the length.
+7. **Bell** in Vy's header, between PageButtons and search, only signed in: the same bell with the same badge as on Kanály → YouTube (YouTubeHome.kt l. 145). Make that one composable and use it in both;
+   it opens the notices page from Vy, and Back returns to Vy.
+4–6 by one parameter of MediaCard for YouTube's look, off by default.
+Check: compile + unit tests. Opus on the phone: Vy beside YouTube's You page; Home, Hľadať and Kanály unchanged; the header fits at font scale 1.5.
