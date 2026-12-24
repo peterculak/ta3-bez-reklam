@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- the app's own page colour (ui/theme/Theme.kt), so nothing lighter shows before the first frame -->
-    <color name="page">#00050D</color>
+    <!-- the app's own page colour (Yt.Page in ui/Glass.kt), so nothing lighter shows before the first frame -->
+    <color name="page">#0F0F0F</color>
     <style name="Theme.TA3Downloader" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/page</item>
     </style>

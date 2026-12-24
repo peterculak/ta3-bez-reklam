@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.animation.ValueAnimator
 import android.os.Bundle
+import android.view.ViewTreeObserver
+import android.view.animation.LinearInterpolator
 import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +23,7 @@ import android.provider.Settings
 import com.ta3.downloader.player.PipActivity
 import com.ta3.downloader.player.PipFrame
 import com.ta3.downloader.ui.DownloaderApp
+import com.ta3.downloader.ui.SplashLine
 import com.ta3.downloader.ui.theme.TA3Theme
 
 class MainActivity : PipActivity() {
@@ -50,6 +54,22 @@ class MainActivity : PipActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // YouTube's start in blue only when opened from the launcher; it waits for nothing, the page loads under it
+        val fromLauncher = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
+        val splash = if (fromLauncher && ValueAnimator.areAnimatorsEnabled()) SplashLine(this) else null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { view ->
+                if (splash != null) {
+                    // Android's picture of the mark fades, then our own drawing takes over from the same moment
+                    val done = Runnable { view.remove(); splash.begin() }
+                    val icon = view.iconView
+                    if (icon != null) icon.animate().alpha(0f).setDuration(120).setInterpolator(LinearInterpolator()).withEndAction(done).start() else done.run()
+                } else if (ValueAnimator.areAnimatorsEnabled()) {
+                    // any other start: the whole splash fades over the page
+                    view.animate().alpha(0f).setDuration(120).setInterpolator(LinearInterpolator()).withEndAction { view.remove() }.start()
+                } else view.remove()
+            }
+        }
         // the screen is on its way up: a download worker started from here must not race ahead of onResume into the tray
         AppVisible.isVisible = true
         enableEdgeToEdge()
@@ -108,7 +128,7 @@ class MainActivity : PipActivity() {
 
         if (savedInstanceState == null || intent?.action !in setOf(ACTION_OPEN_PLAYER, ACTION_UPDATE, ACTION_OPEN_DOWNLOAD)) handleIntent(intent)
 
-        setContentView(PipFrame(this, this).apply {
+        val frame = PipFrame(this, this).apply {
             addView(ComposeView(context).apply {
                 setContent {
                     TA3Theme {
@@ -117,6 +137,16 @@ class MainActivity : PipActivity() {
                     }
                 }
             })
+            if (splash != null) addView(splash)
+        }
+        setContentView(frame)
+        if (splash != null) frame.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                frame.viewTreeObserver.removeOnPreDrawListener(this)
+                // before Android 12 there is no picture to wait for; from it, if Android never says its picture is done, start anyway after a second
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) splash.begin() else frame.postDelayed({ splash.begin() }, 1000)
+                return true
+            }
         })
     }
 

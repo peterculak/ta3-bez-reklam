@@ -212,12 +212,13 @@ internal class PipFrame(context: Context, private val activity: PipActivity) : F
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         if (!inWindow || fullWidth == 0) { fullWidth = w; fullHeight = h }
-        getChildAt(0)?.measure(MeasureSpec.makeMeasureSpec(fullWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(fullHeight, MeasureSpec.EXACTLY))
+        // the page is the first child; anything laid over it (the start's splash) fills the same
+        for (i in 0 until childCount) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(fullWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(fullHeight, MeasureSpec.EXACTLY))
         setMeasuredDimension(w, h)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        getChildAt(0)?.layout(0, 0, fullWidth, fullHeight)
+        for (i in 0 until childCount) getChildAt(i).layout(0, 0, fullWidth, fullHeight)
         place()
     }
 
