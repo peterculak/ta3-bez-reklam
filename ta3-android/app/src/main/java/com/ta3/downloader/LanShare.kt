@@ -222,7 +222,9 @@ object LanShare {
                         else json(out, r.method, "200 OK", linkedMapOf("url" to got.url, "height" to got.height, "kind" to got.kind), noStore)
                     }
                     parts.size == 2 && parts[0] == "stream" -> {
-                        val text = onlineFound[parts[1].substringBefore('.')]?.playlist
+                        // forgotten (the app was restarted): looked up again
+                        val sid = parts[1].substringBefore('.')
+                        val text = (onlineFound[sid] ?: find(context, sid)?.let { online(context, sid, it) })?.playlist
                         if (text == null) json(out, r.method, "404 Not Found", mapOf("error" to "no_stream"))
                         else LanHttp.text(out, r.method, "200 OK", "application/vnd.apple.mpegurl", text, noStore)
                     }
