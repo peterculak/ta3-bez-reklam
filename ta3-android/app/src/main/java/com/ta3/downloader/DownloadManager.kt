@@ -56,6 +56,98 @@ class DownloadManager(private val context: Context) {
             }
         }
 
+        /** The file is sound (m4a, mp3), not a video. */
+        internal fun isSound(entry: DownloadedFile) = !entry.localPath.endsWith(".mp4", ignoreCase = true)
+
+        /** A file recovered from disk after a reinstall: the registry knows no address for it. */
+        private fun isRecovered(entry: DownloadedFile) = entry.episodeUrl.startsWith("file://")
+
+        /** The names a file of [episode] can have: sound and videos are named alike, YouTube's by their own rule. */
+        internal fun fileNamesOf(episode: Episode): Set<String> = setOf(
+            safeFileTitle(episode.title), youtubeFileName(episode.title, episode.url), "${youtubeFileName(episode.title, episode.url)}_${youtubeId(episode.url)}"
+        )
+
+        /** File-name form of a title, shared by every downloader so a file can be matched back to its episode. */
+        internal fun safeFileTitle(title: String) = title
+            .replace(Regex("[^a-zA-Z0-9áäčďéíľĺňóôŕšťúýžÁÄČĎÉÍĽĹŇÓÔŔŠŤÚÝŽ ._-]"), "")
+            .trim().replace(" ", "_").take(80)
+
+        /** A download as the episode it is of. */
+        internal fun episodeOf(entry: DownloadedFile) =
+            Episode(title = entry.title, date = entry.date, time = entry.time.orEmpty(), url = entry.episodeUrl, showName = entry.showName, thumbnailUrl = entry.thumbnailUrl)
+
+        /**
+         * A recovered file is an episode's sound only when it is an m4a (what a video's source saves as sound; an mp3 is a
+         * podcast of its own, as .týždeň's) of the same show and name.
+         */
+        private fun sameRecovered(sound: DownloadedFile, show: String, names: Set<String>) =
+            sound.localPath.endsWith(".m4a", ignoreCase = true) && sound.showName == show && File(sound.localPath).nameWithoutExtension in names
+
+        /** The sound copy of [episode] in [registry]: saved under its address, or recovered from disk by show and file name. */
+        internal fun soundCopyOf(registry: List<DownloadedFile>, episode: Episode): DownloadedFile? {
+            val key = recordingKey(episode.url)
+            val names = fileNamesOf(episode)
+            return registry.firstOrNull { isSound(it) && recordingKey(it.episodeUrl) == key }
+                ?: registry.firstOrNull { isSound(it) && isRecovered(it) && sameRecovered(it, episode.showName, names) }
+        }
+
+        /** The sound copy a recovered file is of [episode], for matching a feed's episode with it. */
+        internal fun recoveredCopyOf(registry: List<DownloadedFile>, episode: Episode): DownloadedFile? {
+            val names = fileNamesOf(episode)
+            return registry.firstOrNull { isSound(it) && isRecovered(it) && sameRecovered(it, episode.showName, names) }
+        }
+
+        /**
+         * The sound copies that [video] replaces: of the same recording, or recovered from disk (on either side) with the same
+         * show and file name. Another address with the same name is another thing, as .týždeň's mp3 and its YouTube video.
+         */
+        internal fun soundCopiesOf(registry: List<DownloadedFile>, video: DownloadedFile): List<DownloadedFile> {
+            val key = recordingKey(video.episodeUrl)
+            val names = setOf(File(video.localPath).nameWithoutExtension)
+            return registry.filter { s ->
+                s.localPath != video.localPath && isSound(s) &&
+                    (recordingKey(s.episodeUrl) == key || (isRecovered(s) || isRecovered(video)) && sameRecovered(s, video.showName, names))
+            }
+        }
+
+        /** The sound copies in [registry] whose episode has its video there too: nothing is lost by removing them. */
+        internal fun supersededSound(registry: List<DownloadedFile>): List<DownloadedFile> {
+            val videos = registry.filter { !isSound(it) }
+            return registry.filter { s -> isSound(s) && videos.any { v -> soundCopiesOf(listOf(s), v).isNotEmpty() } }
+        }
+
+        /** The source a video keeps from the sound copies it replaces: one made by hand stays so, one of unknown origin stays kept. */
+        internal fun inheritedSource(replaced: List<DownloadedFile>, own: String?): String? = when {
+            replaced.any { it.source == "manual" } -> "manual"
+            replaced.any { it.source == null } -> null
+            else -> own
+        }
+
+        /** The first day whose sound-only downloads get their video: as far back as videos are kept, at most [AutoDownloadWorker.MAX_CATCH_UP_DAYS]. */
+        internal fun upgradeSince(today: String, autoDelete: Boolean, videoDays: Int): String {
+            val days = if (autoDelete) videoDays.coerceIn(0, AutoDownloadWorker.MAX_CATCH_UP_DAYS) else AutoDownloadWorker.MAX_CATCH_UP_DAYS
+            return java.time.LocalDate.parse(today).minusDays(days.toLong()).toString()
+        }
+
+        /**
+         * Whether [sound], a sound-only download of [episode] (its own, or the feed's when it is a recovered file), should get its
+         * video now. Reads nothing from the phone: [hasPicture] says whether the episode can have one, [noVideo] and [deleted] are
+         * keys of episodes that have none or were removed.
+         */
+        internal fun shouldUpgrade(
+            sound: DownloadedFile, episode: Episode, registry: List<DownloadedFile>, since: String, today: String,
+            hasPicture: Boolean, noVideo: Set<String>, deleted: Set<String>
+        ): Boolean {
+            if (!isSound(sound)) return false
+            // chosen as sound by hand: left alone
+            if (!(sound.source == null || sound.source == "auto" || sound.wantsVideo == true)) return false
+            if (episode.date < since || episode.date > today) return false
+            if (!hasPicture) return false
+            val key = recordingKey(episode.url)
+            if (key in noVideo || key in deleted) return false
+            return !hasVideoIn(registry, episode, File(sound.localPath).nameWithoutExtension)
+        }
+
         /** After how many days an automatic download goes. */
         internal fun daysToKeep(entry: DownloadedFile, days: Int, videoDays: Int): Int =
             if (entry.localPath.endsWith(".mp4", ignoreCase = true)) videoDays else days
@@ -136,6 +228,10 @@ class DownloadManager(private val context: Context) {
      */
     private val deletedUrlsFile: File
         get() = File(context.filesDir, "deleted_episode_urls.json")
+
+    /** Episodes (by [recordingKey]) that were asked for as a video and have none: their sound copy isn't tried again and again. */
+    private val noVideoFile: File
+        get() = File(context.filesDir, "no_video_episodes.json")
 
     private fun showDownloadDir(channel: ShowChannel, showName: String): File {
         val base = downloadsDir()
@@ -358,11 +454,6 @@ class DownloadManager(private val context: Context) {
 
     /** The episode is still being saved by watching: keep it as one made by hand once it is in the registry. */
     fun keepWhenSaved(episodeUrl: String) { keepWhenSaved.add(recordingKey(episodeUrl)) }
-
-    /** File-name form of a title, shared by every downloader so a file can be matched back to its episode. */
-    private fun safeFileTitle(title: String) = title
-        .replace(Regex("[^a-zA-Z0-9áäčďéíľĺňóôŕšťúýžÁÄČĎÉÍĽĹŇÓÔŔŠŤÚÝŽ ._-]"), "")
-        .trim().replace(" ", "_").take(80)
 
     /**
      * True if the episode is registered by URL, or a file with its name already exists for the show
@@ -595,6 +686,20 @@ class DownloadManager(private val context: Context) {
     }
 
 
+    /** The episodes that have no video to give (see [noVideoFile]). */
+    suspend fun loadNoVideo(): Set<String> = withContext(Dispatchers.IO) {
+        registryMutex.withLock { loadNoVideoInternal() }
+    }
+
+    private fun loadNoVideoInternal(): Set<String> = try {
+        if (!noVideoFile.exists()) emptySet()
+        else gson.fromJson<Set<String>>(noVideoFile.readText(), object : TypeToken<Set<String>>() {}.type) ?: emptySet()
+    } catch (e: Exception) { emptySet() }
+
+    private suspend fun rememberNoVideo(episodeUrl: String) = withContext(Dispatchers.IO) {
+        registryMutex.withLock { noVideoFile.writeText(gson.toJson(loadNoVideoInternal() + recordingKey(episodeUrl))) }
+    }
+
     /** Delete every downloaded file and clear the registry. Useful for testing. */
     suspend fun clearAllDownloads() = withContext(Dispatchers.IO) {
         registryMutex.withLock {
@@ -661,7 +766,7 @@ class DownloadManager(private val context: Context) {
         pendingRegistryFile.writeText(gson.toJson(list))
     }
 
-    suspend fun markPending(episode: Episode, directUrl: String? = null, source: String? = null, video: Boolean = false) = withContext(Dispatchers.IO) {
+    suspend fun markPending(episode: Episode, directUrl: String? = null, source: String? = null, video: Boolean = false, wantsVideo: Boolean = false) = withContext(Dispatchers.IO) {
         registryMutex.withLock {
             val list = loadPendingDownloadsInternal().toMutableList()
             val existing = list.find { it.episodeUrl == episode.url }
@@ -672,7 +777,8 @@ class DownloadManager(private val context: Context) {
                     directUrl = directUrl ?: existing.directUrl,
                     source = source ?: existing.source,
                     video = video,
-                    thumbnailUrl = episode.thumbnailUrl ?: existing.thumbnailUrl
+                    thumbnailUrl = episode.thumbnailUrl ?: existing.thumbnailUrl,
+                    wantsVideo = wantsVideo || existing.wantsVideo
                 ))
             } else {
                 list.add(PendingDownload(
@@ -685,7 +791,8 @@ class DownloadManager(private val context: Context) {
                     attemptCount = 1,
                     source = source,
                     video = video,
-                    thumbnailUrl = episode.thumbnailUrl
+                    thumbnailUrl = episode.thumbnailUrl,
+                    wantsVideo = wantsVideo
                 ))
             }
             savePendingDownloadsInternal(list)
@@ -730,20 +837,83 @@ class DownloadManager(private val context: Context) {
 
     // ─── Downloading ───────────────────────────────────────────────────────────
 
+    /** A video was asked for as the sound copy's upgrade, and the source has none. */
+    private class NothingToUpgrade : Exception("No video to save")
+
     /**
      * Downloads an episode of any source, as a [video] (only on Wi-Fi: throws [NoWifiException] without, and carries on
      * from there next time) or as sound. A source without pictures, or whose video can't be read, gives sound.
+     * A [video] of an episode that is saved as sound already replaces that sound once it is complete, and until then the
+     * sound stays as it was; a source without a video leaves the sound and is remembered ([loadNoVideo]).
      */
     suspend fun fetch(
         episode: Episode, directUrl: String?, source: String?, video: Boolean, onProgress: (Float) -> Unit
     ): DownloadedFile = underWay.getOrPut(episode.url) { kotlinx.coroutines.sync.Mutex() }.withLock {
+        val before = loadRegistry()
+        val existing = before.find { it.episodeUrl == episode.url }
+        val sound = if (video) existing?.takeIf { isSound(it) } ?: soundCopyOf(before, episode) else null
+        val upgrading = sound != null && !hasVideoIn(before, episode, File(sound.localPath).nameWithoutExtension)
         // another download of it has just finished
-        loadRegistry().find { it.episodeUrl == episode.url }?.let { return@withLock it }
-        when {
-            directUrl != null && !Joj24Scraper.isJoj24Url(episode.url) -> downloadDirectMp4(episode, directUrl, source, onProgress)
-            PlayResolver.isYoutube(episode) && video -> downloadYouTubeVideo(episode, source, onProgress)
-            PlayResolver.isYoutube(episode) -> downloadYouTubeAudio(episode, source, onProgress)
-            else -> download(episode, source, directUrl, video, onProgress)
+        if (existing != null && !upgrading) return@withLock existing
+        // JOJ24's registry entries know their address only: the article names the video
+        val direct = directUrl ?: if (video && Joj24Scraper.isJoj24Url(episode.url)) Joj24Scraper.videoOf(episode.url, episode.showName) else null
+        val file = try {
+            when {
+                direct != null && !Joj24Scraper.isJoj24Url(episode.url) -> downloadDirectMp4(episode, direct, source, onProgress)
+                PlayResolver.isYoutube(episode) && video -> downloadYouTubeVideo(episode, source, onProgress)
+                PlayResolver.isYoutube(episode) -> downloadYouTubeAudio(episode, source, onProgress)
+                else -> download(episode, source, direct, video, upgrading, onProgress)
+            }
+        } catch (e: NothingToUpgrade) {
+            AppLogger.i(TAG, "No video to give, the sound stays: ${episode.title}")
+            rememberNoVideo(episode.url)
+            return@withLock sound!!
+        }
+        if (isSound(file)) file else retireSoundCopies(before, file)
+    }
+
+    /**
+     * A video is registered: the sound copies of its episode go (files and entries, no tombstone). One that plays now stays
+     * until [removeSupersededSound] finds it free. The video keeps the origin of what it replaces ([inheritedSource]).
+     */
+    private suspend fun retireSoundCopies(before: List<DownloadedFile>, video: DownloadedFile): DownloadedFile = withContext(Dispatchers.IO) {
+        registryMutex.withLock {
+            val replaced = soundCopiesOf(before, video)
+            if (replaced.isEmpty()) return@withLock video
+            replaced.forEach { com.ta3.downloader.player.PlaybackPositions.carryOver(context, it.localPath, video.localPath) }
+            val gone = replaced.filter { !isPlayingNow(it.localPath) }.onEach { deletePhysicalFile(it.localPath) }.map { it.localPath }.toSet()
+            val source = inheritedSource(replaced, video.source)
+            saveRegistryInternal(loadRegistryInternal().filter { it.localPath !in gone }.map { if (it.localPath == video.localPath) it.copy(source = source) else it })
+            video.copy(source = source)
+        }
+    }
+
+    /** What the player has open now: its file must not vanish under it. */
+    private fun isPlayingNow(path: String) = com.ta3.downloader.player.Playback.nowPlaying.value?.id == File(path).absolutePath
+
+    /** Removes the sound copies whose episode has its video registered too: what a playing one kept back. Returns how many went. */
+    suspend fun removeSupersededSound(): Int = withContext(Dispatchers.IO) {
+        registryMutex.withLock {
+            val registry = loadRegistryInternal()
+            val gone = supersededSound(registry).filter { !isPlayingNow(it.localPath) }
+            if (gone.isEmpty()) return@withLock 0
+            gone.forEach { s ->
+                registry.firstOrNull { !isSound(it) && soundCopiesOf(listOf(s), it).isNotEmpty() }
+                    ?.let { com.ta3.downloader.player.PlaybackPositions.carryOver(context, s.localPath, it.localPath) }
+                deletePhysicalFile(s.localPath)
+            }
+            val paths = gone.map { it.localPath }.toSet()
+            saveRegistryInternal(registry.filter { it.localPath !in paths })
+            gone.size
+        }
+    }
+
+    /** A video was wanted but [episodeUrl] was saved as sound: it gets the video when there is Wi-Fi (see [DownloadedFile.wantsVideo]). */
+    suspend fun markWantsVideo(episodeUrl: String) = withContext(Dispatchers.IO) {
+        registryMutex.withLock {
+            val registry = loadRegistryInternal()
+            if (registry.none { it.episodeUrl == episodeUrl && isSound(it) && it.wantsVideo != true }) return@withLock
+            saveRegistryInternal(registry.map { if (it.episodeUrl == episodeUrl && isSound(it)) it.copy(wantsVideo = true) else it })
         }
     }
 
@@ -777,6 +947,7 @@ class DownloadManager(private val context: Context) {
         source: String?,
         directUrl: String?,
         video: Boolean,
+        upgrading: Boolean,
         onProgress: (Float) -> Unit
     ): DownloadedFile = withContext(Dispatchers.IO) {
         onProgress(0f)
@@ -811,6 +982,8 @@ class DownloadManager(private val context: Context) {
             if (isJoj24) Pieces.sizeOf(m3u8Url, net.http).let { VideoParts(Pieces.ofBytes(m3u8Url, it), null, "mp4-$it", 0.0) }
             else Hls.video(m3u8Url, VIDEO_HEIGHT, net.http)
         } else null
+        // the sound copy is in the place of the sound this would save: it stays
+        if (video && parts == null && upgrading) throw NothingToUpgrade()
         if (video && parts == null) AppLogger.i(TAG, "No video to save, only sound: ${episode.title}")
         val ext = if (parts != null) "mp4" else if (isMp3) "mp3" else "m4a"
         val fileName = "${safeTitle}.$ext"

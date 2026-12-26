@@ -55,6 +55,18 @@ class PersistedFormatTest {
     }
 
     @Test
+    fun registriesWithoutWantsVideoLoadAndTheFlagRoundTrips() {
+        val list = registry(legacyRegistry)
+        assertNull(list[0].wantsVideo)
+        val flagged = list[0].copy(wantsVideo = true)
+        val written = gson.toJson(listOf(flagged, list[1]))
+        assertTrue(JsonParser.parseString(written).asJsonArray[0].asJsonObject.get("wantsVideo").asBoolean)
+        assertEquals(listOf(true, null), registry(written).map { it.wantsVideo })
+        val pending = gson.fromJson<List<PendingDownload>>("""[{"a":"u","b":"t","c":"2026-12-05","e":"show"}]""", object : TypeToken<List<PendingDownload>>() {}.type).single()
+        assertEquals(false, pending.wantsVideo)
+    }
+
+    @Test
     fun mixedOldAndNewEntriesInOneFileLoad() {
         val mixed = """[{"a":"u1","b":"t1","c":"d","d":"s","e":"/p1","f":1,"g":2},
                         {"episodeUrl":"u2","title":"t2","date":"d","showName":"s","localPath":"/p2","fileSizeBytes":3,"downloadedAt":4}]"""

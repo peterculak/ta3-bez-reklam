@@ -61,5 +61,18 @@ object PlaybackPositions {
         return hiddenAt > 0 && hiddenAt >= savedAt(context, path)
     }
 
+    /** The file at [from] is replaced by [to] (a sound copy by its video): it goes on where the old one was left, unless [to] was played since. */
+    fun carryOver(context: Context, from: String, to: String) {
+        val p = prefs(context)
+        if (from == to || p.contains(to) && savedAt(context, to) >= savedAt(context, from)) return
+        val done = isFinished(context, from)
+        if (!p.contains(from) && !done) return
+        p.edit().apply {
+            if (done) { remove(to); putBoolean("done:$to", true) } else { putLong(to, resumeAt(context, from)); remove("done:$to") }
+            for (k in listOf("at:", "dur:", "hidden:")) if (p.contains("$k$from")) putLong("$k$to", p.getLong("$k$from", 0L)) else remove("$k$to")
+        }.apply()
+        _changes.value++
+    }
+
     fun isFinished(context: Context, path: String): Boolean = prefs(context).getBoolean("done:$path", false)
 }

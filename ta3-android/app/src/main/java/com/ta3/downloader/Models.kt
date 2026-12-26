@@ -89,7 +89,9 @@ data class DownloadedFile(
     /** Artist/album/cover the file was last tagged with (see MusicLibrary.Placement.key); null = not yet. */
     @field:SerializedName("coverKey") val coverKey: String? = null,
     /** Broadcast time "HH:MM" when the source gives one (TA3, JOJ24, STVR, .týždeň); null otherwise or for older entries until backfilled. */
-    @field:SerializedName("time") val time: String? = null
+    @field:SerializedName("time") val time: String? = null,
+    /** True when a video was wanted but this was saved as sound for lack of Wi-Fi: it gets its video when there is one. null for older entries. */
+    @field:SerializedName("wantsVideo") val wantsVideo: Boolean? = null
 )
 
 data class PendingDownload(
@@ -106,7 +108,9 @@ data class PendingDownload(
     /** True when it is downloaded as a video: such a one waits for Wi-Fi. */
     @field:SerializedName("video") val video: Boolean = false,
     /** Picture of the episode, carried over to the finished download. */
-    @field:SerializedName("thumbnailUrl") val thumbnailUrl: String? = null
+    @field:SerializedName("thumbnailUrl") val thumbnailUrl: String? = null,
+    /** A video was wanted but this one is saved as sound for now (see [DownloadedFile.wantsVideo]). */
+    @field:SerializedName("wantsVideo") val wantsVideo: Boolean = false
 ) {
     fun episode() = Episode(title = title, date = date, time = time, url = episodeUrl, showName = showName, thumbnailUrl = thumbnailUrl)
 }
@@ -132,7 +136,9 @@ data class ActiveDownload(
     val errorMessage: String? = null,
     val listed: Boolean = true,
     val failureSeen: Boolean = false,
-    val startedAt: Long = System.currentTimeMillis()
+    val startedAt: Long = System.currentTimeMillis(),
+    /** The video of an episode that is downloaded as sound already: it has no row of its own, the sound stays in its place meanwhile. */
+    val upgrade: Boolean = false
 ) {
     val running get() = status == DownloadStatus.RESOLVING || status == DownloadStatus.DOWNLOADING
 

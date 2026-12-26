@@ -634,6 +634,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             onAutoDeleteDaysChange = { viewModel.setAutoDeleteDays(it) },
             onAutoDeleteVideoDaysChange = { viewModel.setAutoDeleteVideoDays(it) },
             onAutoVideoToggle = { viewModel.setAutoDownloadVideo(it) },
+            onVideoOnMobileToggle = { viewModel.setVideoOnMobile(it) },
             onKeepYouTubeToggle = { viewModel.setKeepYoutubeDownloads(it) },
             onMinVideoDurationChange = { show, minutes -> viewModel.setShowMinDuration(show, minutes) },
             onManualCleanup = {

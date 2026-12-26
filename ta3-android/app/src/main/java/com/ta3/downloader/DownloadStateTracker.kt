@@ -33,14 +33,14 @@ object DownloadStateTracker {
     /** Whether it is downloading now (a failed one is not). */
     fun isRunning(episodeUrl: String): Boolean = _activeDownloads.value[episodeUrl]?.running == true
 
-    fun addDownload(episode: Episode, source: String?, directUrl: String? = episode.directUrl, video: Boolean = false) {
+    fun addDownload(episode: Episode, source: String?, directUrl: String? = episode.directUrl, video: Boolean = false, upgrade: Boolean = false) {
         _activeDownloads.update { current ->
             val before = current[episode.url]
             if (before?.running == true) return@update current
             current + (episode.url to ActiveDownload(
                 episode, source, directUrl, video, before?.takeIf { it.status == DownloadStatus.WAITING }?.progress ?: 0f, DownloadStatus.RESOLVING,
                 // an automatic one shows once something downloads: many only find that there is no video yet
-                listed = source != "auto" || before?.listed == true
+                listed = !upgrade && (source != "auto" || before?.listed == true), upgrade = upgrade
             ))
         }
     }
@@ -59,7 +59,7 @@ object DownloadStateTracker {
             // 0 is reported before the video's page is even looked at
             if (status == DownloadStatus.DOWNLOADING && progress <= 0f) return@update current
             // pieces fetched side by side can report out of order
-            current + (episodeUrl to was.copy(progress = maxOf(was.progress, progress), status = status, listed = true))
+            current + (episodeUrl to was.copy(progress = maxOf(was.progress, progress), status = status, listed = !was.upgrade))
         }
     }
 
@@ -75,7 +75,7 @@ object DownloadStateTracker {
     fun updateError(episodeUrl: String, errorMessage: String?) {
         _activeDownloads.update { current ->
             val was = current[episodeUrl] ?: return@update current
-            current + (episodeUrl to was.copy(status = DownloadStatus.FAILED, errorMessage = errorMessage, listed = true))
+            current + (episodeUrl to was.copy(status = DownloadStatus.FAILED, errorMessage = errorMessage, listed = !was.upgrade))
         }
     }
 
@@ -93,7 +93,7 @@ object DownloadStateTracker {
     fun waitForWifi(episodeUrl: String) {
         _activeDownloads.update { current ->
             val was = current[episodeUrl] ?: return@update current
-            current + (episodeUrl to was.copy(status = DownloadStatus.WAITING, listed = true))
+            current + (episodeUrl to was.copy(status = DownloadStatus.WAITING, listed = !was.upgrade))
         }
     }
 

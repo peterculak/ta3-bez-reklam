@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -93,12 +94,16 @@ class AutoDownloadWorker(
             // many actually run at once, or a single run spawns dozens of simultaneous FFmpeg downloads.
             val downloadGate = Semaphore(3)
             val taken = mutableSetOf<String>()
-            fun fetch(episode: Episode, name: String, directUrl: String? = null, source: String? = "auto", video: Boolean = false) {
+            fun fetch(
+                episode: Episode, name: String, directUrl: String? = null, source: String? = "auto", video: Boolean = false,
+                wantsVideo: Boolean = false, upgrade: Boolean = false
+            ) {
                 if (DownloadStateTracker.isRunning(episode.url) || !taken.add(DownloadManager.recordingKey(episode.url))) return
                 // known before it starts, so that it can be cancelled from its first moment
                 val job = launch(start = CoroutineStart.LAZY) {
                     downloadGate.withPermit {
-                        if (download(episode, directUrl, source, video)) {
+                        // a video for sound that is there already is not a new episode: it isn't announced
+                        if (download(episode, directUrl, source, video, wantsVideo, upgrade) && !upgrade) {
                             synchronized(downloaded) { if (name !in downloaded) downloaded.add(name) }
                         }
                     }
@@ -117,6 +122,15 @@ class AutoDownloadWorker(
             val pending = downloadManager.loadPendingDownloads()
             val pendingUrls = pending.map { DownloadManager.recordingKey(it.episodeUrl) }.toSet()
             val videosSince = videosSince(today)
+
+            // Sound-only downloads get their video when the picture may be fetched now (see DownloadManager.shouldUpgrade)
+            val registry = downloadManager.loadRegistry()
+            val upgradeOk = settings.autoDownloadVideo && OnWifi.isThere(applicationContext) && downloadManager.hasRoomForVideo()
+            val upgradesSince = DownloadManager.upgradeSince(today, settings.autoDeleteEnabled, settings.autoDeleteVideoDays)
+            val noVideo = downloadManager.loadNoVideo()
+            fun wantsUpgrade(sound: DownloadedFile, episode: Episode) = DownloadManager.shouldUpgrade(
+                sound, episode, registry, upgradesSince, today, PlayResolver.hasPicture(episode), noVideo, deletedUrls
+            )
             for (p in pending) {
                 if (!DownloadManager.shouldRetryPending(p, dates, videosSince)) {
                     // asked for by the user and out of attempts: its row stays, to be tried again or removed by hand
@@ -129,13 +143,28 @@ class AutoDownloadWorker(
                 
                 // started in the app and still on its way
                 if (DownloadStateTracker.isRunning(p.episodeUrl)) continue
+                // an interrupted upgrade goes on: the sound copy is there on purpose, and the video is what is missing
+                val sound = if (p.video && (p.source == "auto" || p.source == null)) DownloadManager.soundCopyOf(registry, p.episode()) else null
+                if (sound != null && !DownloadManager.hasVideoIn(registry, p.episode(), File(sound.localPath).nameWithoutExtension)) {
+                    if (!settings.autoDownloadVideo || p.attemptCount >= DownloadManager.MAX_MANUAL_ATTEMPTS) {
+                        downloadManager.clearPending(p.episodeUrl)
+                        DownloadStateTracker.removeDownload(p.episodeUrl)
+                    } else if (upgradeOk) fetch(p.episode(), p.showName, p.directUrl, "auto", true, upgrade = true)
+                    continue
+                }
                 // already on disk (e.g. the registry was lost in a reinstall): drop the pending retry, don't refetch
                 if (downloadManager.isDownloaded(p.episode())) {
                     downloadManager.clearPending(p.episodeUrl)
                     DownloadStateTracker.removeDownload(p.episodeUrl)
                     continue
                 }
-                fetch(p.episode(), p.showName, p.directUrl, p.source, p.video)
+                fetch(p.episode(), p.showName, p.directUrl, p.source, p.video, p.wantsVideo)
+            }
+
+            if (upgradeOk) for (entry in registry) {
+                if (!entry.episodeUrl.startsWith("http")) continue
+                val episode = DownloadManager.episodeOf(entry)
+                if (wantsUpgrade(entry, episode)) fetch(episode, entry.showName, null, "auto", true, upgrade = true)
             }
 
             for ((channel, show) in enabledShows) {
@@ -168,6 +197,12 @@ class AutoDownloadWorker(
                     }
                     val pictured = try { channel.withPictures(wanted) } catch (e: Exception) { wanted }
                     for (episode in pictured) fetch(episode, show.displayName)
+                    // an episode whose only copy is a sound file recovered from disk: it has no address in the registry, the list gives it
+                    if (upgradeOk) {
+                        val recovered = episodes.filter { e -> DownloadManager.recoveredCopyOf(registry, e)?.let { wantsUpgrade(it, e) } == true }
+                        val pics = try { channel.withPictures(recovered) } catch (e: Exception) { recovered }
+                        for (episode in pics) fetch(episode, show.displayName, episode.directUrl, "auto", true, upgrade = true)
+                    }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch ${channel.label} ${show.displayName}: ${e.message}")
                     fetchFailed.set(true)
@@ -207,6 +242,11 @@ class AutoDownloadWorker(
                         // website channels (joj24) carry a plain MP4
                         fetch(episode, channel.displayName, episode.directUrl)
                     }
+                    if (upgradeOk) for (episode in episodes) {
+                        if (DownloadManager.recoveredCopyOf(registry, episode)?.let { wantsUpgrade(it, episode) } == true) {
+                            fetch(episode, channel.displayName, episode.directUrl, "auto", true, upgrade = true)
+                        }
+                    }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch YouTube ${channel.displayName}: ${e.message}")
                     fetchFailed.set(true)
@@ -222,7 +262,10 @@ class AutoDownloadWorker(
         // even if the app is not running.
         val left = downloadManager.loadPendingDownloads()
         val stillPending = left.any { it.date in runDates && DownloadManager.shouldRetryPending(it, runDates) }
-        if (left.any { it.video }) scheduleVideosOnWifi(applicationContext)
+        // a video of saved sound that failed with Wi-Fi on waits for the next check: nothing is missing meanwhile, and it could fail forever
+        val registryNow = downloadManager.loadRegistry()
+        val videosLeft = left.any { it.video && (DownloadManager.soundCopyOf(registryNow, it.episode()) == null || !OnWifi.isThere(applicationContext)) }
+        if (videosLeft || upgradesWaitForWifi()) scheduleVideosOnWifi(applicationContext)
 
         // Remember the day only when every source could be read: otherwise the next run looks back again.
         if (!inputData.getBoolean("is_retry_only", false) && !fetchFailed.get()) {
@@ -232,6 +275,12 @@ class AutoDownloadWorker(
             AppLogger.d(TAG, "Some downloads still pending — scheduling WiFi retry")
             scheduleWifiRetry(applicationContext)
         }
+
+        // sound copies that kept back because they were playing, now that their video is there
+        try {
+            val removed = downloadManager.removeSupersededSound()
+            if (removed > 0) AppLogger.i(TAG, "Removed $removed sound copies that have their video")
+        } catch (e: Exception) { AppLogger.w(TAG, "Removing sound copies failed: ${e.message}") }
 
         try {
             val tagged = downloadManager.updateMusicTags()
@@ -252,14 +301,36 @@ class AutoDownloadWorker(
         return Result.success()
     }
 
-    /** Downloads one episode, of any source, showing how it goes; true when it is there. */
-    private suspend fun download(episode: Episode, directUrl: String?, source: String?, video: Boolean): Boolean {
+    /**
+     * Sound-only downloads that would get their video but there is no Wi-Fi for it now: it is queued to start by itself when
+     * there is one. Not when the Wi-Fi is there already (a run that couldn't do it isn't repeated at once).
+     */
+    private suspend fun upgradesWaitForWifi(): Boolean {
+        if (!settings.autoDownloadVideo || OnWifi.isThere(applicationContext)) return false
+        val registry = downloadManager.loadRegistry()
+        val today = todayString()
+        val since = DownloadManager.upgradeSince(today, settings.autoDeleteEnabled, settings.autoDeleteVideoDays)
+        val noVideo = downloadManager.loadNoVideo()
+        val deleted = downloadManager.loadDeletedUrls().map(DownloadManager::recordingKey).toSet()
+        return registry.any {
+            it.episodeUrl.startsWith("http") && DownloadManager.episodeOf(it).let { e ->
+                DownloadManager.shouldUpgrade(it, e, registry, since, today, PlayResolver.hasPicture(e), noVideo, deleted)
+            }
+        }
+    }
+
+    /**
+     * Downloads one episode, of any source, showing how it goes; true when it is there. An [upgrade] is the video of an
+     * episode saved as sound: it makes no row of its own and no failure, the sound stays where it is until the video is there.
+     */
+    private suspend fun download(episode: Episode, directUrl: String?, source: String?, video: Boolean, wantsVideo: Boolean, upgrade: Boolean): Boolean {
         val onProgress = { p: Float -> DownloadStateTracker.updateProgress(episode.url, p) }
         // decided now, not when the run began: the network may have changed since
         val take = Take.of(
             byHand = source == "manual", video = video, wanted = settings.autoDownloadVideo,
             wifi = OnWifi.isThere(applicationContext), roomy = downloadManager.hasRoomForVideo()
         )
+        if (upgrade && take != Take.VIDEO) return false
         if (take == Take.WAIT) {
             AppLogger.i(TAG, "Waits for Wi-Fi: ${episode.title}")
             DownloadStateTracker.addDownload(episode, source, directUrl, true)
@@ -270,9 +341,13 @@ class AutoDownloadWorker(
         val video = take == Take.VIDEO && PlayResolver.hasPicture(episode)
         try {
             AppLogger.d(TAG, "Downloading: ${episode.title} (${episode.showName}, ${source ?: "unknown origin"}, ${if (video) "video" else "sound"})")
-            DownloadStateTracker.addDownload(episode, source, directUrl, video)
-            downloadManager.markPending(episode, directUrl, source = source, video = video)
-            downloadManager.fetch(episode, directUrl, source, video, onProgress)
+            DownloadStateTracker.addDownload(episode, source, directUrl, video, upgrade)
+            downloadManager.markPending(episode, directUrl, source = source, video = video, wantsVideo = wantsVideo)
+            val saved = downloadManager.fetch(episode, directUrl, source, video, onProgress)
+            // a video was wanted and this is sound: it gets its picture when Wi-Fi comes
+            if (!video && DownloadManager.isSound(saved) && (wantsVideo || isAutomatic(source) && settings.autoDownloadVideo) && PlayResolver.hasPicture(episode)) {
+                downloadManager.markWantsVideo(episode.url)
+            }
             downloadManager.markComplete(episode.url)
             DownloadStateTracker.updateProgress(episode.url, 1f, DownloadStatus.DONE)
             AppLogger.d(TAG, "Done: ${episode.title}")
@@ -281,7 +356,8 @@ class AutoDownloadWorker(
             return true
         } catch (e: kotlinx.coroutines.CancellationException) {
             // cancelled in the app: its row is gone already; stopped by the system: it waits for the next run
-            if (video && !OnWifi.isThere(applicationContext)) waitForWifi(episode.url) else DownloadStateTracker.updateErrorIfRunning(episode.url)
+            if (video && !OnWifi.isThere(applicationContext)) waitForWifi(episode.url)
+            else if (upgrade) DownloadStateTracker.removeDownload(episode.url) else DownloadStateTracker.updateErrorIfRunning(episode.url)
             throw e
         } catch (e: NoWifiException) {
             AppLogger.i(TAG, "Wi-Fi is gone, waits for it: ${episode.title}")
@@ -289,12 +365,16 @@ class AutoDownloadWorker(
         } catch (e: NoVideoException) {
             AppLogger.i(TAG, "No video on page yet, skipping (will recheck next run): ${episode.title} (${e.pageUrl})")
             downloadManager.clearPending(episode.url)
-            if (source == "manual") DownloadStateTracker.updateError(episode.url, NO_VIDEO_YET) else DownloadStateTracker.removeDownload(episode.url)
+            if (source == "manual" && !upgrade) DownloadStateTracker.updateError(episode.url, NO_VIDEO_YET) else DownloadStateTracker.removeDownload(episode.url)
         } catch (e: Exception) {
             AppLogger.e(TAG, "Failed to download ${episode.title}: ${e.message}")
             if (e.message?.contains("only available for members") == true) {
                 // can never succeed: no more retries
                 downloadManager.clearPending(episode.url); downloadManager.tombstone(episode.url)
+                DownloadStateTracker.removeDownload(episode.url)
+            } else if (upgrade) {
+                // the sound is still there: no failed row, the video is tried again later
+                downloadManager.markFailed(episode.url)
                 DownloadStateTracker.removeDownload(episode.url)
             } else {
                 downloadManager.markFailed(episode.url)
@@ -328,7 +408,7 @@ class AutoDownloadWorker(
         /** Carries on with the videos that wait, as soon as there is Wi-Fi; also when the checks themselves may use mobile data. */
         fun scheduleVideosOnWifi(context: Context) {
             val request = OneTimeWorkRequestBuilder<AutoDownloadWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(OnWifi.networkType(context)).build())
                 .setInputData(workDataOf("is_retry_only" to true))
                 // a failure with Wi-Fi on isn't tried again at once
                 .setInitialDelay(if (OnWifi.isThere(context)) 5 * 60L else 5L, TimeUnit.SECONDS)

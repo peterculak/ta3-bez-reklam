@@ -126,7 +126,7 @@ internal object ScrollDownload {
         val manager = DownloadManager(context)
         val key = DownloadManager.recordingKey(episode.url)
         val skip = scrollSkip(
-            wanted = settings.scrollDownload, unmetered = OnWifi.isThere(context), roomy = manager.hasRoomForVideo(),
+            wanted = settings.scrollDownload, unmetered = OnWifi.isThere(context, strict = true), roomy = manager.hasRoomForVideo(),
             have = if (PlayResolver.isYoutube(episode)) manager.hasVideo(episode) else manager.isDownloaded(episode),
             running = DownloadStateTracker.activeDownloads.value.keys.any { DownloadManager.recordingKey(it) == key },
             forgotten = manager.loadDeletedUrls().any { DownloadManager.recordingKey(it) == key },

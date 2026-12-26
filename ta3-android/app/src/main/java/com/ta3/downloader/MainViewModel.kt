@@ -80,6 +80,7 @@ data class UiState(
     val autoDeleteDays: Int = 7,
     val autoDeleteVideoDays: Int = 3,
     val autoDownloadVideo: Boolean = true,
+    val videoOnMobile: Boolean = false,
     val keepYoutubeDownloads: Boolean = false,
     /** Which shows are downloaded by themselves, by show name. */
     val showEnabledMap: Map<String, Boolean> = emptyMap(),
@@ -359,6 +360,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             autoDeleteDays = settings.autoDeleteDays,
             autoDeleteVideoDays = settings.autoDeleteVideoDays,
             autoDownloadVideo = settings.autoDownloadVideo,
+            videoOnMobile = settings.videoOnMobile,
             keepYoutubeDownloads = settings.keepYoutubeDownloads,
             showEnabledMap = SHOW_CHANNELS.flatMap { it.autoShows }.associate { it.name to settings.isShowEnabled(it.name) },
             stvrSubscribed = StvrShows.subscribedShows().map { it.name }.toSet(),
@@ -1045,8 +1047,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            val have = downloadManager.loadRegistry().map { it.episodeUrl }.toSet()
-            DownloadStateTracker.restoreFailed(downloadManager.loadPendingDownloads().filter { it.episodeUrl !in have }, OnWifi.isThere(getApplication()))
+            val registry = downloadManager.loadRegistry()
+            val have = registry.map { it.episodeUrl }.toSet()
+            // the video of a download that is there as sound is no failed download: the sound stays and the video is tried again
+            DownloadStateTracker.restoreFailed(
+                downloadManager.loadPendingDownloads().filter { it.episodeUrl !in have && !(it.video && DownloadManager.soundCopyOf(registry, it.episode()) != null) },
+                OnWifi.isThere(getApplication())
+            )
         }
     }
 
@@ -1474,6 +1481,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoDownloadVideo(on: Boolean) {
         settings.autoDownloadVideo = on
         _state.update { it.copy(autoDownloadVideo = on) }
+    }
+
+    fun setVideoOnMobile(on: Boolean) {
+        settings.videoOnMobile = on
+        _state.update { it.copy(videoOnMobile = on) }
+        // sound saved on mobile data meanwhile can get its video now
+        if (on && settings.autoDownloadEnabled) AutoDownloadWorker.runNow(getApplication())
     }
 
     fun setShowMinDuration(showName: String, minutes: Int) {

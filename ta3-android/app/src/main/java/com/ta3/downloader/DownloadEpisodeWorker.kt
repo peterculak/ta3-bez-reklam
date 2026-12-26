@@ -35,16 +35,25 @@ class DownloadEpisodeWorker(
         val source = inputData.getString(KEY_SOURCE) ?: "manual"
         val directUrl = inputData.getString(KEY_DIRECT_URL)
         val isVideo = inputData.getBoolean(KEY_IS_VIDEO, false)
+        val wantsVideo = inputData.getBoolean(KEY_WANTS_VIDEO, false)
         val episode = Episode(title = title, date = date, time = inputData.getString(KEY_TIME) ?: "", url = episodeUrl, showName = showName, thumbnailUrl = thumbnailUrl)
         DownloadStateTracker.addDownload(episode, source, directUrl, isVideo)
         setProgress(workDataOf(KEY_PROGRESS to 0f, KEY_STATUS to "resolving"))
 
         return try {
-            downloadManager.markPending(episode, directUrl, source = source, video = isVideo)
+            downloadManager.markPending(episode, directUrl, source = source, video = isVideo, wantsVideo = wantsVideo)
 
-            downloadManager.fetch(episode, directUrl, source, isVideo) { progress ->
+            val saved = downloadManager.fetch(episode, directUrl, source, isVideo) { progress ->
                 DownloadStateTracker.updateProgress(episodeUrl, progress, DownloadStatus.DOWNLOADING)
                 setProgressBlocking(workDataOf(KEY_PROGRESS to progress, KEY_STATUS to "downloading"))
+            }
+            // saved as sound for lack of Wi-Fi: its video comes by itself when there is one
+            if (wantsVideo && !isVideo && DownloadManager.isSound(saved)) {
+                downloadManager.markWantsVideo(episodeUrl)
+                val settings = AppSettings(applicationContext)
+                if (settings.autoDownloadVideo && episode.date >= DownloadManager.upgradeSince(java.time.LocalDate.now().toString(), settings.autoDeleteEnabled, settings.autoDeleteVideoDays)) {
+                    AutoDownloadWorker.scheduleVideosOnWifi(applicationContext)
+                }
             }
 
             downloadManager.markComplete(episodeUrl)
@@ -107,6 +116,7 @@ class DownloadEpisodeWorker(
         const val KEY_THUMB = "thumbnail_url"
         const val KEY_DIRECT_URL = "direct_url"  // optional — skip m3u8, use direct MP4
         const val KEY_IS_VIDEO = "is_video"
+        const val KEY_WANTS_VIDEO = "wants_video"
         const val KEY_PROGRESS = "progress"
         const val KEY_STATUS = "status"
         const val KEY_ERROR = "error"
@@ -115,7 +125,9 @@ class DownloadEpisodeWorker(
          * Enqueue a one-time download for an episode.
          * Returns the WorkRequest UUID so the ViewModel can observe it.
          */
-        fun enqueue(context: Context, episode: Episode, directUrl: String? = null, isVideo: Boolean = false, source: String = "manual"): UUID {
+        fun enqueue(
+            context: Context, episode: Episode, directUrl: String? = null, isVideo: Boolean = false, source: String = "manual", wantsVideo: Boolean = false
+        ): UUID {
             // its row and progress ring show at once, also while it waits for a connection
             DownloadStateTracker.addDownload(episode, source, directUrl, isVideo)
             if (isVideo && !OnWifi.isThere(context)) DownloadStateTracker.waitForWifi(episode.url)
@@ -128,13 +140,14 @@ class DownloadEpisodeWorker(
                 .putString(KEY_SHOW_NAME, episode.showName)
                 .putString(KEY_THUMB, episode.thumbnailUrl)
                 .putBoolean(KEY_IS_VIDEO, isVideo)
+                .putBoolean(KEY_WANTS_VIDEO, wantsVideo)
             if (directUrl != null) dataBuilder.putString(KEY_DIRECT_URL, directUrl)
 
             val request = OneTimeWorkRequestBuilder<DownloadEpisodeWorker>()
                 .setInputData(dataBuilder.build())
                 .setConstraints(
                     Constraints.Builder()
-                        .setRequiredNetworkType(if (isVideo) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                        .setRequiredNetworkType(if (isVideo) OnWifi.networkType(context) else NetworkType.CONNECTED)
                         .build()
                 )
                 .addTag(episode.url)
@@ -146,11 +159,14 @@ class DownloadEpisodeWorker(
 
         /**
          * Downloads an episode of any source unless it is downloading already: the show pages' and the player's
-         * download buttons. With its picture on Wi-Fi ([video]), only the sound on mobile data. Only JOJ24 episodes carry a direct link; a Prehraj.to file passes its stream as [directUrl].
+         * download buttons. With its picture on Wi-Fi ([video]), only the sound on mobile data (its video then comes when there is Wi-Fi). Only JOJ24 episodes carry a direct link; a Prehraj.to file passes its stream as [directUrl].
          */
         fun start(context: Context, episode: Episode, directUrl: String? = episode.directUrl, video: Boolean = true, source: String = "manual") {
             if (DownloadStateTracker.isRunning(episode.url)) return
-            enqueue(context, episode, directUrl, isVideo = video && PlayResolver.hasPicture(episode) && OnWifi.isThere(context), source = source)
+            val picture = video && PlayResolver.hasPicture(episode)
+            val now = picture && OnWifi.isThere(context)
+            // without Wi-Fi it is saved as sound, and remembered as wanting its video
+            enqueue(context, episode, directUrl, isVideo = now, source = source, wantsVideo = picture && !now)
         }
 
         /** Tries a failed download again, as it was asked for the first time. */

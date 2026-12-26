@@ -44,6 +44,7 @@ fun SettingsTab(
     onAutoDeleteDaysChange: (Int) -> Unit,
     onAutoDeleteVideoDaysChange: (Int) -> Unit,
     onAutoVideoToggle: (Boolean) -> Unit,
+    onVideoOnMobileToggle: (Boolean) -> Unit,
     onKeepYouTubeToggle: (Boolean) -> Unit,
     onMinVideoDurationChange: (String, Int) -> Unit,
     onManualCleanup: () -> Unit,
@@ -200,6 +201,7 @@ fun SettingsTab(
                                 onAutoDeleteDaysChange = onAutoDeleteDaysChange,
                                 onAutoDeleteVideoDaysChange = onAutoDeleteVideoDaysChange,
                                 onAutoVideoToggle = onAutoVideoToggle,
+                                onVideoOnMobileToggle = onVideoOnMobileToggle,
                                 onKeepYouTubeToggle = onKeepYouTubeToggle,
                                 onManualCleanup = onManualCleanup,
                                 onCustomChannelUrlChange = onCustomChannelUrlChange,
@@ -259,6 +261,7 @@ fun SettingsTab(
                                 onAutoDeleteDaysChange = onAutoDeleteDaysChange,
                                 onAutoDeleteVideoDaysChange = onAutoDeleteVideoDaysChange,
                                 onAutoVideoToggle = onAutoVideoToggle,
+                                onVideoOnMobileToggle = onVideoOnMobileToggle,
                                 onKeepYouTubeToggle = onKeepYouTubeToggle,
                                 onManualCleanup = onManualCleanup,
                                 onCustomChannelUrlChange = onCustomChannelUrlChange,
@@ -442,6 +445,7 @@ fun RenderStaticSection(
     onAutoDeleteDaysChange: (Int) -> Unit,
     onAutoDeleteVideoDaysChange: (Int) -> Unit,
     onAutoVideoToggle: (Boolean) -> Unit,
+    onVideoOnMobileToggle: (Boolean) -> Unit,
     onKeepYouTubeToggle: (Boolean) -> Unit,
     onManualCleanup: () -> Unit,
     onCustomChannelUrlChange: (String) -> Unit,
@@ -476,9 +480,28 @@ fun RenderStaticSection(
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Sťahovať s videom", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text(if (state.autoDownloadVideo) "Iba cez Wi-Fi. Keď je voľných menej ako 10 GB, uloží sa len zvuk." else "Ukladá sa len zvuk", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            val mobileToo = state.autoDownloadEnabled && state.autoDownloadVideo && !state.wifiOnlyDownload && state.videoOnMobile
+                            Text(
+                                when {
+                                    !state.autoDownloadVideo -> "Ukladá sa len zvuk"
+                                    mobileToo -> "Cez Wi-Fi aj mobilné dáta. Keď je voľných menej ako 10 GB, uloží sa len zvuk."
+                                    else -> "Iba cez Wi-Fi. Keď je voľných menej ako 10 GB, uloží sa len zvuk."
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp
+                            )
                         }
                         Switch(checked = state.autoDownloadVideo, onCheckedChange = onAutoVideoToggle, enabled = state.autoDownloadEnabled)
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Video aj cez mobilné dáta", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text("Pre neobmedzené dáta. V roamingu sa ukladá len zvuk.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                        Switch(
+                            checked = state.videoOnMobile, onCheckedChange = onVideoOnMobileToggle,
+                            enabled = state.autoDownloadEnabled && state.autoDownloadVideo && !state.wifiOnlyDownload
+                        )
                     }
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
                     run {

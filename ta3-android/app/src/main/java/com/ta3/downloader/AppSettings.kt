@@ -128,6 +128,15 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("auto_download_video", true)
         set(v) = prefs.edit { putBoolean("auto_download_video", v) }
 
+    /** For people with unlimited data: videos are saved on mobile data too, outside roaming. See [videoOnMobileEffective]. */
+    var videoOnMobile: Boolean
+        get() = prefs.getBoolean("video_on_mobile", false)
+        set(v) = prefs.edit { putBoolean("video_on_mobile", v) }
+
+    /** [videoOnMobile] counts only while automatic downloads and their videos are on and "Iba cez Wi-Fi" is off. */
+    val videoOnMobileEffective: Boolean
+        get() = videoOnMobile && autoDownloadEnabled && autoDownloadVideo && !wifiOnlyDownload
+
     /** An episode watched for a while (in a card, the large card or the player) is downloaded with its video, on Wi-Fi. */
     var scrollDownload: Boolean
         get() = prefs.getBoolean("scroll_download", true)

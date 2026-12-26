@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import androidx.work.NetworkType
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -32,10 +33,19 @@ import kotlin.coroutines.resumeWithException
 class NoWifiException : Exception("Waiting for Wi-Fi")
 
 /**
+ * Whether a network is good enough for a video: one that isn't paid by the megabyte, or, when the user has allowed videos on
+ * mobile data ([mobileAllowed]), any network outside roaming.
+ */
+internal fun goodForVideo(notMetered: Boolean, notRoaming: Boolean, mobileAllowed: Boolean): Boolean =
+    notMetered || mobileAllowed && notRoaming
+
+/**
  * Wi-Fi (any network that isn't paid by the megabyte) for one video: [http]'s connections belong to that network, so
  * they end with it and never carry on over mobile data.
  */
-internal class OnWifi private constructor(private val cm: ConnectivityManager, private val network: Network, base: OkHttpClient) : Closeable {
+internal class OnWifi private constructor(
+    private val cm: ConnectivityManager, private val network: Network, private val mobile: Boolean, base: OkHttpClient
+) : Closeable {
     @Volatile private var lost = false
     private val calls = Dispatcher().apply { maxRequests = 16; maxRequestsPerHost = 8 }
     private val pool = ConnectionPool()
@@ -47,7 +57,7 @@ internal class OnWifi private constructor(private val cm: ConnectivityManager, p
 
     // a VPN stays the same network when what is under it changes from Wi-Fi to mobile data
     private val watch = object : ConnectivityManager.NetworkCallback() {
-        override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) { if (n == network && !unmetered(c)) lose() }
+        override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) { if (n == network && !good(c, mobile)) lose() }
         override fun onLost(n: Network) { if (n == network) lose() }
     }
 
@@ -55,7 +65,7 @@ internal class OnWifi private constructor(private val cm: ConnectivityManager, p
 
     /** Throws [NoWifiException] when the network is gone or is paid for now. */
     fun check() {
-        if (!lost && !unmetered(cm.getNetworkCapabilities(network))) lose()
+        if (!lost && !good(cm.getNetworkCapabilities(network), mobile)) lose()
         if (lost) throw NoWifiException()
     }
 
@@ -66,18 +76,25 @@ internal class OnWifi private constructor(private val cm: ConnectivityManager, p
     }
 
     companion object {
-        private fun unmetered(c: NetworkCapabilities?) = c?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        private fun good(c: NetworkCapabilities?, mobile: Boolean) = c != null && goodForVideo(
+            c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED), c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING), mobile
+        )
 
-        /** Whether videos may be downloaded now. */
-        fun isThere(context: Context): Boolean {
+        /** Whether videos may be downloaded now. [strict]: on Wi-Fi only, whatever the switch for mobile data says. */
+        fun isThere(context: Context, strict: Boolean = false): Boolean {
             val cm = context.getSystemService(ConnectivityManager::class.java)
-            return unmetered(cm.getNetworkCapabilities(cm.activeNetwork))
+            return good(cm.getNetworkCapabilities(cm.activeNetwork), !strict && AppSettings(context).videoOnMobileEffective)
         }
+
+        /** What a video that is queued waits for: Wi-Fi, or any connection when mobile data is allowed for it. */
+        fun networkType(context: Context): NetworkType =
+            if (AppSettings(context).videoOnMobileEffective) NetworkType.CONNECTED else NetworkType.UNMETERED
 
         fun open(context: Context, base: OkHttpClient): OnWifi {
             val cm = context.getSystemService(ConnectivityManager::class.java)
-            val network = cm.activeNetwork?.takeIf { unmetered(cm.getNetworkCapabilities(it)) } ?: throw NoWifiException()
-            return OnWifi(cm, network, base).also { cm.registerDefaultNetworkCallback(it.watch) }
+            val mobile = AppSettings(context).videoOnMobileEffective
+            val network = cm.activeNetwork?.takeIf { good(cm.getNetworkCapabilities(it), mobile) } ?: throw NoWifiException()
+            return OnWifi(cm, network, mobile, base).also { cm.registerDefaultNetworkCallback(it.watch) }
         }
     }
 }
