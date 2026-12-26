@@ -13,11 +13,10 @@ import kotlinx.coroutines.launch
 
 object NotificationHelper {
 
-    private const val CHANNEL_ID = "ta3_downloads"
-    private const val CHANNEL_NAME = "TA3 Downloads"
+    const val CHANNEL_ID = "ta3_downloads"
+    private const val CHANNEL_NAME = "Stiahnuté epizódy"
     private const val UPDATES_CHANNEL_ID = "app_updates"
     const val NOTIF_ID_FOREGROUND = 1002
-    private const val NOTIF_ID_DOWNLOAD_DONE = 1001
     private const val NOTIF_ID_UPDATE = 1003
     private const val NOTIF_ID_UPDATED = 1004
 
@@ -27,30 +26,10 @@ object NotificationHelper {
             CHANNEL_NAME,
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "Notifies when new TA3 episodes are downloaded"
+            description = "Keď sa stiahnu nové epizódy"
         }
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(channel)
-    }
-
-    fun notifyDownloadsComplete(context: Context, count: Int, showNames: List<String>) {
-        val title = if (count == 1) "TA3: 1 new episode downloaded"
-                    else "TA3: $count new episodes downloaded"
-        val body = showNames.distinct().joinToString(", ")
-
-        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .build()
-
-        try {
-            NotificationManagerCompat.from(context).notify(NOTIF_ID_DOWNLOAD_DONE, notif)
-        } catch (_: SecurityException) {
-            // POST_NOTIFICATIONS not granted — silently skip
-        }
     }
 
     private fun notifyUpdate(context: Context, id: Int, title: String, text: String, action: String?) {

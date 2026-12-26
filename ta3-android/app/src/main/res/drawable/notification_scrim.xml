@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Darker than the widgets' own: news pictures often carry captions right where the title goes -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetTop="48dp">
+    <shape android:shape="rectangle">
+        <gradient android:angle="270" android:startColor="#0000050D" android:centerColor="#CC00050D" android:centerY="0.45" android:endColor="#F700050D" />
+    </shape>
+</inset>

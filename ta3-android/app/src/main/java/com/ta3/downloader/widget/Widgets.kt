@@ -24,8 +24,9 @@ object Widgets {
         runCatching { refresh(context) }.onFailure { android.util.Log.w("Widgets", "refresh failed", it) }
     }
 
-    /** Tells both widgets the list of downloads changed. Does nothing when the user has no such widget. */
+    /** Tells both widgets and the "new episodes" notification that the downloads or the player changed. Does nothing for those that aren't there. */
     fun refresh(context: Context) {
+        DownloadNews.refresh(context)
         val manager = AppWidgetManager.getInstance(context)
         val large = manager.getAppWidgetIds(ComponentName(context, LargeWidgetProvider::class.java))
         if (large.isNotEmpty()) {

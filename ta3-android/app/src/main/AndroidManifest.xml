@@ -152,6 +152,11 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_small_info" />
         </receiver>
 
+        <!-- ‹ › on the "new episodes" notification -->
+        <receiver
+            android:name=".widget.DownloadNewsReceiver"
+            android:exported="false" />
+
         <service
             android:name=".widget.LargeWidgetService"
             android:permission="android.permission.BIND_REMOTEVIEWS"

@@ -4,4 +4,5 @@
     <color name="widget_text">#FFFFFF</color>
     <color name="widget_sub">#AAB0B8</color>
     <color name="widget_scrim_end">#E600050D</color>
+    <color name="notification_accent">#3B82F6</color>
 </resources>

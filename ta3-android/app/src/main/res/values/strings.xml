@@ -6,4 +6,7 @@
     <string name="widget_large_desc">Posledné stiahnuté videá, jedno na kartu</string>
     <string name="widget_small_desc">Posledné stiahnuté videá v rade</string>
     <string name="widget_empty">Zatiaľ nič stiahnuté</string>
+    <string name="notification_play">Prehrať</string>
+    <string name="notification_prev">Predchádzajúca</string>
+    <string name="notification_next">Ďalšia</string>
 </resources>

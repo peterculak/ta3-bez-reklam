@@ -83,7 +83,7 @@ class AutoDownloadWorker(
         StaleTempCleaner.run(applicationContext)
         DownloadStateTracker.autoRunStarted()
 
-        val downloaded = mutableListOf<String>() // show display names of successful downloads
+        val downloaded = mutableListOf<String>() // addresses of the episodes downloaded
 
         val fetchFailed = java.util.concurrent.atomic.AtomicBoolean(false)
         var runDates: Set<String> = emptySet()
@@ -95,7 +95,7 @@ class AutoDownloadWorker(
             val downloadGate = Semaphore(3)
             val taken = mutableSetOf<String>()
             fun fetch(
-                episode: Episode, name: String, directUrl: String? = null, source: String? = "auto", video: Boolean = false,
+                episode: Episode, directUrl: String? = null, source: String? = "auto", video: Boolean = false,
                 wantsVideo: Boolean = false, upgrade: Boolean = false
             ) {
                 if (DownloadStateTracker.isRunning(episode.url) || !taken.add(DownloadManager.recordingKey(episode.url))) return
@@ -104,7 +104,7 @@ class AutoDownloadWorker(
                     downloadGate.withPermit {
                         // a video for sound that is there already is not a new episode: it isn't announced
                         if (download(episode, directUrl, source, video, wantsVideo, upgrade) && !upgrade) {
-                            synchronized(downloaded) { if (name !in downloaded) downloaded.add(name) }
+                            synchronized(downloaded) { downloaded.add(episode.url) }
                         }
                     }
                 }
@@ -149,7 +149,7 @@ class AutoDownloadWorker(
                     if (!settings.autoDownloadVideo || p.attemptCount >= DownloadManager.MAX_MANUAL_ATTEMPTS) {
                         downloadManager.clearPending(p.episodeUrl)
                         DownloadStateTracker.removeDownload(p.episodeUrl)
-                    } else if (upgradeOk) fetch(p.episode(), p.showName, p.directUrl, "auto", true, upgrade = true)
+                    } else if (upgradeOk) fetch(p.episode(), p.directUrl, "auto", true, upgrade = true)
                     continue
                 }
                 // already on disk (e.g. the registry was lost in a reinstall): drop the pending retry, don't refetch
@@ -158,13 +158,13 @@ class AutoDownloadWorker(
                     DownloadStateTracker.removeDownload(p.episodeUrl)
                     continue
                 }
-                fetch(p.episode(), p.showName, p.directUrl, p.source, p.video, p.wantsVideo)
+                fetch(p.episode(), p.directUrl, p.source, p.video, p.wantsVideo)
             }
 
             if (upgradeOk) for (entry in registry) {
                 if (!entry.episodeUrl.startsWith("http")) continue
                 val episode = DownloadManager.episodeOf(entry)
-                if (wantsUpgrade(entry, episode)) fetch(episode, entry.showName, null, "auto", true, upgrade = true)
+                if (wantsUpgrade(entry, episode)) fetch(episode, null, "auto", true, upgrade = true)
             }
 
             for ((channel, show) in enabledShows) {
@@ -196,12 +196,12 @@ class AutoDownloadWorker(
                         }
                     }
                     val pictured = try { channel.withPictures(wanted) } catch (e: Exception) { wanted }
-                    for (episode in pictured) fetch(episode, show.displayName)
+                    for (episode in pictured) fetch(episode)
                     // an episode whose only copy is a sound file recovered from disk: it has no address in the registry, the list gives it
                     if (upgradeOk) {
                         val recovered = episodes.filter { e -> DownloadManager.recoveredCopyOf(registry, e)?.let { wantsUpgrade(it, e) } == true }
                         val pics = try { channel.withPictures(recovered) } catch (e: Exception) { recovered }
-                        for (episode in pics) fetch(episode, show.displayName, episode.directUrl, "auto", true, upgrade = true)
+                        for (episode in pics) fetch(episode, episode.directUrl, "auto", true, upgrade = true)
                     }
                 } catch (e: Exception) {
                     AppLogger.e(TAG, "Failed to fetch ${channel.label} ${show.displayName}: ${e.message}")
@@ -240,11 +240,11 @@ class AutoDownloadWorker(
                         }
 
                         // website channels (joj24) carry a plain MP4
-                        fetch(episode, channel.displayName, episode.directUrl)
+                        fetch(episode, episode.directUrl)
                     }
                     if (upgradeOk) for (episode in episodes) {
                         if (DownloadManager.recoveredCopyOf(registry, episode)?.let { wantsUpgrade(it, episode) } == true) {
-                            fetch(episode, channel.displayName, episode.directUrl, "auto", true, upgrade = true)
+                            fetch(episode, episode.directUrl, "auto", true, upgrade = true)
                         }
                     }
                 } catch (e: Exception) {
@@ -288,7 +288,7 @@ class AutoDownloadWorker(
         } catch (e: Exception) { AppLogger.w(TAG, "Music tag update failed: ${e.message}") }
 
         if (downloaded.isNotEmpty()) {
-            NotificationHelper.notifyDownloadsComplete(applicationContext, downloaded.size, downloaded)
+            com.ta3.downloader.widget.DownloadNews.announce(applicationContext, downloaded)
         }
 
         try {
