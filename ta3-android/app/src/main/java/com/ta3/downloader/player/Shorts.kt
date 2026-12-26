@@ -192,6 +192,11 @@ private val Settles = Easing { 1 - (1 - it) * (1 - it) }
 private val FLICK = 50.dp
 /** So many before the end the feed is read on. */
 private const val READ_ON_BEFORE = 4
+/** YouTube's endless list comes eight at a time: always about one such part ahead, for quick swipes. */
+private const val ENDLESS_BEFORE = 8
+/** A failed read is tried again after this long, each time twice as long, up to the most. */
+private const val RETRY_MS = 1_000L
+private const val RETRY_MOST_MS = 30_000L
 /** Parts of the feed read for one swipe: some have no Shorts. */
 private const val READ_ON_PARTS = 4
 /** Wider than this (a square, a film) it isn't cut to fill the height. */
@@ -296,7 +301,6 @@ private fun Pages(opened: ShortsPage.Opened, state: UiState, vm: MainViewModel) 
     }
     if (!endless && given == null) LaunchedEffect(feed?.videos) { feed?.videos?.let { shorts = shortsIn(it, before = shorts) } }
     var nextPage by remember { mutableStateOf(opened.first.sequence) }
-    var reading by remember { mutableStateOf(false) }
     val pager = rememberPagerState(shorts.indexOfFirst { it.episode.url == opened.first.episode.url }) { shorts.size }
     // the one that plays: the next one goes as soon as the finger lets go
     var front by remember { mutableIntStateOf(pager.currentPage) }
@@ -312,19 +316,25 @@ private fun Pages(opened: ShortsPage.Opened, state: UiState, vm: MainViewModel) 
             if (endless) shorts = shorts.map { it.named() }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { }   // said once it is its turn
     }
-    // the endless list is read on before the last one; a failed read is tried again at the next change of front
-    if (endless) LaunchedEffect(front) {
-        while (nextPage != null && !reading && shorts.size - 1 - front < READ_ON_BEFORE) {
-            reading = true
+    // the endless list is read on well before the last one. Not by an effect of [front]: a swipe would throw away the answer
+    // on its way, and on the last Short there is no next swipe to ask again. For the same reason a failed read is repeated.
+    if (endless) LaunchedEffect(Unit) {
+        var wait = RETRY_MS
+        while (true) {
+            snapshotFlow { nextPage?.takeIf { shorts.size - 1 - front < ENDLESS_BEFORE } }.filterNotNull().first()
             try {
                 val page = withContext(Dispatchers.IO) { YouTubeLists.shortsAfter(nextPage!!) }
                 val have = shorts.map { it.episode.url }.toSet()
-                shorts = shorts + page.shorts.filter { it.episode.url !in have }.distinctBy { it.episode.url }
+                val fresh = page.shorts.filter { it.episode.url !in have }.distinctBy { it.episode.url }
+                shorts = shorts + fresh
                 nextPage = page.next
+                if (page.next == null) AppLogger.i(TAG, "YouTube's list ended after ${shorts.size} Shorts")
+                if (fresh.isEmpty()) delay(RETRY_MS) else wait = RETRY_MS
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                AppLogger.d(TAG, "Shorts read on: ${e.message}")
-                return@LaunchedEffect
-            } finally { reading = false }
+                AppLogger.w(TAG, "Shorts read on, again in $wait ms: ${e.message}")
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(RETRY_MOST_MS)
+            }
         }
     }
     // the feed is read on before the last one
