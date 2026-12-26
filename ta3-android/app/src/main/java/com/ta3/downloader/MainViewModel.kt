@@ -265,12 +265,15 @@ data class YtPage(val key: String, val ref: YtChannelRef, val info: YtChannelInf
 enum class Dest { HOME, CHANNELS, SHORTS, NAZIVO, DOWNLOADED, SEARCH, SETTINGS, VY }
 
 /** What a Hľadať looks through: everything (from Domov), or only the page it was opened from. */
-enum class SearchScope { ALL, YOUTUBE, DOWNLOADS, SHORTS, LIVE, VY, CHANNELS }
+enum class SearchScope { ALL, YOUTUBE, PREHRAJ, DOWNLOADS, SHORTS, LIVE, VY, CHANNELS }
 
-/** Back from Hľadať: to the page it was opened from, as it was; from Kanály → YouTube's, to that. */
+/** Back from Hľadať: to the page it was opened from, as it was; from Kanály → YouTube's or Prehraj.to's, to that. */
 fun searchBack(st: UiState): UiState =
-    if (st.searchScope == SearchScope.YOUTUBE) st.copy(dest = Dest.CHANNELS, openChannel = Tab.YOUTUBE, searchScope = SearchScope.ALL)
-    else st.copy(dest = st.searchFrom)
+    when (st.searchScope) {
+        SearchScope.YOUTUBE -> st.copy(dest = Dest.CHANNELS, openChannel = Tab.YOUTUBE, searchScope = SearchScope.ALL)
+        SearchScope.PREHRAJ -> st.copy(dest = Dest.CHANNELS, openChannel = Tab.PREHRAJ, searchScope = SearchScope.ALL)
+        else -> st.copy(dest = st.searchFrom)
+    }
 
 /** One show of a channel, whatever the source: its key (Episode.showName) and its name on screen. */
 data class ShowRef(val channel: Tab, val name: String, val title: String)

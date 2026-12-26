@@ -71,10 +71,11 @@ private const val FEW = 3
 fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier, scope: SearchScope = SearchScope.ALL) {
     val context = LocalContext.current
     val onYouTube = scope == SearchScope.YOUTUBE
+    val onPrehraj = scope == SearchScope.PREHRAJ
     // the place's own search (anything but ALL): no pills, its own words, only its own results
     val all = scope == SearchScope.ALL
     var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(if (onYouTube) Filter.YOUTUBE else Filter.ALL) }
+    var filter by rememberSaveable { mutableStateOf(if (onYouTube) Filter.YOUTUBE else if (onPrehraj) Filter.PREHRAJ else Filter.ALL) }
     val typed = query.trim()
     val q = fold(typed)
     val channels = channelsOf(state)
@@ -98,9 +99,9 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         }
     }
     val nothingHere = shows.isEmpty() && jojShows.isEmpty() && ta3Shows.isEmpty() && files.isEmpty() && episodes.isEmpty()
-    val withPrehraj = all && Tab.PREHRAJ in channels
+    val withPrehraj = onPrehraj || inChannels && Tab.PREHRAJ in channels   // Prehraj.to is one of Kanály
     val shown = LocalScreenShown.current
-    androidx.activity.compose.BackHandler(enabled = shown && all && filter != Filter.ALL) { filter = Filter.ALL }
+    androidx.activity.compose.BackHandler(enabled = shown && inChannels && filter != Filter.ALL) { filter = Filter.ALL }
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val listState = rememberLazyListState()
@@ -182,7 +183,10 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         val pillRow = rememberLazyListState()
         val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 16.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", Modifier.padding(horizontal = 4.dp), size = 48.dp) { vm.back() }
+        GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", Modifier.padding(horizontal = 4.dp), size = 48.dp) {
+            // Kanály's has no pills: from all of Prehraj.to's the arrow leads back to what was found, as the system back does
+            if (scope == SearchScope.CHANNELS && filter != Filter.ALL) filter = Filter.ALL else vm.back()
+        }
         Row(
             Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Yt.Glass).heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -250,7 +254,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             Modifier.fillMaxSize().cardsPage(cards).consumeWindowInsets(PaddingValues(bottom = LocalBottomBar.current)).imePadding(), state = listState,
             contentPadding = PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 24.dp)
         ) {
-            if (!all && !onYouTube) {
+            if (!all && !onYouTube && filter != Filter.PREHRAJ) {
                 when (scope) {
                     SearchScope.DOWNLOADS -> {
                         items(files, key = { "f:${it.episodeUrl}" }) { f ->
@@ -308,7 +312,8 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                         }
                     }
                     else -> {
-                        // SearchScope.CHANNELS: the shows, as Všetko lists them but all
+                        // SearchScope.CHANNELS: the shows, as Všetko lists them but all, then Prehraj.to's
+                        if (!nothingHere && withPrehraj) item(key = "h:shows") { RowHeading("Relácie") }
                         items(shows, key = { "s:${it.channel}:${it.name}" }) { ref ->
                             ListRow(showPicture(ref, state), channelLogo(ref.channel, vm), ref.title, channelName(ref.channel), show = showKey(ref.channel, ref.name)) { vm.openShow(ref) }
                         }
@@ -318,7 +323,12 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                         items(ta3Shows, key = { "ta3:${it.slug}" }) { show ->
                             ListRow(show.posterUrl, null, show.title, channelName(Tab.TA3_ARCHIVE), show = showKey(Tab.TA3_ARCHIVE, show.slug)) { vm.openChannel(Tab.TA3_ARCHIVE); vm.selectTa3Show(show) }
                         }
-                        if (nothingHere) item(key = "none") { Nothing("Nenašla sa žiadna relácia") }
+                        if (withPrehraj) {
+                            films(state, waiting = com.ta3.downloader.TmdbApi.isConfigured && state.foundFilmsQuery != typed, onAll = { filter = Filter.PREHRAJ }, onMore = vm::moreFilms) { vm.openBrowseItem(it) }
+                            prehrajRow(prehraj, typed, onMore = { filter = Filter.PREHRAJ }, onRetry = { vm.searchVideos(FoundSource.PREHRAJ, typed) }) { play(it, prehraj) }
+                        }
+                        val noFilms = !withPrehraj || (state.foundFilms.isEmpty() && prehraj.query == typed && !prehraj.loading && prehraj.error == null && prehraj.videos.isEmpty())
+                        if (nothingHere && noFilms) item(key = "none") { Nothing(if (withPrehraj) "Nič sa nenašlo" else "Nenašla sa žiadna relácia") }
                     }
                 }
                 return@LazyColumn
@@ -387,11 +397,12 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
 private fun placeholderOf(scope: SearchScope) = when (scope) {
     SearchScope.ALL -> "Relácie, filmy, YouTube"
     SearchScope.YOUTUBE -> "Hľadať na YouTube"
+    SearchScope.PREHRAJ -> "Hľadať filmy a seriály"
     SearchScope.DOWNLOADS -> "Hľadať v stiahnutých"
     SearchScope.SHORTS -> "Hľadať Shorts"
     SearchScope.LIVE -> "Hľadať kanál alebo program"
     SearchScope.VY -> "Hľadať v histórii a playlistoch"
-    SearchScope.CHANNELS -> "Hľadať reláciu"
+    SearchScope.CHANNELS -> "Hľadať relácie a filmy"
 }
 
 /** Films and series as a sideways row of posters; more load as it nears its end. */

@@ -651,6 +651,14 @@ fun BoxScope.BackOnPicture(scrolled: Boolean, title: String, onBack: () -> Unit)
     ScrolledTopBar(scrolled, title, onBack)
 }
 
+/** A search button at the right of such a page, level with [BackOnPicture] and changing as it does. */
+@Composable
+fun BoxScope.SearchOnPicture(scrolled: Boolean, label: String, onClick: () -> Unit) = IconButton(
+    onClick = onClick,
+    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (scrolled) 6.dp else 8.dp, end = 8.dp).overPagePicture()
+        .clip(CircleShape).background(if (scrolled) Color.Transparent else Color(0x99000000))
+) { Icon(YtIcons.Search, label, tint = Color.White) }
+
 /** Solid bar with back and the show's name, shown once the hero has scrolled away (Prime's detail page does this). */
 @Composable
 fun ScrolledTopBar(visible: Boolean, title: String, onBack: () -> Unit) {

@@ -584,6 +584,8 @@ fun ChannelWithBar(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifi
         }
         val scrolled by remember(bar) { derivedStateOf { hero > 0 && collapse.offset <= bar - hero } }
         BackOnPicture(scrolled, channelName(tab)) { vm.back() }
+        // across from the arrow, and as it: on the picture and on the bar that takes its place
+        if (tab == Tab.PREHRAJ) SearchOnPicture(scrolled, "Hľadať na Prehraj.to") { vm.goTo(Dest.SEARCH, SearchScope.PREHRAJ) }
     }
 }
 

@@ -44,4 +44,10 @@ class SearchScopeTest {
         assertEquals(Dest.CHANNELS, back.dest)
         assertEquals(Tab.YOUTUBE, back.openChannel)
     }
+
+    @Test fun backFromPrehrajsSearchGoesToKanalyPrehraj() {
+        val back = searchBack(UiState(dest = Dest.SEARCH, searchScope = SearchScope.PREHRAJ, searchFrom = Dest.CHANNELS))
+        assertEquals(Dest.CHANNELS, back.dest)
+        assertEquals(Tab.PREHRAJ, back.openChannel)
+    }
 }
