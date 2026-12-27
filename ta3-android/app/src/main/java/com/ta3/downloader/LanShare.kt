@@ -331,7 +331,7 @@ object LanShare {
     private val logos = ConcurrentHashMap<String, ByteArray>()
     /** The app's own logo picture as PNG; null when there is none or it isn't a plain picture (a drawn one). */
     private fun logoBytes(context: Context, key: String): ByteArray? = logos[key] ?: run {
-        val res = if (key == "youtube") R.drawable.logo_youtube else SHOW_CHANNELS.find { it.key == key }?.logo as? Int ?: return null
+        val res = if (key == "youtube") R.drawable.logo_youtube else AUTO_CHANNELS.find { it.key == key }?.logo as? Int ?: return null
         val bytes = try { context.resources.openRawResource(res).use { it.readBytes() } } catch (_: Exception) { return null }
         if (bytes.size < 8 || bytes[1] != 'P'.code.toByte() || bytes[2] != 'N'.code.toByte()) return null
         bytes.also { logos[key] = it }

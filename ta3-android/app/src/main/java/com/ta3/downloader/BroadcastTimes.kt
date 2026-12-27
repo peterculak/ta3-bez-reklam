@@ -46,7 +46,7 @@ object BroadcastTimes {
      */
     private fun sourceOf(episodeUrl: String): (suspend (Episode) -> String)? = when {
         YouTubeScraper.isVideoUrl(episodeUrl) -> YouTubeScraper::fetchUploaded
-        else -> SHOW_CHANNELS.find { it.tellsTime(episodeUrl) }?.let { it::timeOf }
+        else -> AUTO_CHANNELS.find { it.tellsTime(episodeUrl) }?.let { it::timeOf }
     }
 
     /**

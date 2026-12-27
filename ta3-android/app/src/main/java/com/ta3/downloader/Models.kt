@@ -1,5 +1,6 @@
 package com.ta3.downloader
 
+import kotlinx.coroutines.sync.withLock
 import android.os.Environment
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
@@ -554,7 +555,9 @@ object JojShows {
 
     @Volatile private var app: android.content.Context? = null
     @Volatile private var subscribed: List<Show>? = null
-    @Volatile private var archive: List<JojShow>? = null
+    /** By title; null until it was looked for on the phone. */
+    @Volatile private var archive: Map<String, JojShow>? = null
+    internal val context get() = app
 
     @Synchronized
     fun init(context: android.content.Context) {
@@ -574,16 +577,34 @@ object JojShows {
     }
 
     /** The archive's shows as last read; from the phone the first time. */
-    fun all(): List<JojShow> = archive ?: app?.let { JojShowCache.load(it)?.shows }.orEmpty().also { if (it.isNotEmpty()) archive = it }
-    fun remember(shows: List<JojShow>) { archive = shows }
-    fun known(name: String): Show? = all().find { it.title == name }?.let(::showOf)
+    private fun byTitle(): Map<String, JojShow> = archive ?: synchronized(this) {
+        archive ?: (app ?: return emptyMap()).let { JojShowCache.load(it)?.shows.orEmpty() }.associateBy { it.title }.also { archive = it }
+    }
+    fun all(): List<JojShow> = byTitle().values.toList()
+    fun remember(shows: List<JojShow>) { archive = shows.associateBy { it.title } }
+    fun known(name: String): Show? = byTitle()[name]?.let(::showOf)
+
+    private val reading = kotlinx.coroutines.sync.Mutex()
+    /** The list and each show's first page from the site (one request a show): once when several ask at the same time. */
+    suspend fun refresh(context: android.content.Context): List<JojShow> = reading.withLock {
+        JojShowCache.load(context)?.takeIf { it.shows.isNotEmpty() && System.currentTimeMillis() - it.savedAt < 60_000 && JojPages.any(context) }?.let { return@withLock it.shows }
+        val shows = JojScraper.fetchShows { show, newest -> JojPages.save(context, show, newest) }
+        if (shows.isEmpty()) throw java.io.IOException("None of JOJ's shows could be read")
+        JojShowCache.save(context, shows)
+        remember(shows)
+        shows
+    }
 
     fun showOf(show: JojShow) = Show(show.title, show.title, show.url)
     internal fun pageOf(show: Show) = JojShow(id = show.url.trimEnd('/').substringAfterLast('/'), title = show.name, url = show.url)
 
-    /** Those that get new episodes, by [TvSubscriptions.bare] title: from the pages kept on the phone ([JojPages]). Reads files. */
+    /** Those that get new episodes: from the pages kept on the phone ([JojPages]). Reads files. */
+    fun alive(context: android.content.Context, today: java.time.LocalDate = java.time.LocalDate.now(TvGuide.zone)): List<JojShow> =
+        all().filter { TvSubscriptions.alive(JojPages.of(context, it).episodes, today) }
+
+    /** The same by [TvSubscriptions.bare] title. */
     fun current(context: android.content.Context, today: java.time.LocalDate): Map<String, String> =
-        all().filter { TvSubscriptions.alive(JojPages.of(context, it).episodes, today) }.associate { TvSubscriptions.bare(it.title) to it.title }
+        alive(context, today).associate { TvSubscriptions.bare(it.title) to it.title }
 
     internal fun serializeShows(shows: List<Show>): String = shows.joinToString("\n") { "${it.name}\t${it.url}" }
     internal fun parseShows(text: String): List<Show> = text.lines().mapNotNull { line ->

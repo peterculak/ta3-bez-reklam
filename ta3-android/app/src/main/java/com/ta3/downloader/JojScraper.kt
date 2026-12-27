@@ -149,7 +149,7 @@ object JojScraper {
             val dateSpan = a.select("div.joj-description-14 span").lastOrNull()?.text()?.trim().orEmpty()
             val date = parseJojDate(dateSpan) ?: ""
             val thumbnail = a.selectFirst("img")?.attr("abs:src")?.takeIf { it.isNotEmpty() }
-            Episode(title = label, date = date, time = "", url = href, showName = show.title, thumbnailUrl = thumbnail)
+            Episode(title = label, date = date, time = "", url = href, showName = show.title, durationSeconds = secondsIn(a.text()), thumbnailUrl = thumbnail)
         }.distinctBy { it.url }
 
         // Check Tivio episodes' monetization in parallel (one small unauthenticated Firestore
@@ -165,6 +165,10 @@ object JojScraper {
         }
         return episodes.filterNot { tivioIdOf(it.url) in paidTivioIds }
     }
+
+    private val LENGTH = Regex("""(?:(\d+)\s*hod\p{L}*\s*)?(\d+)\s*min""")
+    /** A tile's "24 minút" in seconds; 0 when it doesn't say (Tivio's). */
+    internal fun secondsIn(tile: String): Int = LENGTH.find(tile)?.let { m -> (m.groupValues[1].toIntOrNull() ?: 0) * 3600 + m.groupValues[2].toInt() * 60 } ?: 0
 
     private fun tivioIdOf(episodeUrl: String): String? =
         tivioIdRegex.find(episodeUrl)?.groupValues?.get(1)
@@ -258,16 +262,18 @@ object JojScraper {
      * an otherwise-free episode.
      */
     private fun isTivioSubscriptionOnly(tivioId: String): Boolean {
+        paid[tivioId]?.takeIf { System.currentTimeMillis() - it.second < PAID_FRESH_MS }?.let { return it.first }
+        fun sure(answer: Boolean) = answer.also { paid[tivioId] = it to System.currentTimeMillis() }
         return try {
             val body = get("$TIVIO_FIRESTORE_VIDEOS/$tivioId")
             val doc = gson.fromJson(body, JsonObject::class.java)
             val monetizations = doc.getAsJsonObject("fields")
                 ?.getAsJsonObject("monetizations")?.getAsJsonObject("arrayValue")
-                ?.getAsJsonArray("values") ?: return false
-            monetizations.any { m ->
+                ?.getAsJsonArray("values") ?: return sure(false)
+            sure(monetizations.any { m ->
                 m.asJsonObject.getAsJsonObject("mapValue")?.getAsJsonObject("fields")
                     ?.getAsJsonObject("type")?.get("stringValue")?.asString == "subscription"
-            }
+            })
         } catch (e: Exception) {
             // A 403 means the doc itself isn't even readable (seen on some shows, e.g. "Ako som
             // prežil" — the getSourceUrl call then 404s with "No video with id ... found", i.e.
@@ -276,9 +282,13 @@ object JojScraper {
             // blip, timeout) still fails open so it doesn't hide otherwise-fine episodes.
             val unavailable = e.message?.contains("HTTP 403") == true
             Log.w(TAG, "isTivioSubscriptionOnly($tivioId) failed, assuming ${if (unavailable) "unavailable" else "free"}: ${e.message}")
-            unavailable
+            if (unavailable) sure(true) else false
         }
     }
+
+    /** What [isTivioSubscriptionOnly] was told: the newest episodes are looked through every few minutes, and an episode seldom changes. */
+    private val paid = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Long>>()
+    private const val PAID_FRESH_MS = 6 * 3_600_000L
 
     @Volatile
     private var tivioIdToken: String? = null

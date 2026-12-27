@@ -403,7 +403,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val show = shows.firstOrNull { it.name == settings.selectedChip(ch.key) } ?: shows.firstOrNull() ?: return@mapNotNull null
                     ch.tab to OpenShow(show, last(show.name))
                 }.toMap(),
-                newest = newest, shows = st.shows + newest.mapValues { showsIn(it.value) },
+                newest = newest, shows = st.shows + showsOfFeeds(newest),
                 ytEpisodes = last(st.selectedYtChannel?.name)
             )
         }
@@ -543,7 +543,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val merged = mergeQuick(feed, current, ShowLists.keepKnown(BroadcastTimes.fill(app, fresh), current))
                 val lists = byChannel(feed, merged)
                 val pictures = picturesIn(merged)
-                _state.update { it.copy(newest = it.newest + lists, shows = it.shows + lists.mapValues { l -> showsIn(l.value) }, showPictures = it.showPictures + pictures) }
+                _state.update { it.copy(newest = it.newest + lists, shows = it.shows + showsOfFeeds(lists), showPictures = it.showPictures + pictures) }
                 ShowLists.save(app, newestKey(feed), merged)
                 AppLogger.i("MainViewModel", "Quick check brought ${fresh.size} new ${feed.title} episode(s) to Home")
                 backfillThumbnails(merged)
@@ -605,8 +605,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             selectTa3Show(show)
             _state.update { it.copy(dest = Dest.CHANNELS, openChannel = Tab.TA3_ARCHIVE, showOpen = false, ytPage = null) }
         } else if (channel.key.startsWith("joj") && _state.value.allYtChannels.none { it.name == name }) {
-            selectJojShow(_state.value.jojShows.find { it.title == name } ?: return)
-            _state.update { it.copy(dest = Dest.CHANNELS, openChannel = Tab.JOJ, showOpen = false, ytPage = null) }
+            openJojShow(name)
         } else if (channel.key == Joj24Channel.key) openShow(ShowRef(Tab.JOJ24, name, Joj24Channel.show(name)?.displayName.orEmpty()))
         else channelOf(name)?.let { c -> openShow(ShowRef(c.tab, name, c.show(name)?.displayName.orEmpty())) } ?: return
         _state.update { it.copy(programmeUnder = from) }
@@ -669,8 +668,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var intoShow = false
         private set
 
+    /** The page of a show of JOJ archív, known by its title. */
+    private fun openJojShow(name: String) {
+        selectJojShow(JojShows.all().find { it.title == name } ?: return)
+        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = Tab.JOJ, showOpen = false, ytPage = null) }
+    }
+
     /** Opens a show's page (from a channel, Home or Search). */
     fun openShow(ref: ShowRef) {
+        if (ref.channel == Tab.JOJ) {
+            openJojShow(ref.name)
+            return _state.update { it.copy(programmeUnder = null) }
+        }
         intoShow = true
         selectTab(ref.channel)
         val st = _state.value
@@ -978,7 +987,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .mapIndexed { i, e -> e.copy(feedRank = i) }
                 val lists = byChannel(feed, ordered)
                 val pictures = picturesIn(ordered)
-                _state.update { it.copy(newest = it.newest + lists, shows = it.shows + lists.mapValues { l -> showsIn(l.value) }, showPictures = it.showPictures + pictures) }
+                _state.update { it.copy(newest = it.newest + lists, shows = it.shows + showsOfFeeds(lists), showPictures = it.showPictures + pictures) }
                 if (done) {
                     ShowLists.save(app, newestKey(feed), ordered)
                     // a full load read the site's head too: the quick check need not ask again within five minutes
@@ -1628,8 +1637,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(jojShowsLoading = true, jojShowsError = null) }
             }
             try {
-                val shows = JojScraper.fetchShows { show, newest -> JojPages.save(context, show, newest) }
-                JojShowCache.save(context, shows)
+                val shows = JojShows.refresh(context)
                 _state.update { it.copy(jojShows = shows, jojShowsLoading = false, jojShowsError = null) }
                 seeJojCurrent(shows)
             } catch (e: Exception) {
@@ -2795,6 +2803,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ch.tab to if (feed.newestByBroadcastTime) list else channelOrder(list)
                 }
             }
+        /** What the feeds' [lists] say of the shows there are; JOJ's come from its own list ([UiState.jojShows]). */
+        private fun showsOfFeeds(lists: Map<Tab, List<Episode>>) = lists.filterKeys { it != Tab.JOJ }.mapValues { showsIn(it.value) }
         /** The shows of a list of several shows' episodes, the one with the newest episode first. */
         internal fun showsIn(episodes: List<Episode>): List<Show> =
             episodes.map { it.showName }.distinct().mapNotNull { channelOf(it)?.show(it) }

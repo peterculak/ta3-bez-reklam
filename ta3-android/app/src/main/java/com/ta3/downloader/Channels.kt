@@ -1,5 +1,12 @@
 package com.ta3.downloader
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
 /**
  * A channel made of shows. Everything the app has to know about one is here, and every screen, the downloader and the
  * player ask [SHOW_CHANNELS]. To add a channel: write its object below, put it in [SHOW_CHANNELS] and give it a [Tab].
@@ -149,7 +156,7 @@ abstract class NewestFeed(
     val title: String
 ) {
     /** The channels it is for. */
-    val channels by lazy { SHOW_CHANNELS.filter { it.feed === this } }
+    open val channels: List<ShowChannel> by lazy { SHOW_CHANNELS.filter { it.feed === this } }
 
     /**
      * The newest first, each with the show of its channel ([ShowChannel.show]); one that was on two channels is there
@@ -247,10 +254,12 @@ val STVR_CHANNELS = listOf(
 val SHOW_CHANNELS: List<ShowChannel> = listOf(Ta3Channel, TyzdenChannel) + MARKIZA_CHANNELS + STVR_CHANNELS
 
 /** The lists of newest episodes that channels share. */
-val FEEDS: List<NewestFeed> = SHOW_CHANNELS.mapNotNull { it.feed }.distinct()
+val FEEDS: List<NewestFeed> = SHOW_CHANNELS.mapNotNull { it.feed }.distinct() + JojFeed
+/** The feed [tab]'s newest episodes come from. */
+fun feedAt(tab: Tab?): NewestFeed? = FEEDS.find { f -> f.channels.any { it.tab == tab } }
 
 /**
- * JOJ archív as far as subscribing goes: its shows subscribed to ([JojShows]) are downloaded by themselves. Not in [SHOW_CHANNELS]: its
+ * JOJ archív as far as subscribing and Home go: its shows subscribed to ([JojShows]) are downloaded by themselves. Not in [SHOW_CHANNELS]: its
  * pages, with seasons, are its own. A show's name is its title, as its episodes and the folders of its downloads have it.
  */
 object JojChannel : ShowChannel(Tab.JOJ, "joj", "JOJ", DownloadManager.ROOT_JOJ, R.drawable.logo_joj) {
@@ -258,6 +267,49 @@ object JojChannel : ShowChannel(Tab.JOJ, "joj", "JOJ", DownloadManager.ROOT_JOJ,
     override fun show(name: String): Show? = autoShows.find { it.name == name } ?: JojShows.known(name)
     override suspend fun fetch(show: Show, quick: Boolean) = JojScraper.fetchNewest(JojShows.pageOf(show)).episodes
     override suspend fun resolve(episodeUrl: String) = JojScraper.resolvePlayableUrl(episodeUrl)
+    override val feed get() = JojFeed
+    override fun tellsTime(episodeUrl: String) = "joj.sk/relacia/" in episodeUrl || "play.joj.sk/player/" in episodeUrl
+    /** The site gives only the day; when it was on that day is in JOJ's programme, which goes back a few days. */
+    override suspend fun timeOf(episode: Episode): String =
+        JojGuide.firstRuns(java.time.LocalDate.parse(episode.date))[TvSubscriptions.bare(episode.showName)].orEmpty()
+}
+
+/** The newest episodes of JOJ's shows, from the page of each show that still gets some ([JojShows.alive]): there is no one list of them. */
+object JojFeed : NewestFeed("joj", "JOJ") {
+    override val channels get() = listOf<ShowChannel>(JojChannel)
+
+    override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean): List<Episode> = withContext(Dispatchers.IO) {
+        val context = JojShows.context ?: return@withContext emptyList()
+        if (JojShows.all().isEmpty() || !JojPages.any(context)) JojShows.refresh(context)
+        val kept = recent(JojShows.alive(context).flatMap { JojPages.of(context, it).episodes })
+        if (kept.isNotEmpty()) onFirst(kept)
+        mergeQuick(this@JojFeed, kept, quickNew(kept))
+    }
+
+    override suspend fun quickNew(known: List<Episode>, onProgress: (Float) -> Unit): List<Episode> = withContext(Dispatchers.IO) {
+        val context = JojShows.context ?: return@withContext emptyList()
+        val shows = JojShows.alive(context)
+        val gate = Semaphore(5)
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val read = coroutineScope {
+            shows.map { show ->
+                async {
+                    gate.withPermit {
+                        try { JojScraper.fetchNewest(show).also { JojPages.save(context, show, it) }.episodes }
+                        catch (e: java.io.IOException) { AppLogger.w("JojFeed", "${show.title}: ${e.message}"); null }
+                    }.also { onProgress(done.incrementAndGet() / shows.size.toFloat()) }
+                }
+            }.awaitAll()
+        }
+        if (read.isNotEmpty() && read.all { it == null }) throw java.io.IOException("None of JOJ's shows could be read")
+        val had = known.mapTo(HashSet()) { it.url }
+        recent(read.filterNotNull().flatten()).filter { it.url !in had }
+    }
+
+    private fun recent(episodes: List<Episode>): List<Episode> {
+        val since = java.time.LocalDate.now(TvGuide.zone).minusDays(TvSubscriptions.ALIVE_DAYS).toString()
+        return inOrder(episodes.filter { it.date >= since })
+    }
 }
 
 /** JOJ24's shows as far as subscribing goes: they are among the YouTube channels, each with its switch, and downloaded with them. */
@@ -275,11 +327,11 @@ object Joj24Channel : ShowChannel(Tab.JOJ24, "joj24", "JOJ24", DownloadManager.R
 }
 
 /** The channels whose subscribed shows [AutoDownloadWorker] looks through (JOJ24's are among the YouTube channels there). */
-val AUTO_CHANNELS: List<ShowChannel> get() = SHOW_CHANNELS + JojChannel
+val AUTO_CHANNELS: List<ShowChannel> by lazy { SHOW_CHANNELS + JojChannel }
 
 fun channelAt(tab: Tab?): ShowChannel? = SHOW_CHANNELS.find { it.tab == tab }
 /** The channel of the show an episode or a download names ([Episode.showName]). */
-fun channelOf(showName: String): ShowChannel? = SHOW_CHANNELS.find { it.show(showName) != null }
+fun channelOf(showName: String): ShowChannel? = AUTO_CHANNELS.find { it.show(showName) != null }
 
 /**
  * [episodes] newest first, by day. Within a day: by broadcast time when [byTime] (the timed ones sort among

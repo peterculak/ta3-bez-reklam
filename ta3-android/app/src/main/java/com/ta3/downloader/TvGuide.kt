@@ -127,7 +127,7 @@ object TvGuide {
 
     private class Day(val programmes: Map<String, List<Programme>>, val at: Long)
     private val days = java.util.concurrent.ConcurrentHashMap<String, Day>()
-    private const val DAY_FRESH_MS = 20 * 60_000L
+    internal const val DAY_FRESH_MS = 20 * 60_000L
     /** A TV day goes from five in the morning to five the next. */
     private const val DAY_STARTS_H = 5L
 
@@ -420,6 +420,32 @@ internal object JojGuide : GuideSource {
                 else Programme(title, start, end, text("image").ifBlank { null }, about = aboutOf(text("description")))
             }.distinctBy { it.start }
         }
+    }
+
+    private val runs = java.util.concurrent.ConcurrentHashMap<LocalDate, Pair<Map<String, String>, Long>>()
+    private val runsLock = kotlinx.coroutines.sync.Mutex()
+
+    /** When the shows of JOJ's channels had a new episode on [date], "19:00" by [TvSubscriptions.bare] title; empty for a day the site no longer has. */
+    suspend fun firstRuns(date: LocalDate): Map<String, String> = runsLock.withLock {
+        runs[date]?.takeIf { System.currentTimeMillis() - it.second < TvGuide.DAY_FRESH_MS }?.let { return@withLock it.first }
+        val channels = LIVE_CHANNELS.filter { it.guide === this }
+        val ids = idsOf(TvGuide.get("$BASE/program"))
+        val numbers = channels.mapNotNull { ids[it.guideId] }
+        parseFirstRuns(TvGuide.get("$BASE/api/v1/program/details?date=$date&channels=${numbers.joinToString(",")}"), numbers, date).also { runs[date] = it to System.currentTimeMillis() }
+    }
+
+    /** From a day's answer: only what is marked `is_premiere`, not the repeats; the first of [channels] that had the show. */
+    internal fun parseFirstRuns(json: String, channels: List<String>, date: LocalDate): Map<String, String> {
+        val root = Gson().fromJson(json, com.google.gson.JsonElement::class.java)?.takeIf { it.isJsonObject }?.asJsonObject ?: return emptyMap()
+        val found = LinkedHashMap<String, String>()
+        for (id in channels) root.get(id)?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { e ->
+            val o = e.asJsonObject
+            if (o.get("is_premiere")?.takeIf { it.isJsonPrimitive }?.asBoolean != true) return@forEach
+            val start = runCatching { java.time.OffsetDateTime.parse(o.get("start_at").asString).atZoneSameInstant(TvGuide.zone) }.getOrNull() ?: return@forEach
+            val title = o.get("title")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+            if (start.toLocalDate() == date && title.isNotBlank()) found.putIfAbsent(TvSubscriptions.bare(title), "%02d:%02d".format(start.hour, start.minute))
+        }
+        return found
     }
 
     override suspend fun day(channels: List<LiveChannel>, date: LocalDate, kept: Guide): Map<String, List<Programme>> {

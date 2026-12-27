@@ -39,8 +39,8 @@ class FeedQuickWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     AppLogger.d(TAG, "No saved ${feed.title} list to compare against — the next full sync lays the baseline")
                     continue
                 }
-                if (feed === StvrFeed && settings.wifiOnlyDownload && metered) {
-                    AppLogger.d(TAG, "Metered connection and Wi-Fi-only is on — STVR quick check skipped")
+                if ((feed === StvrFeed || feed === JojFeed) && settings.wifiOnlyDownload && metered) {
+                    AppLogger.d(TAG, "Metered connection and Wi-Fi-only is on — ${feed.title} quick check skipped")
                     continue
                 }
                 val fresh = feed.quickNew(known)

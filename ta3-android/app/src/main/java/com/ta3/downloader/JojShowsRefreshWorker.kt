@@ -21,9 +21,7 @@ class JojShowsRefreshWorker(context: Context, params: WorkerParameters) : Corout
         return try {
             val cached = JojShowCache.load(applicationContext)
             if (cached != null && !JojShowCache.isStale(cached) && JojPages.any(applicationContext)) return Result.success()
-            val shows = JojScraper.fetchShows { show, newest -> JojPages.save(applicationContext, show, newest) }
-            JojShowCache.save(applicationContext, shows)
-            JojShows.remember(shows)
+            JojShows.refresh(applicationContext)
             Result.success()
         } catch (e: Exception) {
             Result.retry()

@@ -54,3 +54,31 @@ class JojShowsTest {
         assertNull("only interviews of it are on the site", both["studio 24"])
     }
 }
+
+/** JOJ's newest episodes among Home's. */
+class JojFeedTest {
+    @Test fun theProgrammeSaysWhenAnEpisodeWasOn() {
+        fun p(title: String, at: String, first: Boolean) = """{"title":"$title","start_at":"$at","end_at":"$at","is_premiere":$first}"""
+        val json = """{"1":[${p("Noviny TV JOJ", "2026-12-26T06:30:00+01:00", false)},${p("Krimi", "2026-12-26T19:00:00+01:00", true)},
+            ${p("Noviny TV JOJ", "2026-12-26T19:30:00+01:00", true)},${p("Film", "2026-12-27T01:00:00+01:00", true)}],"16":[${p("Krimi", "2026-12-26T21:00:00+01:00", true)}]}"""
+        val day = LocalDate.of(2026, 12, 26)
+        assertEquals(mapOf("krimi" to "19:00", "noviny tv joj" to "19:30"), JojGuide.parseFirstRuns(json, listOf("1", "16"), day))
+        assertEquals("a day the site no longer has", emptyMap<String, String>(), JojGuide.parseFirstRuns("[]", listOf("1"), day))
+    }
+
+    @Test fun aTileSaysHowLongItIs() {
+        assertEquals(24 * 60, JojScraper.secondsIn("24 minút Epizóda 1226 Séria 2026 • včera"))
+        assertEquals(80 * 60, JojScraper.secondsIn("1 hodina 20 minút Epizóda 3"))
+        assertEquals(0, JojScraper.secondsIn("Zadarmo na Epizóda 150 Séria 9 • 11. dec 2026"))
+    }
+
+    @Test fun itsShowsAreRecognisedByTheirTitles() {
+        JojShows.remember(listOf(JojShow("7-krimi", "Krimi", "https://www.joj.sk/relacie/7-krimi")))
+        try {
+            assertEquals(JojChannel, channelOf("Krimi"))
+            assertEquals("JOJ/Krimi", JojChannel.folderOf(JojChannel.show("Krimi")!!))
+            assertEquals("Markíza's channel of that name is another thing", "krimi", channelOf("krimi:Kriminálka")?.key)
+            assertEquals(JojFeed, feedAt(Tab.JOJ))
+        } finally { JojShows.remember(emptyList()) }
+    }
+}

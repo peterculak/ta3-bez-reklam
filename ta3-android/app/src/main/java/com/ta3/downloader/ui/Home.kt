@@ -62,6 +62,7 @@ import com.ta3.downloader.DownloadedFile
 import com.ta3.downloader.Episode
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.FEEDS
+import com.ta3.downloader.feedAt
 import com.ta3.downloader.channelOf
 import com.ta3.downloader.inOrder
 import com.ta3.downloader.ShowRef
@@ -263,8 +264,8 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
         if (tab == null) item(key = "live") { HomeLiveCard(cards, Modifier.animateItem(placementSpec = Motion.move())) }
         val first = videos?.stay()
         if (first != null) items(first, key = { "v:${it.url}" }) { feedCard(it) }
-        else if (tab == null && FEEDS.any { f -> f.channels.any { it.tab in channels } } || channelAt(tab)?.feed != null) items(3, key = { "ghost:$it" }) { GhostCard() }
-        if (tab != null && channelAt(tab)?.feed == null) channelShows(tab, state, vm)
+        else if (tab == null && FEEDS.any { f -> f.channels.any { it.tab in channels } } || feedAt(tab) != null) items(3, key = { "ghost:$it" }) { GhostCard() }
+        if (tab != null && feedAt(tab) == null) channelShows(tab, state, vm)
     }
     }) {
         HomeHeader(channels, chosen, backdrop, { lift.value }, statusTop, onSearch = { vm.goTo(com.ta3.downloader.Dest.SEARCH) }, onNazivo = { vm.goTo(com.ta3.downloader.Dest.NAZIVO) }, onChannels = { vm.goTo(com.ta3.downloader.Dest.CHANNELS) }) { key ->
@@ -289,7 +290,7 @@ internal fun homeVideos(state: UiState, channels: List<Tab>, tab: Tab?): List<Ep
     val own = state.downloadedFiles.filter { !it.isCached() && (tab == null || downloadTab(it) == tab) }.map(::downloadedEpisode)
     val online = if (tab != null) state.newest[tab] else channels.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.flatten()
     return if (online == null && own.isEmpty()) null
-    else inOrder(withoutRepeats(online.orEmpty() + own), if (tab != null) channelAt(tab)?.feed?.newestByBroadcastTime ?: true else true)
+    else inOrder(withoutRepeats(online.orEmpty() + own), if (tab != null) feedAt(tab)?.newestByBroadcastTime ?: true else true)
 }
 
 /** A download as the episode it was, for the list. Without a date of its own it counts from the day it was downloaded. */
@@ -355,12 +356,6 @@ private fun LazyListScope.channelShows(tab: Tab, state: UiState, vm: MainViewMod
     val shows = vm.showsOf(tab, state)
     item(key = "h:shows") { RowHeading(channelName(tab)) { vm.openChannel(tab) } }
     when {
-        tab == Tab.JOJ -> rowsOf(state.jojShows, 3, { "joj:${it.id}" }) { show, m ->
-            Box(
-                m.aspectRatio(150f / 230f).clip(RoundedCornerShape(8.dp)).tilePicture(showKey(Tab.JOJ, show.id), 8.dp)
-                    .background(MaterialTheme.colorScheme.surface).clickable { vm.openChannel(Tab.JOJ); vm.selectJojShow(show) }
-            ) { Picture(show.posterUrl, Modifier.fillMaxSize(), show.title) }
-        }
         tab == Tab.TA3_ARCHIVE -> rowsOf(state.ta3Shows, 2, { "ta3:${it.slug}" }) { show, m ->
             Box(
                 m.aspectRatio(1080f / 486f).clip(RoundedCornerShape(8.dp)).tilePicture(showKey(Tab.TA3_ARCHIVE, show.slug), 8.dp)

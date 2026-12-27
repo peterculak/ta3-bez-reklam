@@ -66,7 +66,7 @@ object TvSubscriptions {
     const val NO_TIME = -1
     private const val EVENING_MIN = 20 * 60 + 30
     /** An archive whose newest episode is older doesn't get the show any more. */
-    private const val ALIVE_DAYS = 35L
+    internal const val ALIVE_DAYS = 35L
     /** How far ahead timers are set, besides today. */
     private const val AHEAD_DAYS = 2L
     /** After so many broadcasts in a row that didn't get to the archive the show is recorded. */
@@ -143,9 +143,7 @@ object TvSubscriptions {
         val source = SHOW_CHANNELS.find { it.key == channel.key }
         val shows = if (channel.key == JojChannel.key || channel.key == Joj24Channel.key) {
             // the first time, before JOJ's page was ever opened, the list is read from the site
-            val joj = JojShows.all().ifEmpty {
-                JojScraper.fetchShows { show, newest -> JojPages.save(context, show, newest) }.also { if (it.isNotEmpty()) { JojShowCache.save(context, it); JojShows.remember(it) } }
-            }
+            val joj = JojShows.all().ifEmpty { JojShows.refresh(context) }
             // JOJ24 also repeats JOJ's news
             (if (channel.key == Joj24Channel.key) Joj24Channel.whole(Joj24Channel.all()).filter { bare(it.displayName) == name }.map { it.name } else emptyList()) +
                 joj.filter { bare(it.title) == name }.map { it.title }
