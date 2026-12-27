@@ -35,7 +35,7 @@ object Subscriptions {
      */
     fun of(showName: String): Subscribable? {
         if (showName.isBlank()) return null
-        val channel = channelOf(showName) ?: listOf(JojChannel, Joj24Channel).find { it.show(showName) != null } ?: return null
+        val channel = channelOf(showName) ?: return null
         val show = channel.show(showName) ?: return null
         return when (channel) {
             is MarkizaChannel, is StvrChannel -> Subscribable(channel, show, (channel as? StvrChannel)?.legacyFor(show.displayName))

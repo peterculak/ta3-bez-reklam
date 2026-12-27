@@ -1,8 +1,11 @@
 package com.ta3.downloader
 
 import com.ta3.downloader.ui.feedTitle
+import com.ta3.downloader.ui.isDayNumber
 import com.ta3.downloader.ui.homeFeed
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeFeedTest {
@@ -21,6 +24,11 @@ class HomeFeedTest {
     @Test fun `title says the show and only what is new about the episode`() {
         assertEquals("Televízne noviny", feedTitle("Televízne noviny", "Televízne noviny 12. 12. 2026"))
         assertEquals("Farma: 22. epizóda", feedTitle("Farma", "22. epizóda"))
+        assertEquals("Štúdio 24: Srbsko si volí prezidenta", feedTitle("Štúdio 24", "Štúdio 24: Srbsko si volí prezidenta"))
         assertEquals("Niečo", feedTitle("", "Niečo"))
+        assertTrue(isDayNumber("Epizóda 1226", "2026-12-26"))
+        assertTrue(isDayNumber("Epizóda 105", "2027-01-05"))
+        assertFalse("a real number", isDayNumber("Epizóda 1226", "2026-12-20"))
+        assertFalse(isDayNumber("Epizóda 12", "2026-12-12"))
     }
 }

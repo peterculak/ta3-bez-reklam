@@ -45,7 +45,7 @@ import com.ta3.downloader.player.cardsPage
 import kotlinx.coroutines.launch
 
 /** YouTube's pills: the user's own lists and Home's filters. The followed channels and what is downloaded live on Vy. */
-private enum class YtView(val feed: YtFeed?) {
+internal enum class YtView(val feed: YtFeed?) {
     HOME(YtFeed.HOME), SUBSCRIPTIONS(YtFeed.SUBSCRIPTIONS), MUSIC(YtFeed.MUSIC), LIVE(YtFeed.LIVE), PODCASTS(YtFeed.PODCASTS),
     /** YouTube's last chip: no feed of videos, a list of pages (Rebríčky, Hry). */
     MORE(null);
@@ -74,12 +74,17 @@ internal fun youTubeActions(vm: MainViewModel, videos: List<FoundVideo>, openCha
     }
 }
 
-/** YouTube in Kanály. */
+/** YouTube as a part of Domov: under its [header], which also has the pills. [alone]: it is all of Domov, so what else Domov shows is over it. */
+internal class OnHome(val alone: Boolean, val view: YtView, val onView: (YtView) -> Unit, val header: @Composable (Backdrop, () -> Float, Int, List<YtView>, top: () -> Unit) -> Unit)
+
+/** YouTube in Kanály, and on Domov ([onHome]). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
+internal fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier, onHome: OnHome? = null) {
+    val here = if (onHome != null) Dest.HOME else Dest.CHANNELS
     val context = LocalContext.current
-    var view by rememberSaveable { mutableStateOf(YtView.HOME) }
+    var own by rememberSaveable { mutableStateOf(YtView.HOME) }
+    val view = onHome?.view ?: own
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
     // a list dropped while shown (Odbery, after a channel is followed) is read again at once
     val feed = view.feed
@@ -91,11 +96,11 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
         if (view != YtView.HOME) vm.loadYtFeed(YtFeed.HOME)
         vm.loadYtSubscriptions(); vm.loadYtNew(); vm.loadYtUnseen()
     }
-    val lists = YtView.entries.associateWith { LocalScroll.current.list("youtube:${it.name}") }
+    val lists = YtView.entries.associateWith { LocalScroll.current.list((if (onHome != null) "home:" else "") + "youtube:${it.name}") }
     val list = lists.getValue(view)
     val lift = rememberHeaderLift(list, view)
     val scope = rememberCoroutineScope()
-    TabRunsToTop(Dest.CHANNELS, list, lift::back)
+    TabRunsToTop(here, list, lift::back)
     // a list read again is shown from its top; by itself it would stay at the card that was there before
     var shownOf by rememberSaveable { mutableLongStateOf(state.ytRefreshed) }
     LaunchedEffect(state.ytRefreshed) { if (shownOf != state.ytRefreshed) { shownOf = state.ytRefreshed; list.requestScrollToItem(0) } }
@@ -106,19 +111,26 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
     val cards = com.ta3.downloader.player.rememberPageCards(list).also { it.counts = view != YtView.HOME }
     val found = feed?.let { state.ytFeeds[it] } ?: FoundResults(loading = true)
     val actions = youTubeActions(vm, found.videos)
+    val inProgress = if (onHome?.alone == true) rememberContinued(state, vm) else emptyList()
+    val appear = rememberAppear()
+    val going = rememberContinueEdit(inProgress.isEmpty())
     val refreshing = found.loading && found.videos.isNotEmpty() && state.ytRefreshing
     RefreshBox(
         refreshing, { feed?.let { vm.loadYtFeed(it, again = true) } }, top, modifier.fillMaxSize(),
         enabled = signedIn && feed != null, list = {
         LazyColumn(
-            Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(lift.moves).cardsPage(cards), state = list,
+            Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(lift.moves).cardsPage(cards).then(if (onHome?.alone == true) Modifier.endsEdit(going) else Modifier), state = list,
             contentPadding = PaddingValues(top = top, bottom = 24.dp)
         ) {
+            if (onHome?.alone == true && view == YtView.HOME) {
+                continueRow(inProgress, going, context, appear)
+                if (HomeSections.LIVE !in HomeSections.hidden) item(key = "live") { HomeLiveCard(cards, Modifier) }
+            }
             when {
                 !signedIn -> item(key = "signin") { SignInCard { context.startActivity(Intent(context, YouTubeLoginActivity::class.java)) } }
                 feed == null -> {
-                    item(key = "more:charts") { MoreRow(YtIcons.Trend, "Rebríčky") { vm.openVyPage(VyPage.CHARTS, from = Dest.CHANNELS) } }
-                    item(key = "more:gaming") { MoreRow(YtIcons.Game, "Hry") { vm.openVyPage(VyPage.GAMING, from = Dest.CHANNELS) } }
+                    item(key = "more:charts") { MoreRow(YtIcons.Trend, "Rebríčky") { vm.openVyPage(VyPage.CHARTS, from = here) } }
+                    item(key = "more:gaming") { MoreRow(YtIcons.Game, "Hry") { vm.openVyPage(VyPage.GAMING, from = here) } }
                 }
                 else -> {
                     if (view == YtView.SUBSCRIPTIONS && state.ytFollowed.isNotEmpty()) item(key = "channels") {
@@ -135,7 +147,10 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
             }
         }
     }) {
-        GlassHeader(backdrop, { lift.value }, statusTop, top = {
+        // the filters Home's last answer had; read in the composition of the list that read it
+        val shown = YtView.entries.filter { state.ytFeeds[YtFeed.HOME]; it.feed?.let(YouTubeLists::has) ?: signedIn }
+        if (onHome != null) onHome.header(backdrop, { lift.value }, statusTop, shown) { scope.launch { list.runToTop() } }
+        else GlassHeader(backdrop, { lift.value }, statusTop, top = {
             // YouTube's header: only its logo at the left (the picture has a dark margin, so the red box starts at 16 dp
             // and is 28.5 dp wide); no back arrow, the system back stays
             Spacer(Modifier.width(7.dp))
@@ -144,10 +159,8 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
             if (signedIn) NoticesBell(state.ytUnseen) { vm.openVyPage(VyPage.NOTICES, from = Dest.CHANNELS) }
             GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, SearchScope.YOUTUBE) }
         }) { row ->
-            // the filters Home's last answer had; read in the composition of the list that read it
-            val shown = YtView.entries.filter { state.ytFeeds[YtFeed.HOME]; it.feed?.let(YouTubeLists::has) ?: signedIn }
             items(shown, key = { it.name }) { v ->
-                Pill(v.label, view == v, { if (view == v) scope.launch { list.runToTop() } else view = v }, row, glass = true)
+                Pill(v.label, view == v, { if (view == v) scope.launch { list.runToTop() } else own = v }, row, glass = true)
             }
         }
     }

@@ -20,8 +20,9 @@ import java.util.concurrent.TimeUnit
  * (every page, the show archives) still happens in the app.
  *
  * WorkManager's periodic floor is 15 minutes, so that is the background cadence; while the app is open the
- * ViewModel polls the same checks every five minutes. STVR's head is every archive chunk (~100 reads), so on a
- * metered connection it is skipped while Wi-Fi-only downloading is on; Markíza's head is a page or two.
+ * ViewModel polls the same checks every five minutes. Markíza's head is a page or two; the others read
+ * more (STVR every archive chunk, ~100 reads, JOJ and JOJ24 each show), so on a metered connection they are skipped while
+ * Wi-Fi-only downloading is on.
  */
 class FeedQuickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
@@ -39,7 +40,7 @@ class FeedQuickWorker(context: Context, params: WorkerParameters) : CoroutineWor
                     AppLogger.d(TAG, "No saved ${feed.title} list to compare against — the next full sync lays the baseline")
                     continue
                 }
-                if ((feed === StvrFeed || feed === JojFeed) && settings.wifiOnlyDownload && metered) {
+                if ((feed !== MarkizaFeed) && settings.wifiOnlyDownload && metered) {
                     AppLogger.d(TAG, "Metered connection and Wi-Fi-only is on — ${feed.title} quick check skipped")
                     continue
                 }

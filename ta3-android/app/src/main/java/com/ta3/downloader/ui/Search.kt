@@ -452,6 +452,15 @@ private fun LazyListScope.prehrajRow(found: FoundResults, query: String, onMore:
     }
 }
 
+/** A video found online, on the same card as Home's. */
+@Composable
+internal fun FoundCard(v: FoundVideo, state: UiState, cards: com.ta3.downloader.player.PageCards, actions: FeedActions, modifier: Modifier = Modifier, onPlay: () -> Unit) = Box(modifier) {
+    FeedCard(
+        v.episode, v.episode.title, v.channel, v.from?.avatar?.let(::Avatar), com.ta3.downloader.SameRecording.find(v, state.downloadedFiles),
+        state.activeDownloads[v.episode.url], cards, actions, meta = if (v.live) "Naživo" else v.facts ?: agoInSlovak(v.published), onLift = null
+    ) { _, _ -> onPlay() }
+}
+
 /** The videos found in one place, under each other, with what is said while they load, when there are none, and at the end. */
 internal fun LazyListScope.foundList(
     found: FoundResults, cards: com.ta3.downloader.player.PageCards, actions: FeedActions, state: UiState, query: String, place: String, nothing: String, onRetry: () -> Unit, onMore: () -> Unit,
@@ -459,13 +468,7 @@ internal fun LazyListScope.foundList(
 ) {
     val waiting = found.loading || found.query != query
     for (v in found.videos) {
-        item(key = "v:${v.episode.url}", contentType = "video") { Box(Modifier.alpha(if (waiting) 0.5f else 1f)) {
-            // the same card as Home's
-            FeedCard(
-                v.episode, v.episode.title, v.channel, v.from?.avatar?.let(::Avatar), com.ta3.downloader.SameRecording.find(v, state.downloadedFiles),
-                state.activeDownloads[v.episode.url], cards, actions, meta = if (v.live) "Naživo" else v.facts ?: agoInSlovak(v.published), onLift = null
-            ) { _, _ -> onPlay(v) }
-        } }
+        item(key = "v:${v.episode.url}", contentType = "video") { FoundCard(v, state, cards, actions, Modifier.alpha(if (waiting) 0.5f else 1f)) { onPlay(v) } }
         if (v.shorts.isNotEmpty()) item(key = "s:${v.episode.url}", contentType = "shorts") { ShortsBlock(v.shorts, state, actions, cards, onShort ?: onPlay) }
     }
     when {

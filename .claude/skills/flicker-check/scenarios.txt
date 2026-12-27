@@ -50,3 +50,18 @@ lift | H; sleep 1; input swipe 200 1700 200 900 900; sleep 17; HAS 'Zavrieť'; P
 shorts | K; sleep 1; T 'YouTube'; sleep 2; E 'Domov'; n=0; while [ $n -lt 45 ]; do look Shorts; set -- $(grep -oE 'bounds="\[0,[0-9]+\]\[5[34][0-9],[0-9]+\]"' /sdcard/flick.xml | tail -1 | tr -c '0-9' ' '); [ $# = 4 ] && [ $(($4-$2)) -gt 600 ] && [ $2 -gt 300 ] && [ $4 -lt 2190 ] && break; input swipe 540 1600 540 900 400; n=$((n+1)); done; [ $# = 4 ] || stop 'OFF COURSE: no Shorts'; X=$((($1+$3)/2)); Y=$((($2+$4)/2)); t $X $Y; sleep 3; HAS 'Otvoriť kanál'; input swipe 540 1600 540 1100 90; sleep 2.5; input swipe 540 1600 540 1100 90; sleep 2.5; input swipe 540 900 540 1400 90; sleep 2.5; t 540 1000; sleep 1.5; HAS 'Otvoriť kanál'; t 540 1000; sleep 1; B; sleep 1.5; NOT 'Otvoriť kanál'; HAS 'Kanály'; t $X $Y; sleep 0.1; B; sleep 1.5; NOT 'Otvoriť kanál'
 
 nazivo | H; sleep 1; L; sleep 2.5; K; sleep 1.5; L; sleep 1.5; D; sleep 1.5; L; sleep 1.5; input swipe 540 1800 540 700 300; sleep 1; H; sleep 1.5; L; sleep 1.5; E 'Naživo'
+
+# homeload: Domov after a fresh start, first at its top, then in the middle of the list while the feeds come: nothing may jump
+homeload | Q; sleep 0.5; A; sleep 9; input swipe 200 1800 200 800 400; sleep 7; E 'Ďalšie možnosti'
+# homelive: the live card on Domov swiped to the next channels and back: the list under it keeps its place
+homelive | look Naživo; set -- $(tr '>' '\n' < /sdcard/flick.xml | grep -F 'text="Naživo"' | tail -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\4/p'); [ $# = 1 ] || stop 'OFF COURSE: no live card'; Y=$(($1+350)); for i in 1 2 3; do input swipe 900 $Y 200 $Y 150; sleep 2.5; done; input swipe 200 $Y 900 $Y 150; sleep 2.5; E 'Naživo'
+# homepills: Domov's pills one after the other, and back to everything
+homepills | T 'YouTube'; sleep 2; T 'TA3'; sleep 2; T 'Markíza'; sleep 2; input swipe 250 335 950 335 200; sleep 1; T 'Všetko'; sleep 2; E 'Naživo'
+# homesections: the card in Nastavenia unfolds and folds (it is folded after a fresh start)
+homesections | T 'Vy'; sleep 1.5; T 'Nastavenia'; sleep 1.5; T 'Čo je na Domove'; sleep 1.2; HAS 'Čo práve ide v televízii'; T 'Čo je na Domove'; sleep 1.2; NOT 'Čo práve ide v televízii'
+# guide: TV program, another day and channel, a programme's page and back
+guide | t 723 197; sleep 2.5; T 'TV program'; sleep 2; T 'Zajtra'; sleep 1.5; T 'Jednotka'; sleep 2; t 540 1300; sleep 2.5; HAS 'Späť'; B; sleep 1.5; T 'Dnes'; sleep 1.5; t 540 1300; sleep 2.5; B; sleep 1.5; E 'TV program'
+# homeyoutube: Domov's YouTube chip (signed in, other channels on): its filters come beside it and go again
+homeyoutube | T 'YouTube'; sleep 2.5; T 'Odbery'; sleep 2.5; T 'YouTube'; sleep 2; T 'Odbery'; sleep 1.5; T 'Všetko'; sleep 2; T 'YouTube'; sleep 2; E 'Odbery'
+# hometv: Domov's Televízie chip and back (YouTube and several TV channels on)
+hometv | T 'Televízie'; sleep 2.5; T 'Všetko'; sleep 2.5; T 'Televízie'; sleep 2; T 'YouTube'; sleep 2; T 'Televízie'; sleep 2; E 'Televízie'

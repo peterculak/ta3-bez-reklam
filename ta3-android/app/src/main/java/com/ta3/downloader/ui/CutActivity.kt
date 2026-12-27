@@ -244,7 +244,7 @@ private fun ColumnScope.Cutter(cut: Cut, whole: Whole, onClose: () -> Unit) {
         val back = cut.doneAt != null && cut.original != null
         // cut long ago: the whole one is gone, and the file can only be cut further by a new look at it
         Pill(if (back) "Vrátiť celú" else "Nechať celú", false, !busy, Modifier.weight(1f)) {
-            if (back) Cuts.undo(context, cut.id) { ended(it, "Celá nahrávka je späť") } else { Cuts.keep(cut.id); onClose() }
+            if (back) Cuts.undo(context, cut.id) { ended(it, "Celá nahrávka je späť") } else { Cuts.keep(context, cut.id); onClose() }
         }
         Pill(if (busy) "Orezáva sa…" else "Orezať na ${cutTime(end - start)}", true, !busy && (cut.doneAt == null || back && (start != cut.start || end != cut.end)), Modifier.weight(1.4f)) {
             player.pause()

@@ -31,6 +31,11 @@ object ShowLists {
         }
     }
 
+    fun forget(context: Context, show: String) {
+        lists.remove(show)
+        writer.execute { file(context, show).delete() }
+    }
+
     /**
      * [fresh] with what only arrives later (pictures, times, lengths) taken over from [known], so a list already on the
      * page doesn't lose and regain them while it is refreshed.

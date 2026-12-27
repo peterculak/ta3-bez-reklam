@@ -342,13 +342,15 @@ object Playback {
      */
     fun playFound(
         context: Context, video: com.ta3.downloader.FoundVideo,
-        listed: List<com.ta3.downloader.FoundVideo> = listOf(video), downloads: List<DownloadedFile> = foundFiles
+        listed: List<com.ta3.downloader.FoundVideo> = listOf(video), downloads: List<DownloadedFile> = foundFiles,
+        // as in [playShow]
+        at: Long? = null, address: String? = null, open: Boolean = true, unasked: Boolean = false, sound: Boolean = true
     ) {
         found = listed
         foundFiles = downloads
         if (!video.live && !video.short) FoundHistory.record(context, video)
         val file = com.ta3.downloader.SameRecording.find(video, downloads)?.takeIf { File(it.localPath).exists() }
-        start(context, listOf(file?.let { f -> itemFor(f, online = video.episode.takeIf { keepsOnline(f.localPath, video) }) } ?: foundItemFor(video)), 0)
+        start(context, listOf(file?.let { f -> itemFor(f, online = video.episode.takeIf { keepsOnline(f.localPath, video) }) } ?: foundItemFor(video).let { if (address != null) resolved(it, address) else it }), 0, open = open, at = at, unasked = unasked, sound = sound)
     }
 
     /**

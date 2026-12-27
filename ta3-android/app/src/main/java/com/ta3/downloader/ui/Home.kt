@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,9 @@ import com.ta3.downloader.Episode
 import com.ta3.downloader.MainViewModel
 import com.ta3.downloader.FEEDS
 import com.ta3.downloader.feedAt
+import com.ta3.downloader.YouTubeAccount
+import com.ta3.downloader.YtSubsFeed
+import com.ta3.downloader.YtFeed
 import com.ta3.downloader.channelOf
 import com.ta3.downloader.inOrder
 import com.ta3.downloader.ShowRef
@@ -75,7 +79,7 @@ import com.ta3.downloader.player.PlaybackPositions
 import com.ta3.downloader.player.PrehrajHistory
 
 /** Something started and not finished: a downloaded file, or an online episode with the list it belongs to. */
-private class InProgress(
+internal class InProgress(
     /** Stable key for the row (lets the others slide over when one is removed). */
     val key: String,
     /** Everything it is remembered under, all hidden together when it is removed from the row. */
@@ -89,10 +93,10 @@ private class InProgress(
     val play: (android.content.Context) -> Unit,
 )
 
-/** Every episode list the app has loaded right now, each in play order (newest first). */
+/** Every episode list the app has loaded right now, each in play order (newest first); YouTube's followed videos are no show of a series. */
 internal fun loadedLists(state: UiState): List<List<Episode>> =
     // a channel's newest episodes by show, so that one of a series is followed by the others of it
-    (state.open.filterKeys { it !in state.newest }.values.map { it.episodes } + state.newest.values.flatMap { l -> l.groupBy { it.showName }.values } +
+    (state.open.filterKeys { it !in state.newest }.values.map { it.episodes } + (state.newest - Tab.YOUTUBE).values.flatMap { l -> l.groupBy { it.showName }.values } +
         listOf(state.ytEpisodes, state.jojEpisodes))
         .filter { it.isNotEmpty() }.map { sortNewestFirst(it) }
 
@@ -153,8 +157,85 @@ private fun rememberInProgress(state: UiState, vm: MainViewModel): List<InProgre
     }
 }
 
+/**
+ * How a card comes into a list of Home: what arrives later fades in. A list that has just come back shows what it has at once; it
+ * would take all of it for new, and Home would be empty for a moment.
+ */
+@Composable
+internal fun rememberAppear(): FiniteAnimationSpec<Float>? {
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { repeat(3) { withFrameNanos { } }; settled = true }
+    return if (settled) Motion.change() else null
+}
+
+/** What "Pokračovať" on Home has: nothing when it is taken off it. */
+@Composable
+internal fun rememberContinued(state: UiState, vm: MainViewModel): List<InProgress> =
+    rememberInProgress(state, vm).let { if (HomeSections.CONTINUE in HomeSections.hidden) emptyList() else it }
+
+/** "Pokračovať" edit mode (hold a card): cards shake and show ✕; back, a tap elsewhere or an empty row ends it. */
+internal class ContinueEdit {
+    var on by mutableStateOf(false)
+    var row by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+    var list by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+}
+
+@Composable
+internal fun rememberContinueEdit(empty: Boolean): ContinueEdit {
+    val edit = remember { ContinueEdit() }
+    if (empty) edit.on = false
+    androidx.activity.compose.BackHandler(enabled = edit.on) { edit.on = false }
+    return edit
+}
+
+/** For the list the row is in: a tap outside the row only ends edit mode (it doesn't open what's under it). */
+internal fun Modifier.endsEdit(edit: ContinueEdit): Modifier = onGloballyPositioned { edit.list = it.positionInRoot() }
+    .pointerInput(edit.on) {
+        if (!edit.on) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!edit.row.contains(down.position + edit.list)) {
+                down.consume()
+                edit.on = false
+            }
+        }
+    }
+
+/** "Pokračovať", on top of Home. */
+internal fun LazyListScope.continueRow(inProgress: List<InProgress>, edit: ContinueEdit, context: android.content.Context, appear: FiniteAnimationSpec<Float>?) {
+    if (inProgress.isEmpty()) return
+    item(key = "h:continue") { Box(Modifier.animateItem(fadeInSpec = appear, placementSpec = Motion.move())) { RowHeading("Pokračovať") } }
+    item(key = "r:continue") {
+        val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+        LazyRow(
+            Modifier.animateItem(fadeInSpec = appear, placementSpec = Motion.move()).onGloballyPositioned { edit.row = it.boundsInRoot() }.headroom(FlickHeadroom),
+            state = rememberRowFromStart(inProgress.map { it.key }),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = FlickHeadroom), horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            itemsIndexed(inProgress, key = { _, p -> p.key }) { i, p ->
+                MediaCard(
+                    // poster cards like Prehraj.to's browse rows (120 dp, 2:3)
+                    p.picture, p.title, p.subtitle, p.fraction, 120.dp, poster = true, logo = p.logo,
+                    modifier = Modifier.animateItem().flickUpToRemove(edit.on) { PlaybackPositions.hide(context, p.ids) },
+                    // while editing a resting finger mustn't start the hold again, which would block the flick
+                    onLongClick = if (edit.on) null else ({ haptics.performHapticFeedback(HapticFeedbackType.LongPress); edit.on = true }),
+                    jiggle = if (edit.on) i else null,
+                    onRemove = if (edit.on) ({ PlaybackPositions.hide(context, p.ids) }) else null,
+                ) { if (edit.on) edit.on = false else p.play(context) }
+            }
+        }
+    }
+    item(key = "gap") { Spacer(Modifier.height(16.dp)) }
+}
+
 /** Chosen on top of Home: everything, or one channel. */
 private const val ALL = "all"
+/** Everything from television: no YouTube, no films. */
+private const val TV = "tv"
+private val NOT_TV = setOf(Tab.YOUTUBE, Tab.PREHRAJ)
+
+/** Whether "Televízie" stands beside "Všetko": it would show something else than that, and than a single channel. */
+internal fun hasTvPill(channels: List<Tab>) = channels.any { it in NOT_TV } && channels.count { it !in NOT_TV } > 1
 
 /**
  * Home as YouTube's: one list of videos from edge to edge, newest first, under a glass header with a pill for every
@@ -165,14 +246,47 @@ private const val ALL = "all"
 @Composable
 fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val inProgress = rememberInProgress(state, vm)
-    val channels = channelsOf(state)
+    val signedIn by YouTubeAccount.isSignedIn.collectAsState()
+    val channels = homeChannels(state)
     var chosen by rememberSaveable { mutableStateOf(ALL) }
-    if (chosen != ALL && channels.none { it.name == chosen }) chosen = ALL
+    if (chosen != ALL && !(chosen == TV && hasTvPill(channels)) && channels.none { it.name == chosen }) chosen = ALL
     val tab = channels.find { it.name == chosen }
+    // one header over both faces of Home, which say what it shows: its pills stay where they are and the glass slides between them.
+    // (Not a movableContentOf that goes from one to the other: Compose then miscounts the page, and what is next laid over it, a Short, crashes.)
+    val face = remember { mutableStateOf<HomeHeaderFace?>(null) }
+    // the user's own YouTube, not only what they follow there: under its pill, and all of Home when no other channel is on it
+    val alone = onlyYouTube(channels, signedIn)
+    var ytView by rememberSaveable { mutableStateOf(YtView.HOME) }
+    Box(modifier) {
+        if (alone || tab == Tab.YOUTUBE && signedIn) YouTubeHome(state, vm, Modifier, onHome = OnHome(alone, ytView, { ytView = it }) { backdrop, lift, statusTop, views, top ->
+            face.value = HomeHeaderFace(channels, chosen, backdrop, lift, statusTop, vm, views, ytView, alone, onView = { if (it == ytView) top() else ytView = it }) { chosen = it }
+        })
+        else HomeList(state, vm, channels, chosen, signedIn, onChoose = {
+            // YouTube opens on its feed, whichever of its pills was left
+            if (it == Tab.YOUTUBE.name) ytView = YtView.HOME
+            chosen = it
+        }) { face.value = it }
+        HeaderPlace(face)
+    }
+}
+
+/** Apart from [HomeScreen], so that a header that says something else composes only itself again. */
+@Composable
+private fun HeaderPlace(face: State<HomeHeaderFace?>) { face.value?.let { HomeHeader(it) } }
+
+/** Home's own face: the newest of all [channels], of those from television, or of the one [chosen]. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeList(state: UiState, vm: MainViewModel, channels: List<Tab>, chosen: String, signedIn: Boolean, onChoose: (String) -> Unit, header: (HomeHeaderFace) -> Unit) {
+    val context = LocalContext.current
+    val tab = channels.find { it.name == chosen }
+    val onlyTv = chosen == TV
+    val appear = rememberAppear()
+    val inProgress = rememberContinued(state, vm)
+    val hidden = HomeSections.hidden
     // null until they are known
     // what was downloaded is in the list as the rest: a video that is both a download and in a channel's newest is there once
-    val videos = remember(chosen, state.newest, channels, state.downloadedFiles) { homeVideos(state, channels, tab) }
+    val videos = remember(chosen, state.newest, channels, state.downloadedFiles, hidden) { homeVideos(state, channels, tab, onlyTv = onlyTv) }
     // the colour under each card is worked out before it comes into view, so that it is there from its first frame
     LaunchedEffect(videos) { videos?.take(40)?.forEach { e -> e.thumbnailUrl?.let { PictureTint.of(context, it) } } }
     // the one that rose into the large card is out of the list while it plays there
@@ -184,94 +298,87 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     val list = LocalScroll.current.list("home")
     val cards = com.ta3.downloader.player.rememberPageCards(list)
     val actions = remember(vm, context) { feedActions(vm, context) }
+    // the feed the chosen channel's list comes from; without a sign-in YouTube has none, only its channels
+    val listFeed = feedAt(tab)?.takeIf { it !== YtSubsFeed || signedIn }
+    val followed = remember(state.newest[Tab.YOUTUBE]) { state.newest[Tab.YOUTUBE].orEmpty().mapNotNull(YtSubsFeed::foundOf) }
+    // what YouTube recommends and its Shorts, among the newest of "Všetko"
+    val withTips = chosen == ALL && signedIn && Tab.YOUTUBE in channels && HomeSections.TIPS !in hidden
+    val withShorts = chosen == ALL && signedIn && Tab.YOUTUBE in channels && HomeSections.SHORTS !in hidden
+    val feed = if (withTips || withShorts) state.ytFeeds[YtFeed.HOME]?.videos.orEmpty() else emptyList()
+    // nobody follows a recommended video: playing by itself in the list doesn't download it
+    val passing = remember(feed, videos) { feed.mapTo(HashSet()) { it.episode.url }.apply { videos?.forEach { remove(it.url) } } }
+    SideEffect { if (cards.passing != passing) cards.passing = passing }
+    // read again only at the top: further down the cards would change under the finger
+    LaunchedEffect(withTips || withShorts) { if ((withTips || withShorts) && (feed.isEmpty() || !list.canScrollBackward)) vm.loadYtFeed(YtFeed.HOME) }
+    val ytActions = youTubeActions(vm, remember(followed, feed) { followed + feed + feed.flatMap { it.shorts } })
     val density = androidx.compose.ui.platform.LocalDensity.current
     val statusTop = WindowInsets.statusBars.getTop(density)
     val headerPx = with(density) { HEADER.toPx() }
     val lift = rememberHeaderLift(list, chosen)
     val scope = rememberCoroutineScope()
     val backdrop = rememberBackdrop()
-    // "Pokračovať" edit mode (hold a card): cards shake and show ✕; back, a tap elsewhere or an empty row ends it
-    var editing by remember { mutableStateOf(false) }
-    var rowBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    var listOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    if (inProgress.isEmpty()) editing = false
-    androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
+    val going = rememberContinueEdit(inProgress.isEmpty())
     LaunchedEffect(Tab.JOJ in channels) { if (Tab.JOJ in channels && state.jojShows.isEmpty() && !state.jojShowsLoading) vm.loadJojShows() }
     LaunchedEffect(Tab.TA3_ARCHIVE in channels) { if (Tab.TA3_ARCHIVE in channels && state.ta3Shows.isEmpty() && !state.ta3ShowsLoading) vm.loadTa3Shows() }
 
     // a pull down at the very top asks only for what's newest; the disc turns until it is here
     var asked by remember { mutableStateOf(false) }
     LaunchedEffect(state.quickChecking) { if (!state.quickChecking) asked = false }
-    val ask = { vm.quickCheckAll(force = true); asked = vm.state.value.quickChecking }
+    val ask = { if (withTips || withShorts) vm.loadYtFeed(YtFeed.HOME, again = true); vm.quickCheckAll(force = true); asked = vm.state.value.quickChecking }
     TabRunsToTop(com.ta3.downloader.Dest.HOME, list, lift::back)
-    RefreshBox(asked && state.quickChecking, ask, with(density) { statusTop.toDp() } + HEADER, modifier.fillMaxSize(), list = {
+    RefreshBox(asked && state.quickChecking, ask, with(density) { statusTop.toDp() } + HEADER, Modifier.fillMaxSize(), list = {
     LazyColumn(
         Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(lift.moves).cardsPage(cards)
-            .onGloballyPositioned { listOrigin = it.positionInRoot() }
-            .pointerInput(editing) {
-                if (!editing) return@pointerInput
-                // a tap outside the row only ends edit mode (it doesn't open what's under it)
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (!rowBounds.contains(down.position + listOrigin)) {
-                        down.consume()
-                        editing = false
-                    }
-                }
-            },
+            .endsEdit(going),
         state = list, contentPadding = PaddingValues(top = with(density) { statusTop.toDp() } + HEADER, bottom = 24.dp)
     ) {
-        if (tab == null && inProgress.isNotEmpty()) {
-            item(key = "h:continue") { Box(Modifier.animateItem(placementSpec = Motion.move())) { RowHeading("Pokračovať") } }
-            item(key = "r:continue") {
-                LazyRow(
-                    Modifier.animateItem(placementSpec = Motion.move()).onGloballyPositioned { rowBounds = it.boundsInRoot() }.headroom(FlickHeadroom),
-                    state = rememberRowFromStart(inProgress.map { it.key }),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = FlickHeadroom), horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(inProgress, key = { _, p -> p.key }) { i, p ->
-                        MediaCard(
-                            // poster cards like Prehraj.to's browse rows (120 dp, 2:3)
-                            p.picture, p.title, p.subtitle, p.fraction, 120.dp, poster = true, logo = p.logo,
-                            modifier = Modifier.animateItem().flickUpToRemove(editing) { PlaybackPositions.hide(context, p.ids) },
-                            // while editing a resting finger mustn't start the hold again, which would block the flick
-                            onLongClick = if (editing) null else ({ haptics.performHapticFeedback(HapticFeedbackType.LongPress); editing = true }),
-                            jiggle = if (editing) i else null,
-                            onRemove = if (editing) ({ PlaybackPositions.hide(context, p.ids) }) else null,
-                        ) { if (editing) editing = false else p.play(context) }
-                    }
-                }
-            }
-        }
+        if (chosen == ALL) continueRow(inProgress, going, context, appear)
         val feedCard: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Episode) -> Unit = { e ->
-            val face = remember(e) { cardFace(e.showName, e.title) }
+            val face = remember(e) { homeFace(e) }
+            val onYouTube = remember(e) { YtSubsFeed.foundOf(e) }
             FeedCard(
                 e, face.title, face.channel, face.logo,
-                files[e.url], state.activeDownloads[e.url], cards, actions, Modifier.animateItem(placementSpec = Motion.move()),
+                files[e.url], state.activeDownloads[e.url], cards, if (onYouTube != null) ytActions else actions, Modifier.animateItem(fadeInSpec = appear, placementSpec = Motion.move()),
                 onLift = { at, address, sound ->
+                    if (onYouTube != null) return@FeedCard Playback.playFound(context, onYouTube, followed, state.downloadedFiles, at, address, open = false, unasked = true, sound = sound)
                     val same = videos.orEmpty().filter { it.showName == e.showName }
                     Playback.playShow(context, same, state.downloadedFiles, same.indexOf(e), at = at, address = address, open = false, unasked = true, sound = sound)
                 }
             ) { at, address ->
+                if (onYouTube != null) return@FeedCard Playback.playFound(context, onYouTube, followed, state.downloadedFiles, at, address)
                 // after it come the older ones of the same show
                 val same = videos.orEmpty().filter { it.showName == e.showName }
                 Playback.playShow(context, same, state.downloadedFiles, same.indexOf(e), at = at, address = address)
             }
         }
-        if (tab == null && inProgress.isNotEmpty()) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
         // what is on TV now, first of the cards; swiped across for the other channels
-        if (tab == null) item(key = "live") { HomeLiveCard(cards, Modifier.animateItem(placementSpec = Motion.move())) }
+        if (tab == null && HomeSections.LIVE !in hidden) item(key = "live") { HomeLiveCard(cards, Modifier.animateItem(fadeInSpec = appear, placementSpec = Motion.move())) }
         val first = videos?.stay()
-        if (first != null) items(first, key = { "v:${it.url}" }) { feedCard(it) }
-        else if (tab == null && FEEDS.any { f -> f.channels.any { it.tab in channels } } || feedAt(tab) != null) items(3, key = { "ghost:$it" }) { GhostCard() }
-        if (tab != null && feedAt(tab) == null) channelShows(tab, state, vm)
+        if (first != null) items(mixed(first, feed, withTips, withShorts), key = {
+            when (it) { is HomeItem.Newest -> "v:${it.episode.url}"; is HomeItem.Tip -> "t:${it.video.episode.url}"; is HomeItem.Shorts -> "s:${it.key}" }
+        }, contentType = { it::class }) { item ->
+            when (item) {
+                is HomeItem.Newest -> feedCard(item.episode)
+                is HomeItem.Tip -> {
+                    if (item.last) LaunchedEffect(feed.size) { vm.moreYtFeed(YtFeed.HOME) }
+                    FoundCard(item.video, state, cards, ytActions, Modifier.animateItem(fadeInSpec = appear, placementSpec = Motion.move())) { Playback.playFound(context, item.video, feed, state.downloadedFiles) }
+                }
+                is HomeItem.Shorts -> Box(Modifier.animateItem(fadeInSpec = appear, placementSpec = Motion.move())) {
+                    ShortsBlock(item.shorts, state, ytActions, cards) { com.ta3.downloader.player.ShortsPage.show(it, YtFeed.HOME) }
+                }
+            }
+        }
+        else if (tab == null && FEEDS.any { f -> f.tabs.any { it in channels } && (f !== YtSubsFeed || signedIn) } || listFeed != null) items(3, key = { "ghost:$it" }) { GhostCard() }
+        if (tab != null && listFeed == null) channelShows(tab, state, vm)
+        // everything taken off it: say where it is brought back
+        if (tab == null && hidden.isNotEmpty() && first.isNullOrEmpty() && inProgress.isEmpty() && HomeSections.LIVE in hidden && FEEDS.none { f -> f.tabs.any { it in channels } })
+            item(key = "nothing") { NothingOnHome { vm.goTo(com.ta3.downloader.Dest.SETTINGS) } }
     }
     }) {
-        HomeHeader(channels, chosen, backdrop, { lift.value }, statusTop, onSearch = { vm.goTo(com.ta3.downloader.Dest.SEARCH) }, onNazivo = { vm.goTo(com.ta3.downloader.Dest.NAZIVO) }, onChannels = { vm.goTo(com.ta3.downloader.Dest.CHANNELS) }) { key ->
+        header(HomeHeaderFace(channels, chosen, backdrop, { lift.value }, statusTop, vm) { key ->
             if (key == chosen) scope.launch { list.runToTop() }
-            else { chosen = key; list.requestScrollToItem(0) }
-        }
+            else { onChoose(key); list.requestScrollToItem(0) }
+        })
         // a check that started by itself has the classic bar: staged progress (pages and chunks as they land) from 0 to 100 under the status bar
         AnimatedVisibility(
             state.quickChecking && !asked, enter = Motion.fadeIn, exit = Motion.fadeOut,
@@ -285,10 +392,19 @@ fun HomeScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier)
     }
 }
 
-/** Home's videos, of all [channels] or of one [tab]; null until there are any. */
-internal fun homeVideos(state: UiState, channels: List<Tab>, tab: Tab?): List<Episode>? {
-    val own = state.downloadedFiles.filter { !it.isCached() && (tab == null || downloadTab(it) == tab) }.map(::downloadedEpisode)
-    val online = if (tab != null) state.newest[tab] else channels.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.flatten()
+/** The channels Home has: those the user didn't take off it. */
+internal fun homeChannels(state: UiState): List<Tab> = channelsOf(state).filter { it.name !in HomeSections.hidden }
+
+/** Whether Home shows YouTube's own home page: it is the only channel left there. */
+internal fun onlyYouTube(channels: List<Tab>, signedIn: Boolean) = signedIn && channels.singleOrNull() == Tab.YOUTUBE
+
+/** Home's videos, of all [channels] or of one [tab]; null until there are any. What is in [hidden] is left out of all, a channel's own list is whole. [onlyTv]: of all, those from television. */
+internal fun homeVideos(state: UiState, channels: List<Tab>, tab: Tab?, hidden: Set<String> = HomeSections.hidden, onlyTv: Boolean = false): List<Episode>? {
+    val listed = if (tab != null) state.newest[tab] else channels.filter { !onlyTv || it !in NOT_TV }.mapNotNull { state.newest[it] }.takeIf { it.isNotEmpty() }?.flatten()
+    val left = if (tab == null && HomeSections.SHORT in hidden) listed.orEmpty().filter(HomeSections::isShort).mapTo(HashSet()) { it.url } else emptySet()
+    val online = if (left.isEmpty()) listed else listed?.filter { it.url !in left }
+    val own = if (tab == null && HomeSections.DOWNLOADS in hidden) emptyList()
+        else state.downloadedFiles.filter { !it.isCached() && it.episodeUrl !in left && downloadTab(it).let { t -> if (tab == null) t?.name !in hidden && (!onlyTv || t != null && t !in NOT_TV) else t == tab } }.map(::downloadedEpisode)
     return if (online == null && own.isEmpty()) null
     else inOrder(withoutRepeats(online.orEmpty() + own), if (tab != null) feedAt(tab)?.newestByBroadcastTime ?: true else true)
 }
@@ -312,10 +428,9 @@ private fun downloadTab(f: DownloadedFile): Tab? = channelOf(f.showName)?.tab ?:
 private fun withoutRepeats(episodes: List<Episode>): List<Episode> =
     episodes.distinctBy { it.url }.distinctBy { Triple(it.showName, it.date, it.title) }
 
+/** The line over Home's pills. */
 @Composable
-private fun HomeHeader(
-    channels: List<Tab>, chosen: String, backdrop: Backdrop, lift: () -> Float, statusTop: Int, onSearch: () -> Unit, onNazivo: () -> Unit, onChannels: () -> Unit, onChoose: (String) -> Unit
-) = GlassHeader(backdrop, lift, statusTop, top = {
+internal fun RowScope.HomeTop(onSearch: () -> Unit, onNazivo: () -> Unit, onChannels: () -> Unit) {
     Spacer(Modifier.width(16.dp))
     Logo(com.ta3.downloader.R.drawable.logo_ta3, 22.dp)
     Spacer(Modifier.width(8.dp))
@@ -323,9 +438,47 @@ private fun HomeHeader(
     PageButtons(com.ta3.downloader.Dest.HOME) { if (it == com.ta3.downloader.Dest.NAZIVO) onNazivo() else onChannels() }
     GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
     Spacer(Modifier.width(4.dp))
-}) { row ->
-    item(key = ALL) { Pill("Všetko", chosen == ALL, { onChoose(ALL) }, row, glass = true) }
-    items(channels, key = { it.name }) { t -> Pill(channelName(t), chosen == t.name, { onChoose(t.name) }, row, glass = true) }
+}
+
+/** What Home's header shows: [views] are YouTube's own pills, beside its pill while it is chosen; [alone]: nothing but YouTube is on Home. */
+private class HomeHeaderFace(
+    val channels: List<Tab>, val chosen: String, val backdrop: Backdrop, val lift: () -> Float, val statusTop: Int, val vm: MainViewModel,
+    val views: List<YtView> = emptyList(), val view: YtView = YtView.HOME, val alone: Boolean = false, val onView: (YtView) -> Unit = {}, val onChoose: (String) -> Unit
+)
+
+@Composable
+private fun HomeHeader(face: HomeHeaderFace) {
+    val at = androidx.compose.foundation.lazy.rememberLazyListState()
+    val vm = face.vm
+    GlassHeader(face.backdrop, face.lift, face.statusTop, at = at, top = {
+        HomeTop({ vm.goTo(com.ta3.downloader.Dest.SEARCH) }, { vm.goTo(com.ta3.downloader.Dest.NAZIVO) }, { vm.goTo(com.ta3.downloader.Dest.CHANNELS) })
+    }) { row ->
+        fun views() = items(face.views.filter { it != YtView.HOME }, key = { "yt:${it.name}" }) { v ->
+            Pill(v.label, face.view == v, { face.onView(v) }, row, Modifier.animateItem(placementSpec = Motion.move()), glass = true)
+        }
+        if (face.alone) {
+            item(key = ALL) { Pill("Všetko", face.view == YtView.HOME, { face.onView(YtView.HOME) }, row, glass = true) }
+            views()
+            return@GlassHeader
+        }
+        item(key = ALL) { Pill("Všetko", face.chosen == ALL, { face.onChoose(ALL) }, row, glass = true) }
+        val tv = hasTvPill(face.channels)
+        if (tv) item(key = TV) { Pill("Televízie", face.chosen == TV, { face.onChoose(TV) }, row, Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.move()), glass = true) }
+        for ((i, t) in face.channels.withIndex()) {
+            val open = t == Tab.YOUTUBE && face.views.isNotEmpty()
+            item(key = t.name) {
+                Pill(channelName(t), face.chosen == t.name && (!open || face.view == YtView.HOME), {
+                    if (open) face.onView(YtView.HOME)
+                    else {
+                        // YouTube's pills before it go: the row stays at the one chosen
+                        if (face.views.isNotEmpty() && i > face.channels.indexOf(Tab.YOUTUBE)) at.requestScrollToItem(if (tv) i + 1 else i)
+                        face.onChoose(t.name)
+                    }
+                }, row, Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.move()), glass = true)
+            }
+            if (open) views()
+        }
+    }
 }
 
 /** The newest downloads, sideways. */

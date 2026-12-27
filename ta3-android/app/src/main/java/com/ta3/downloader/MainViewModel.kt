@@ -353,6 +353,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val ytJobs = HashMap<YtFeed, kotlinx.coroutines.Job>()
     private val ytReadAt = HashMap<YtFeed, Long>()
     // forgetYtLists runs from init when nobody is signed in, so what it clears has to be made before init
+    private val quickJobs = HashMap<String, kotlinx.coroutines.Job>()
     private val ytSaveChanges = HashMap<String, MutableList<YtSaveChange>>()
     private val ytSaveJobs = HashMap<Pair<String, String>, kotlinx.coroutines.Job>()
     private val ytSaveReads = HashMap<String, kotlinx.coroutines.Job>()
@@ -450,7 +451,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 quickCheckAll()
             }
         }
-        viewModelScope.launch { YouTubeAccount.isSignedIn.collect { if (it) launch(Dispatchers.IO) { YouTubeAccount.refreshProfile() } else forgetYtLists() } }
+        viewModelScope.launch { YouTubeAccount.isSignedIn.collect { if (it) { launch(Dispatchers.IO) { YouTubeAccount.refreshProfile() }; loadNewest(YtSubsFeed) } else forgetYtLists() } }
         viewModelScope.launch { PrehrajLogin.state.collect { s -> _state.update { it.copy(prehrajLogin = s) } } }
         // at the start, so the first film needn't wait for it; should it fail, the first search tries again
         viewModelScope.launch { PrehrajLogin.ensure() }
@@ -479,7 +480,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         st.selectedYtChannel?.let { fetchYtEpisodes(it) }
     }
 
-    private val quickJobs = HashMap<String, kotlinx.coroutines.Job>()
     private var quickRunning = 0
     /** The current batch of quick checks: each feed's staged progress, weighted by how long it usually takes. */
     private var quickSession = 0
@@ -515,7 +515,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun quickCheck(feed: NewestFeed, force: Boolean = false) {
         if (quickJobs[feed.key]?.isActive == true || (!force && newestJobs[feed.key]?.isActive == true)) return
-        val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
+        val known = feed.tabs.flatMap { _state.value.newest[it].orEmpty() }
         if (known.isEmpty()) return
         val now = System.currentTimeMillis()
         if (!force && now - settings.lastQuickCheckAt(feed.key) < FEED_QUICK_MS) return
@@ -539,7 +539,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val fresh = feed.quickNew(known) { frac -> quickProgressUpdate(feed.key, frac) }
                 if (fresh.isEmpty()) return@launch
                 // re-read: a full load may have landed while the site was read
-                val current = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }
+                val current = feed.tabs.flatMap { _state.value.newest[it].orEmpty() }
                 val merged = mergeQuick(feed, current, ShowLists.keepKnown(BroadcastTimes.fill(app, fresh), current))
                 val lists = byChannel(feed, merged)
                 val pictures = picturesIn(merged)
@@ -951,6 +951,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadNewest(feed: NewestFeed, force: Boolean = false) {
+        if (feed === YtSubsFeed && !YouTubeAccount.isSignedIn.value) return
         if (newestJobs[feed.key]?.isActive == true) {
             if (!force) return
             newestJobs[feed.key]?.cancel()
@@ -959,7 +960,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppLogger.i("MainViewModel", "loadNewest: ${feed.title} (${feed.key})${if (force) " (forced)" else ""}")
         if (force) _state.update { it.copy(feedSyncing = feed.key) }
         newestJobs[feed.key] = viewModelScope.launch {
-            val known = feed.channels.flatMap { _state.value.newest[it.tab].orEmpty() }.ifEmpty { null }
+            val known = feed.tabs.flatMap { _state.value.newest[it].orEmpty() }.ifEmpty { null }
             suspend fun put(list: List<Episode>, done: Boolean) {
                 // times for the cards come from the programme and the lookups here; the ordering itself is the sites' episode sequence (inOrder).
                 // The lookups cover the last week — the rows' visible stretch — not just the first few episodes.
@@ -1002,7 +1003,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 AppLogger.w("MainViewModel", "${feed.title} failed: ${e.message}")
                 // nothing to show and nothing to wait for; what is already shown stays when there is some
-                if (known == null) _state.update { st -> st.copy(newest = feed.channels.associate { it.tab to emptyList<Episode>() } + st.newest) }
+                if (known == null) _state.update { st -> st.copy(newest = feed.tabs.associateWith { emptyList<Episode>() } + st.newest) }
             } finally {
                 if (force) _state.update { st -> if (st.feedSyncing == feed.key) st.copy(feedSyncing = null) else st }
             }
@@ -2646,6 +2647,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Nothing of one account's lists stays for the next one. */
     private fun forgetYtLists() {
+        newestJobs[YtSubsFeed.key]?.cancel(); quickJobs[YtSubsFeed.key]?.cancel()
+        YtSubsFeed.forget(getApplication())
         ytMore.clear()
         ytReadAt.clear()
         ytHistoryJob?.cancel(); ytPlaylistsJob?.cancel(); ytMusicJob?.cancel(); ytPlaylistJobs.values.forEach { it.cancel() }
@@ -2653,7 +2656,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ytUnseenJob?.cancel(); ytUnseenAt = 0L; ytNoticesJob?.cancel(); ytHypeJob?.cancel()
         ytHistoryMore = null; ytHistoryAt = 0L; ytPlaylistMore.clear(); ytPlaylistJobs.clear()
         ytSaveJobs.values.forEach { it.cancel() }; ytSaveJobs.clear(); ytSaveReads.values.forEach { it.cancel() }; ytSaveReads.clear(); ytSaveChanges.clear()
-        _state.update { it.copy(ytHistory = YtHistory(), ytPlaylists = YtPlaylists(), ytPlaylistVideos = emptyMap(), ytSave = null, ytNewPlaylist = null, ytSaveTargets = emptyMap(), ytSaved = null, ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytNew = emptySet(), ytGuideOrder = emptyList(), ytRefreshing = false, ytUnseen = 0, ytNotices = YtNotices(), ytHype = YtHype(), vyFrom = null, vyUnder = null) }
+        _state.update { it.copy(newest = it.newest - Tab.YOUTUBE, ytHistory = YtHistory(), ytPlaylists = YtPlaylists(), ytPlaylistVideos = emptyMap(), ytSave = null, ytNewPlaylist = null, ytSaveTargets = emptyMap(), ytSaved = null, ytFeeds = emptyMap(), ytFollowed = emptyList(), ytFollowedLoading = false, ytFollowedError = null, ytNew = emptySet(), ytGuideOrder = emptyList(), ytRefreshing = false, ytUnseen = 0, ytNotices = YtNotices(), ytHype = YtHype(), vyFrom = null, vyUnder = null) }
     }
 
     fun openYtPage(ref: YtChannelRef) {
@@ -2797,14 +2800,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         private fun newestKey(feed: NewestFeed) = "newest:${feed.key}"
         private fun byChannel(feed: NewestFeed, episodes: List<Episode>): Map<Tab, List<Episode>> =
-            episodes.groupBy { channelOf(it.showName) }.let { by ->
-                feed.channels.associate { ch ->
-                    val list = by[ch].orEmpty()
-                    ch.tab to if (feed.newestByBroadcastTime) list else channelOrder(list)
-                }
+            episodes.groupBy(feed::tabOf).let { by ->
+                feed.tabs.associateWith { tab -> by[tab].orEmpty().let { if (feed.newestByBroadcastTime) it else channelOrder(it) } }
             }
-        /** What the feeds' [lists] say of the shows there are; JOJ's come from its own list ([UiState.jojShows]). */
-        private fun showsOfFeeds(lists: Map<Tab, List<Episode>>) = lists.filterKeys { it != Tab.JOJ }.mapValues { showsIn(it.value) }
+        /** What the feeds' [lists] say of the shows there are; JOJ's and JOJ24's have lists of their own ([UiState.jojShows], [UiState.allYtChannels]). */
+        private fun showsOfFeeds(lists: Map<Tab, List<Episode>>) = lists.filterKeys { channelAt(it) != null }.mapValues { showsIn(it.value) }
         /** The shows of a list of several shows' episodes, the one with the newest episode first. */
         internal fun showsIn(episodes: List<Episode>): List<Show> =
             episodes.map { it.showName }.distinct().mapNotNull { channelOf(it)?.show(it) }

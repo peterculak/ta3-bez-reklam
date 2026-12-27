@@ -92,5 +92,14 @@ notification leads to the page with the start and end set. "Orezať" is also in 
 Measured on a Pixel 6, 2026-12-27: search 1.6 and 4.6 s (decoding all the pictures took 65 and 52 s); AI 16 s (was 221 s): `visualTokenBudget` 140 halves the time with the same answers to 43 pictures, 70 gets some wrong, a smaller picture alone changes nothing;
 sound and picture within 4 ms after a cut. Programmes that follow each other without a break are often found minutes off, mostly too long.
 
+### Measuring the cuts found without the AI (since 2026-12-27)
+
+`CutLog.kt` writes every suggestion made without the AI, and what the user then cut it to, into `cut_log.jsonl` in the app's external files
+(on the phone only). `Cut.guess` keeps the suggestion, which the cut itself overwrites. `docs/measure-cuts.py` compares them, also with
+edges read off the pictures by hand (`truth.json`), and with the guide's times alone.
+
+The test app records six shows without an archive for it, AI off, the last three of each kept: Žurnál (TA3), Štúdio 24 (JOJ24), Divoké kone (JOJ),
+Búrlivé víno (Doma), Susedia and Horná Dolná (Dajto; every time it is on). Turning the AI off freed 4 GB.
+
 Build: Gemma's library has Java 25 classes, so Kotlin 2.3 and R8 8.13.25. **R8 9.6.3 built an app that crashed on every playback**
 (`RendererCapabilities.create` was removed but still called), which no unit test shows: play something in the minified app after changing R8.

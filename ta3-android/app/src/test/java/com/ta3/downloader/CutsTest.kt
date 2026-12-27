@@ -23,6 +23,15 @@ class CutsTest {
         assertEquals(CutShow(cut.key, listOf(1), listOf(3), 0), show)
     }
 
+    @Test fun theSuggestionStaysToBeComparedWithTheUsersCut() {
+        val done = cut.copy(guess = Cut.Guess(270.0, 3800.0, CutBy.GUESS)).copy(start = 280.0, end = 3795.0, by = CutBy.AI, doneAt = 1)
+        assertEquals(-10.0, CutLog.off(done.guess?.start, done.start)!!, 0.01)
+        assertEquals(5.0, CutLog.off(done.guess?.end, done.end)!!, 0.01)
+        assertNull(CutLog.off(null, 280.0)); assertNull(CutLog.off(270.0, null))
+        // one kept before there was a guess
+        assertNull(com.google.gson.Gson().fromJson("{\"id\":\"x\"}", Cut::class.java).guess)
+    }
+
     @Test fun aHandCutWithoutASuggestionIsNoRightSuggestion() {
         assertEquals(0, Cuts.learned(CutShow("x", right = 1), cut.copy(by = null), 270.0, 3800.0, listOf(1), listOf(2)).right)
     }

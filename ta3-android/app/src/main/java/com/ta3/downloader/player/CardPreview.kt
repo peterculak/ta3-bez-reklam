@@ -230,6 +230,9 @@ internal class PageCards(private val list: LazyListState) {
         private set
     /** What plays here counts towards a download by watching; not Odporúčané and search results, whose videos nobody follows. */
     var counts = true
+    /** Those of the page that don't, on one that has both: recommended videos on Home. */
+    var passing by mutableStateOf<Set<String>>(emptySet())
+    internal fun counts(url: String) = counts && url !in passing
     /** The picture on top of the page. */
     var topPicture by mutableStateOf<String?>(null)
     /** It is in view and has a video to play ([HeroVideo]): the cards stay still. */
@@ -441,8 +444,8 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         }
     }
     // watched for a while, it is downloaded: counted here while the card's own player plays, then by [ScrollWatcher]
-    LaunchedEffect(episode.url, cards.counts) { if (cards.counts && tv == null && !tile) ScrollDownload.name(episode) }
-    val watching = cards.counts && !tile && tv == null && file == null && on && video.showing
+    LaunchedEffect(episode.url, cards.counts(episode.url)) { if (cards.counts(episode.url) && tv == null && !tile) ScrollDownload.name(episode) }
+    val watching = cards.counts(episode.url) && !tile && tv == null && file == null && on && video.showing
     LaunchedEffect(video, watching, player) {
         val p = player ?: return@LaunchedEffect
         if (!watching) return@LaunchedEffect

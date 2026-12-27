@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
+
 /**
  * A channel made of shows. Everything the app has to know about one is here, and every screen, the downloader and the
  * player ask [SHOW_CHANNELS]. To add a channel: write its object below, put it in [SHOW_CHANNELS] and give it a [Tab].
@@ -157,6 +158,10 @@ abstract class NewestFeed(
 ) {
     /** The channels it is for. */
     open val channels: List<ShowChannel> by lazy { SHOW_CHANNELS.filter { it.feed === this } }
+    /** Where its episodes are on Home: the pill of each of [channels]. */
+    open val tabs: List<Tab> get() = channels.map { it.tab }
+    /** The one of [tabs] [episode] is under. */
+    open fun tabOf(episode: Episode): Tab? = channelOf(episode.showName)?.tab
 
     /**
      * The newest first, each with the show of its channel ([ShowChannel.show]); one that was on two channels is there
@@ -254,9 +259,10 @@ val STVR_CHANNELS = listOf(
 val SHOW_CHANNELS: List<ShowChannel> = listOf(Ta3Channel, TyzdenChannel) + MARKIZA_CHANNELS + STVR_CHANNELS
 
 /** The lists of newest episodes that channels share. */
-val FEEDS: List<NewestFeed> = SHOW_CHANNELS.mapNotNull { it.feed }.distinct() + JojFeed
+val FEEDS: List<NewestFeed> = SHOW_CHANNELS.mapNotNull { it.feed }.distinct() + JojFeed + Joj24Feed + YtSubsFeed
+
 /** The feed [tab]'s newest episodes come from. */
-fun feedAt(tab: Tab?): NewestFeed? = FEEDS.find { f -> f.channels.any { it.tab == tab } }
+fun feedAt(tab: Tab?): NewestFeed? = FEEDS.find { tab in it.tabs }
 
 /**
  * JOJ archív as far as subscribing and Home go: its shows subscribed to ([JojShows]) are downloaded by themselves. Not in [SHOW_CHANNELS]: its
@@ -323,15 +329,140 @@ object Joj24Channel : ShowChannel(Tab.JOJ24, "joj24", "JOJ24", DownloadManager.R
     fun whole(channels: List<YouTubeChannel>) = channels.filter { Joj24Scraper.handles(it) && it.name != "joj24-studio-24" }
     override fun show(name: String): Show? = all().find { it.name == name }?.let { Show(it.name, it.displayName, it.channelUrl) }
     override suspend fun fetch(show: Show, quick: Boolean): List<Episode> = all().find { it.name == show.name }?.let { YouTubeScraper.fetchEpisodes(it) }.orEmpty()
-    override suspend fun resolve(episodeUrl: String) = throw java.io.IOException("JOJ24's episodes carry their address")
+    override suspend fun resolve(episodeUrl: String) = Joj24Scraper.resolvePlayUrl(Joj24Scraper.videoOf(episodeUrl, ""))
+    override val feed get() = Joj24Feed
+    /** One folder for all its shows. */
+    override fun folderOf(show: Show) = folder
+}
+
+/** The newest episodes of JOJ24's shows: the first page of each, and the articles on it that aren't known yet. */
+object Joj24Feed : NewestFeed("joj24", "JOJ24") {
+    override val channels get() = listOf<ShowChannel>(Joj24Channel)
+
+    override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean): List<Episode> {
+        JojShows.context?.let { ShowLists.of(it, "newest:$key") }?.let(Joj24Scraper::remember)
+        return read {}
+    }
+
+    override suspend fun quickNew(known: List<Episode>, onProgress: (Float) -> Unit): List<Episode> {
+        Joj24Scraper.remember(known)
+        val had = known.mapTo(HashSet()) { it.url }
+        return read(onProgress).filter { it.url !in had }
+    }
+
+    private suspend fun read(onProgress: (Float) -> Unit): List<Episode> = coroutineScope {
+        val shows = Joj24Channel.all()
+        val gate = Semaphore(3)
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val lists = shows.map { show ->
+            async {
+                gate.withPermit {
+                    try { Joj24Scraper.fetchEpisodes(show, maxPages = 1) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { AppLogger.w("Joj24Feed", "${show.displayName}: ${e.message}"); null }
+                }.also { onProgress(done.incrementAndGet() / shows.size.toFloat()) }
+            }
+        }.awaitAll()
+        if (lists.isNotEmpty() && lists.all { it == null }) throw java.io.IOException("None of JOJ24's shows could be read")
+        inOrder(lists.filterNotNull().flatten()).distinctBy { it.url }
+    }
+}
+
+/**
+ * The newest videos of the channels followed on YouTube (its Odbery), without Shorts and what is on air. They are no shows of the
+ * app's: whose each is stays beside them ([foundOf]), for the card's round picture and the player.
+ */
+object YtSubsFeed : NewestFeed("ytsubs", "YouTube") {
+    override val tabs get() = listOf(Tab.YOUTUBE)
+    override fun tabOf(episode: Episode) = Tab.YOUTUBE
+
+    /** Older ones keep the day YouTube's "3 weeks ago" gives; asking every page for the exact time would be a lot of reading. */
+    private const val EXACT_DAYS = 7L
+    private const val PREFS = "yt_subs"
+    private val from = java.util.concurrent.ConcurrentHashMap<String, YtChannelRef>()
+    @Volatile private var app: android.content.Context? = null
+
+    fun init(context: android.content.Context) {
+        app = context.applicationContext
+        val kept = context.getSharedPreferences(PREFS, 0).all
+        for ((url, ref) in kept) (ref as? String)?.let { s ->
+            runCatching { org.json.JSONObject(s) }.getOrNull()?.let { from[url] = YtChannelRef(it.optString("id"), it.optString("name"), it.optString("handle"), it.optString("avatar").ifBlank { null }) }
+        }
+    }
+
+    /** [episode] of this feed as the video it is on YouTube; null for any other episode. */
+    fun foundOf(episode: Episode): FoundVideo? = from[episode.url]?.let { FoundVideo(episode, channel = it.name, from = it) }
+
+    override suspend fun load(onFirst: suspend (List<Episode>) -> Unit, force: Boolean): List<Episode> {
+        if (!YouTubeAccount.isSignedIn.value) return emptyList()
+        val page = YouTubeLists.feed(YtFeed.SUBSCRIPTIONS).videos.filter { !it.live && !it.short }
+        return exact(page).also { keep(page) }
+    }
+
+    override suspend fun quickNew(known: List<Episode>, onProgress: (Float) -> Unit): List<Episode> {
+        if (!YouTubeAccount.isSignedIn.value) return emptyList()
+        val had = known.mapTo(HashSet()) { it.url }
+        val fresh = YouTubeLists.feed(YtFeed.SUBSCRIPTIONS).videos.filter { !it.live && !it.short && it.episode.url !in had }
+        onProgress(0.5f)
+        fresh.forEach(::name)
+        app?.getSharedPreferences(PREFS, 0)?.edit()?.apply { fresh.forEach { v -> v.from?.let { putString(v.episode.url, json(it)) } } }?.apply()
+        return exact(fresh)
+    }
+
+    private fun name(v: FoundVideo) { v.from?.let { from[v.episode.url] = it } }
+    private fun json(c: YtChannelRef) = org.json.JSONObject().put("id", c.id).put("name", c.name).put("handle", c.handle).put("avatar", c.avatar ?: "").toString()
+
+    /** Whose the videos of a whole list are, in place of the last list's. */
+    private fun keep(videos: List<FoundVideo>) {
+        videos.forEach(::name)
+        app?.getSharedPreferences(PREFS, 0)?.edit()?.clear()?.apply { videos.forEach { v -> v.from?.let { putString(v.episode.url, json(it)) } } }?.apply()
+    }
+
+    /** The videos with their day and time: from each one's page, once ([BroadcastTimes]); one that can't be read has the day only. */
+    private suspend fun exact(videos: List<FoundVideo>): List<Episode> = coroutineScope {
+        val since = java.time.LocalDate.now().minusDays(EXACT_DAYS).toString()
+        videos.map { v ->
+            async {
+                val e = v.episode.copy(date = dayOf(v.published))
+                val context = app
+                if (context == null || e.date < since) return@async e
+                BroadcastTimes.ask(context, e)
+                BroadcastTimes.moment(context, e.url)?.let { (day, time) -> e.copy(date = day, time = time) } ?: e
+            }
+        }.awaitAll()
+    }
+
+    /** The day of "5 hours ago", "Streamed 2 days ago"; today for what says nothing: the list has the newest. */
+    internal fun dayOf(published: String?, now: java.time.LocalDateTime = java.time.LocalDateTime.now()): String {
+        val (n, unit) = AGO.find(published?.lowercase().orEmpty())?.destructured?.let { (n, u) -> n.toLong() to u } ?: return now.toLocalDate().toString()
+        return when (unit) {
+            "second" -> now
+            "minute" -> now.minusMinutes(n)
+            "hour" -> now.minusHours(n)
+            "day" -> now.minusDays(n)
+            "week" -> now.minusWeeks(n)
+            "month" -> now.minusMonths(n)
+            else -> now.minusYears(n)
+        }.toLocalDate().toString()
+    }
+    private val AGO = Regex("""(\d+) (second|minute|hour|day|week|month|year)s? ago""")
+
+    /** Nothing of one account's list stays for the next one. */
+    fun forget(context: android.content.Context) {
+        from.clear()
+        context.getSharedPreferences(PREFS, 0).edit().clear().apply()
+        ShowLists.forget(context, "newest:$key")
+    }
 }
 
 /** The channels whose subscribed shows [AutoDownloadWorker] looks through (JOJ24's are among the YouTube channels there). */
 val AUTO_CHANNELS: List<ShowChannel> by lazy { SHOW_CHANNELS + JojChannel }
 
+private val NAMED_CHANNELS: List<ShowChannel> by lazy { AUTO_CHANNELS + Joj24Channel }
+
 fun channelAt(tab: Tab?): ShowChannel? = SHOW_CHANNELS.find { it.tab == tab }
 /** The channel of the show an episode or a download names ([Episode.showName]). */
-fun channelOf(showName: String): ShowChannel? = AUTO_CHANNELS.find { it.show(showName) != null }
+fun channelOf(showName: String): ShowChannel? = NAMED_CHANNELS.find { it.show(showName) != null }
 
 /**
  * [episodes] newest first, by day. Within a day: by broadcast time when [byTime] (the timed ones sort among

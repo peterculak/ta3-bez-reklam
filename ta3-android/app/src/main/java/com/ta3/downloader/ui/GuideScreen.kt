@@ -58,6 +58,7 @@ import java.time.format.DateTimeFormatter
 
 /** How many days ahead can be looked at: as far as TA3, STVR and JOJ tell. */
 private const val DAYS = 7L
+private const val READ_QUIETLY_MS = 400L
 
 /** What the guide showed last, so that it opens there again. */
 private object GuidePlace {
@@ -102,8 +103,18 @@ internal fun GuideScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
         LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             items((0..DAYS).map { today.plusDays(it) }, key = { it.toString() }) { d -> Pill(dayName(d, today), d == day, { GuidePlace.day = d }, dayPills, glass = true) }
         }
-        // one list blends into the other
-        androidx.compose.animation.Crossfade(channel to day, Modifier.fillMaxSize(), Motion.change(), label = "day") { (c, d) ->
+        // one list blends into the other: the one before stays until the next is read, unless that takes long enough to need a word
+        val wanted = channel to day
+        var ready by remember { mutableStateOf(wanted) }
+        if (ready != wanted && TvGuide.keptDay(channel, day) != null) ready = wanted
+        LaunchedEffect(wanted) {
+            if (ready == wanted) return@LaunchedEffect
+            kotlinx.coroutines.withTimeoutOrNull(READ_QUIETLY_MS) {
+                try { TvGuide.day(channel, day) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }   // the list says so
+            }
+            ready = wanted
+        }
+        androidx.compose.animation.Crossfade(ready, Modifier.fillMaxSize(), Motion.change(), label = "day") { (c, d) ->
             DayList(c, d, timers, now, shown, rememberArchived(c, state, vm)) { vm.openProgramme(c, it) }
         }
     }

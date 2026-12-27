@@ -226,7 +226,7 @@ class MarkizaScraperTest {
             assertEquals("${ch.folder}/Farma", ch.folderOf(ch.show(farma)!!))
             assertEquals("${ch.label} • Farma", channelLabel(farma))
         }
-        assertEquals(listOf<NewestFeed>(MarkizaFeed, StvrFeed), FEEDS)
+        assertEquals(listOf<NewestFeed>(MarkizaFeed, StvrFeed, JojFeed, Joj24Feed, YtSubsFeed), FEEDS)
         assertEquals(MARKIZA_CHANNELS, MarkizaFeed.channels)
         assertEquals(STVR_CHANNELS, StvrFeed.channels)
         assertNull("JOJ archív's are called by their title alone", channelOf("Farma"))

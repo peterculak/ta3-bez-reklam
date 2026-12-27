@@ -37,6 +37,9 @@ object Joj24Scraper {
     /** Articles never change once published, so a parsed one is kept for the process lifetime. null = page without video. */
     private val articleCache = ConcurrentHashMap<String, java.util.Optional<Episode>>()
 
+    /** Articles already read, from the phone: they needn't be asked for again. */
+    fun remember(episodes: List<Episode>) = episodes.forEach { if (it.directUrl != null) articleCache.putIfAbsent(it.url, java.util.Optional.of(it)) }
+
     fun handles(channel: YouTubeChannel): Boolean = isJoj24Url(channel.channelUrl)
 
     /** True for show pages and articles of the JOJ24 news site and its podcast section. */

@@ -118,7 +118,9 @@ class CutWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 cut.copy(looked = true)
             }
             // the user may have cut it or kept it whole meanwhile
-            Cuts.change(cut.id) { if (it.looked) it else found.copy(kept = it.kept, finder = Cut.FINDER) }
+            val guess = if (found.by == null) null else Cut.Guess(found.start, found.end, found.by)
+            Cuts.change(cut.id) { if (it.looked) it else found.copy(kept = it.kept, finder = Cut.FINDER, guess = guess) }
+            CutLog.guessed(app, found.copy(guess = guess))
             // at once, so that there is one notification and nothing to wait for; with its page open the user asks for it there
             if (com.ta3.downloader.ui.CutActivity.shown != cut.id && CutAi.next(listOfNotNull(Cuts.of(cut.id))) != null) {
                 val tray = trayWatch("Hľadá sa strih nahrávky")

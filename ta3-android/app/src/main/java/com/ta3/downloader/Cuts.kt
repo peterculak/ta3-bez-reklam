@@ -48,8 +48,12 @@ data class Cut(
     /** When it was cut (epoch ms). */
     @field:SerializedName("doneAt") val doneAt: Long? = null,
     /** The whole recording, while it is kept. */
-    @field:SerializedName("original") val original: String? = null
+    @field:SerializedName("original") val original: String? = null,
+    /** What the phone suggested without the AI: [start] and [end] become the AI's or the user's, this stays to be compared with them ([CutLog]). */
+    @field:SerializedName("guess") val guess: Guess? = null
 ) {
+    data class Guess(@field:SerializedName("start") val start: Double, @field:SerializedName("end") val end: Double, @field:SerializedName("by") val by: CutBy?)
+
     val key: String get() = TvSubscriptions.keyOf(channel, title)
     companion object {
         const val AI_DONE = 100
@@ -175,6 +179,7 @@ object Cuts {
         scope.launch {
             val was = of(id) ?: return@launch
             val failed = apply(app, id, start, end)
+            if (failed == null) CutLog.right(app, was, start, end)
             withContext(Dispatchers.Main) { done(failed) }
             // learned after the cut is there: it isn't what the user waits for
             if (failed == null) of(id)?.original?.let { whole ->
@@ -245,7 +250,7 @@ object Cuts {
     }
 
     /** Left whole: nothing more is suggested for it. */
-    fun keep(id: String) { change(id) { it.copy(kept = true) } }
+    fun keep(context: Context, id: String) { change(id) { it.copy(kept = true) }?.let { CutLog.right(context, it, null, null) } }
 
     /** The recording was deleted from Stiahnuté. */
     @Synchronized

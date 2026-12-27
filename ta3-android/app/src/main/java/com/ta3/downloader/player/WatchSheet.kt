@@ -245,11 +245,11 @@ private fun rememberWatchLists(c: MediaController, s: PlayerSnapshot): List<Watc
             if (s.queue.size == 1 && found.all { it.episode.url == address0 }) address0?.let { com.ta3.downloader.youTubeVideoId(it) }?.let { st.value = com.ta3.downloader.YouTubeLists.watchFacts(it)?.related.orEmpty() }
         }
     }
-    val home = remember(state?.newest, state?.downloadedFiles, state?.mainTabs) { state?.let { homeVideos(it, channelsOf(it), null) }.orEmpty() }
+    val home = remember(state?.newest, state?.downloadedFiles, state?.mainTabs, com.ta3.downloader.ui.HomeSections.hidden) { state?.let { homeVideos(it, com.ta3.downloader.ui.homeChannels(it), null) }.orEmpty() }
     return remember(ids, s.current, found, home, files, related) {
         val address = now?.let(Playback::addressOf)
         fun of(e: Episode, meta: String? = null, name: String? = null, play: () -> Unit): WatchCard {
-            val face = cardFace(e.showName, e.title)
+            val face = com.ta3.downloader.ui.homeFace(e)
             return WatchCard(e, face.title, name ?: face.channel, face.logo, files[e.url], meta, play)
         }
         // a video opened by link is "found" alone: its own list has nothing else in it
@@ -274,6 +274,7 @@ private fun rememberWatchLists(c: MediaController, s: PlayerSnapshot): List<Watc
         val mine = own.map { it.episode.url }.toSet() + listOfNotNull(address)
         val others = home.filter { it.url !in mine }.map { e ->
             of(e) {
+                com.ta3.downloader.YtSubsFeed.foundOf(e)?.let { return@of Playback.playFound(context, it, listOf(it), state?.downloadedFiles.orEmpty()) }
                 val same = home.filter { it.showName == e.showName }
                 Playback.playShow(context, same, state?.downloadedFiles.orEmpty(), same.indexOf(e))
             }

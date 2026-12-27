@@ -87,6 +87,10 @@ object BroadcastTimes {
         _noted.update { it + 1 }
     }
 
+    /** The day and time a video is known to have come out, whichever day its list says; null when it isn't known. */
+    fun moment(context: Context, url: String): Pair<String, String>? =
+        prefs(context).getString(url, null)?.takeIf { ' ' in it }?.let { it.substringBefore(' ') to it.substringAfter(' ') }
+
     /** The time already known for the episode [url] of [date], or "". */
     fun knownTime(url: String, date: String): String =
         app?.let { answer(it, Episode(title = "", date = date, url = url, showName = "")) } ?: ""

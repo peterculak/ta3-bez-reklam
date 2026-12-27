@@ -67,7 +67,7 @@ internal fun rememberHeaderLift(list: LazyListState, choice: Any?): HeaderLift {
 
 /** The glass on top of Home and of YouTube: [top] is its first row, [pills] the second. */
 @Composable
-internal fun GlassHeader(backdrop: Backdrop, lift: () -> Float, statusTop: Int, top: @Composable RowScope.() -> Unit, pills: LazyListScope.(Pills) -> Unit) {
+internal fun GlassHeader(backdrop: Backdrop, lift: () -> Float, statusTop: Int, top: @Composable RowScope.() -> Unit, at: LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(), pills: LazyListScope.(Pills) -> Unit) {
     val status = with(LocalDensity.current) { statusTop.toDp() }
     // the glass stays behind the clock when the rest has gone up
     Box(
@@ -84,7 +84,7 @@ internal fun GlassHeader(backdrop: Backdrop, lift: () -> Float, statusTop: Int, 
             val rise = LocalTabRise.current
             Row(Modifier.fillMaxWidth().graphicsLayer { translationY = -rise() }.height(48.dp), verticalAlignment = Alignment.CenterVertically, content = top)
             val row = rememberPills()
-            LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { pills(row) }
+            LazyRow(Modifier.fillMaxWidth().height(48.dp), state = at, contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { pills(row) }
         }
     }
 }

@@ -89,6 +89,8 @@ internal fun homeFeed(lists: Collection<List<Episode>>): List<Episode> = inOrder
 /** A card's title: the show, and what the episode says that the show and its day don't ("Televízne noviny 12. 12. 2026" says no more). */
 internal fun feedTitle(show: String, title: String): String = when {
     show.isBlank() -> title
+    // "Štúdio 24: Srbsko si volí prezidenta": the show is said already, and what it is about too
+    title.startsWith("$show: ") -> title
     title.isBlank() || title.startsWith(show) -> show
     else -> "$show: $title"
 }
@@ -110,6 +112,19 @@ internal fun cardFace(showName: String, title: String, label: String = channelLa
         channel?.logo ?: com.ta3.downloader.ChannelLogos.fixedLogo(showName)
     )
 }
+
+/** What the card of an episode on Home says: a video of a followed YouTube channel has that channel's name and picture. */
+internal fun homeFace(e: Episode): CardFace = com.ta3.downloader.YtSubsFeed.foundOf(e)?.let { v ->
+    CardFace(
+        e.title, v.channel, Playback.avatarOf(v)?.let { Avatar(com.ta3.downloader.YouTubeLists.larger(it)) }
+            ?: v.from?.id?.takeIf { it.isNotBlank() }?.let { ChannelPicture("https://www.youtube.com/channel/$it") }
+    )
+} ?: cardFace(e.showName, if (isDayNumber(e.title, e.date)) "" else e.title)
+
+private val NUMBERED = Regex("""Epizóda (\d{1,2})(\d{2})""")
+/** JOJ numbers its daily shows by the day: "Epizóda 1226" on 26 December says no more than the date does. */
+internal fun isDayNumber(title: String, date: String): Boolean =
+    NUMBERED.matchEntire(title)?.destructured?.let { (month, day) -> date.endsWith("-${month.padStart(2, '0')}-$day") } == true
 
 /** What a [FeedCard] can do besides play. */
 class FeedActions(

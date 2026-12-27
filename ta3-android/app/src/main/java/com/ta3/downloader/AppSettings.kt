@@ -147,6 +147,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean("cut_ai", false)
         set(v) = prefs.edit { putBoolean("cut_ai", v) }
 
+    /** What the user has taken off Domov ([com.ta3.downloader.ui.HomeSections]); what is new there is on by itself. */
+    var homeHidden: Set<String>
+        get() = prefs.getStringSet("home_hidden", emptySet())!!.toSet()
+        set(v) = prefs.edit { putStringSet("home_hidden", v) }
+
     /** An episode watched for a while (in a card, the large card or the player) is downloaded with its video, on Wi-Fi. */
     var scrollDownload: Boolean
         get() = prefs.getBoolean("scroll_download", true)
@@ -281,7 +286,7 @@ class AppSettings(context: Context) {
          */
         fun defaultMinDurationMinutes(showName: String): Int {
             (STARTING_CHANNELS + JOJ24_SHOWS).find { it.name == showName }?.let { return it.defaultMinDurationMinutes }
-            return if (channelOf(showName) != null) 0 else DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES
+            return if (channelOf(showName).let { it != null && it !== Joj24Channel }) 0 else DEFAULT_CUSTOM_CHANNEL_MIN_MINUTES
         }
         val MIN_DURATION_OPTIONS = listOf(0, 5, 10, 15, 30)
         private const val KEY_YT_FIRST = "yt_first"

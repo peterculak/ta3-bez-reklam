@@ -73,6 +73,7 @@ fun SettingsTab(
     val list = remember(state) {
         val items = mutableListOf<SettingsRow>()
         items.add(SettingsRow.Static("app_update"))
+        items.add(SettingsRow.Static("home_sections"))
         items.add(SettingsRow.Static("system_settings"))
         items.add(SettingsRow.Static("online_video"))
         items.add(SettingsRow.Static("cut"))
@@ -546,6 +547,7 @@ fun RenderStaticSection(
             }
         }
         "app_update" -> UpdateCard()
+        "home_sections" -> HomeSections.SettingsCard(channelsOf(state))
         "online_video" -> com.ta3.downloader.player.OnlineVideo.SettingsCard()
         "cut" -> CutCard()
         "lan_share" -> LanShareCard()

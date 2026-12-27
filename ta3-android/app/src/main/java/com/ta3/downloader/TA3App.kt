@@ -21,6 +21,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         StvrShows.init(this)
         MarkizaShows.init(this)
         JojShows.init(this)
+        YtSubsFeed.init(this)
         Thread { JojShows.all() }.start()   // a bell asks for them on the main thread
         MarkizaProgramme.init(this)
         MarkizaScraper.init(this)
@@ -34,6 +35,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         CloudflareFetcher.init(this)
         CoroutineScope(Dispatchers.IO).launch { Cfsolve.init(this@TA3App) }
         com.ta3.downloader.player.OnlineVideo.start(this)
+        com.ta3.downloader.ui.HomeSections.start(this)
         Thread { StaleTempCleaner.run(this); com.ta3.downloader.player.TvVideos.clear(this) }.start()
         Thread { CustomChannelManager.handOver() }.start()
         AppLogger.isEnabled = AppSettings(this).loggingEnabled
