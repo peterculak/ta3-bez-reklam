@@ -63,9 +63,7 @@ object OnlineVideo {
     internal fun mayShow(file: DownloadedFile?) = file?.isVideo() == true || previews && (file == null || allowed)
 
     /** The app still has to tell that they do, and where to change it. */
-    var notice by mutableStateOf(false)
-        private set
-    private var noticeCounted = false
+    internal val notice = com.ta3.downloader.ui.OnceNotice({ AppSettings(it).previewsNoticeShown }, { c, n -> AppSettings(c).previewsNoticeShown = n })
     /** Nastavenia is to scroll to [previews]' switches and light them up, once. */
     var reveal by mutableStateOf(false)
 
@@ -75,7 +73,7 @@ object OnlineVideo {
         onMobile = s.onlineVideoOnMobile
         previewsOnWifi = s.previewsOnWifi
         previewsOnMobile = s.previewsOnMobile
-        notice = s.previewsNoticeShown < NOTICE_TIMES
+        notice.start(context)
         val m = context.getSystemService(ConnectivityManager::class.java)
         metered = m.isActiveNetworkMetered
         connected = m.activeNetwork != null
@@ -86,19 +84,6 @@ object OnlineVideo {
             }
             override fun onLost(network: Network) { connected = false }
         })
-    }
-
-    /** It is on the screen: counted once for each run of the app. */
-    fun noticeShown(context: Context) {
-        if (noticeCounted || !notice) return
-        noticeCounted = true
-        AppSettings(context).previewsNoticeShown++
-    }
-
-    /** Answered, or the switches were found without it: it never comes back. */
-    fun noticeDone(context: Context) {
-        notice = false
-        AppSettings(context).previewsNoticeShown = AppSettings.PREVIEWS_NOTICE_DONE
     }
 
     @Composable
@@ -123,8 +108,8 @@ object OnlineVideo {
             )
             Choices(
                 "Ukážky videí", "Videá, ktoré nie sú stiahnuté, sa v zozname epizód a na stránke kanála prehrávajú samy. Stiahnuté sa spustia hneď po otvorení. Cez mobilné dáta sa tým minie viac dát.",
-                previewsOnWifi, { previewsOnWifi = it; s.previewsOnWifi = it; noticeDone(context) },
-                previewsOnMobile, { previewsOnMobile = it; s.previewsOnMobile = it; noticeDone(context) },
+                previewsOnWifi, { previewsOnWifi = it; s.previewsOnWifi = it; notice.done(context) },
+                previewsOnMobile, { previewsOnMobile = it; s.previewsOnMobile = it; notice.done(context) },
                 Modifier.drawBehind { if (lit.value > 0f) drawRect(light, alpha = 0.22f * lit.value) }
             )
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
@@ -162,8 +147,6 @@ object OnlineVideo {
     }
 }
 
-/** In how many runs of the app the notice comes if it isn't answered. */
-private const val NOTICE_TIMES = 3
 /** How long the switches the notice led to stay lit. */
 private const val LIT_MS = 900L
 

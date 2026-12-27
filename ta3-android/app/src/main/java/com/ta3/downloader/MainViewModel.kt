@@ -613,14 +613,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Nastavenia at the switches for videos that play by themselves; back returns to the page this was asked from. */
     fun openPreviewSettings() {
-        val from = _state.value.dest
         com.ta3.downloader.player.OnlineVideo.reveal = true
-        if (from == Dest.SETTINGS) return
-        goTo(Dest.SETTINGS)
-        _state.update { it.copy(settingsFrom = from) }
+        openSettings()
     }
 
-    /** Nastavenia, from the gear on Vy; back returns there. */
+    /** Nastavenia at what is on Domov; back returns to the page this was asked from. */
+    fun openHomeSettings() {
+        com.ta3.downloader.ui.HomeSections.reveal = true
+        openSettings()
+    }
+
+    /** Nastavenia; back returns to the page they were opened from. */
     fun openSettings() {
         val from = _state.value.dest
         if (from == Dest.SETTINGS) return

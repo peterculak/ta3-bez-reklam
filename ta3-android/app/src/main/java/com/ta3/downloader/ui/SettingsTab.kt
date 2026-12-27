@@ -143,10 +143,10 @@ fun SettingsTab(
 
     val lazyListState = LocalScroll.current.list("settings")
     val shown = LocalScreenShown.current
-    val reveal = com.ta3.downloader.player.OnlineVideo.reveal
+    val reveal = if (com.ta3.downloader.player.OnlineVideo.reveal) "online_video" else if (HomeSections.reveal) "home_sections" else null
     LaunchedEffect(reveal) {
-        if (!reveal) return@LaunchedEffect
-        val at = list.indexOfFirst { it.rowKey == "online_video" }
+        if (reveal == null) return@LaunchedEffect
+        val at = list.indexOfFirst { it.rowKey == reveal }
         // on its way in, the page comes with it in place already
         if (shown) lazyListState.animateScrollToItem(at) else lazyListState.requestScrollToItem(at)
     }

@@ -372,7 +372,7 @@ private fun HomeList(state: UiState, vm: MainViewModel, channels: List<Tab>, cho
         if (tab != null && listFeed == null) channelShows(tab, state, vm)
         // everything taken off it: say where it is brought back
         if (tab == null && hidden.isNotEmpty() && first.isNullOrEmpty() && inProgress.isEmpty() && HomeSections.LIVE in hidden && FEEDS.none { f -> f.tabs.any { it in channels } })
-            item(key = "nothing") { NothingOnHome { vm.goTo(com.ta3.downloader.Dest.SETTINGS) } }
+            item(key = "nothing") { NothingOnHome(vm::openHomeSettings) }
     }
     }) {
         header(HomeHeaderFace(channels, chosen, backdrop, { lift.value }, statusTop, vm) { key ->
@@ -453,12 +453,15 @@ private fun HomeHeader(face: HomeHeaderFace) {
     GlassHeader(face.backdrop, face.lift, face.statusTop, at = at, top = {
         HomeTop({ vm.goTo(com.ta3.downloader.Dest.SEARCH) }, { vm.goTo(com.ta3.downloader.Dest.NAZIVO) }, { vm.goTo(com.ta3.downloader.Dest.CHANNELS) })
     }) { row ->
+        // the last in the row: not a list of its own but the way to choose what is here, so it is blue as the app's links are
+        fun edit() = item(key = "edit") { PillLink("Upraviť Domov", Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.move()), vm::openHomeSettings) }
         fun views() = items(face.views.filter { it != YtView.HOME }, key = { "yt:${it.name}" }) { v ->
             Pill(v.label, face.view == v, { face.onView(v) }, row, Modifier.animateItem(placementSpec = Motion.move()), glass = true)
         }
         if (face.alone) {
             item(key = ALL) { Pill("Všetko", face.view == YtView.HOME, { face.onView(YtView.HOME) }, row, glass = true) }
             views()
+            edit()
             return@GlassHeader
         }
         item(key = ALL) { Pill("Všetko", face.chosen == ALL, { face.onChoose(ALL) }, row, glass = true) }
@@ -478,6 +481,7 @@ private fun HomeHeader(face: HomeHeaderFace) {
             }
             if (open) views()
         }
+        edit()
     }
 }
 

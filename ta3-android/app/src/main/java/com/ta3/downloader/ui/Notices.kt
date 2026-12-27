@@ -22,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +55,34 @@ private const val AFTER_MS = 1_500L
 /** Between one notice leaving and the next coming. */
 private const val BETWEEN_MS = 600L
 
+/**
+ * Something the app tells once: it comes in the first [NOTICE_TIMES] runs until it is answered, or until what it is about was found
+ * without it, then never again. [shown] and [setShown]: in how many runs it was seen, kept in the settings.
+ */
+internal class OnceNotice(private val shown: (Context) -> Int, private val setShown: (Context, Int) -> Unit) {
+    /** Still to be told. */
+    var due by mutableStateOf(false)
+        private set
+    private var counted = false
+
+    fun start(context: Context) { due = shown(context) < NOTICE_TIMES }
+
+    /** It is on the screen: counted once for each run of the app. */
+    fun seen(context: Context) {
+        if (counted || !due) return
+        counted = true
+        setShown(context, shown(context) + 1)
+    }
+
+    fun done(context: Context) {
+        due = false
+        setShown(context, com.ta3.downloader.AppSettings.PREVIEWS_NOTICE_DONE)
+    }
+}
+
+/** In how many runs of the app a notice comes if it isn't answered. */
+private const val NOTICE_TIMES = 3
+
 /** A notice over the page: [text], and buttons with what they do. */
 private class Notice(val text: String, val close: String, val onClose: () -> Unit, val buttons: List<Pair<String, () -> Unit>>) {
     // the same words are the same notice, whatever made it
@@ -65,30 +94,45 @@ private class Notice(val text: String, val close: String, val onClose: () -> Uni
  * What the app has to tell, over the page, above the bottom bar, until it is answered; one at a time, and not while
  * [allowed] is false (an open player). The small player stands above it.
  * - Once, to everyone: videos play by themselves, and where to change it ([onSettings]).
+ * - Once, on Domov ([onHome]): YouTube's videos are there, and where to choose what is ([onHomeSettings]). Not in the run that tells the first.
  * - A new version that needs the user ([updateNotice]), if [updates] (Nastavenia says it itself); not while something plays or downloads, as it has to wait then.
  */
 @Composable
-internal fun Notices(allowed: Boolean, updates: Boolean, onSettings: () -> Unit) {
+internal fun Notices(allowed: Boolean, updates: Boolean, onHome: Boolean, onSettings: () -> Unit, onHomeSettings: () -> Unit) {
     val context = LocalContext.current
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(AFTER_MS); ready = true }
-    val previews = ready && allowed && OnlineVideo.notice
-    LaunchedEffect(previews) { if (previews) OnlineVideo.noticeShown(context) }
+    val previews = ready && allowed && OnlineVideo.notice.due
+    LaunchedEffect(previews) { if (previews) OnlineVideo.notice.seen(context) }
+    val another = remember { OnlineVideo.notice.due }
+    val home = ready && allowed && onHome && !another && HomeSections.notice.due
+    LaunchedEffect(home) { if (home) HomeSections.notice.seen(context) }
+    val signedIn by com.ta3.downloader.YouTubeAccount.isSignedIn.collectAsState()
+    val told = previews || home
     var between by remember { mutableStateOf(false) }
-    LaunchedEffect(previews) { if (previews) between = true else if (between) { delay(BETWEEN_MS); between = false } }
+    LaunchedEffect(told) { if (told) between = true else if (between) { delay(BETWEEN_MS); between = false } }
 
     val status by UpdateManager.status.collectAsState()
     val later by UpdateManager.laterUntil.collectAsState()
     val waits = updateWaitsFor() != null
     val update = updateNotice(status)
-        ?.takeIf { ready && allowed && updates && !previews && !between && !waits && System.currentTimeMillis() >= later }
+        ?.takeIf { ready && allowed && updates && !told && !between && !waits && System.currentTimeMillis() >= later }
 
     BottomNotice(
         when {
             previews -> Notice(
-                "Ukážky videí sa cez Wi-Fi prehrávajú samy. Cez mobilné dáta sú vypnuté.", "Zavrieť oznam", { OnlineVideo.noticeDone(context) },
-                listOf("Nastaviť" to { OnlineVideo.noticeDone(context); onSettings() })
+                "Ukážky videí sa cez Wi-Fi prehrávajú samy. Cez mobilné dáta sú vypnuté.", "Zavrieť oznam", { OnlineVideo.notice.done(context) },
+                listOf("Nastaviť" to { OnlineVideo.notice.done(context); onSettings() })
             )
+            home -> {
+                val done = { HomeSections.notice.done(context) }
+                val edit = "Upraviť" to { done(); onHomeSettings() }
+                if (signedIn) Notice("Na Domove sú už aj videá z YouTube a Shorts. Čo tu chcete mať, si vyberiete sami.", "Zavrieť oznam", done, listOf(edit, "Dobre" to done))
+                else Notice(
+                    "Na Domove môžete mať aj videá z YouTube a Shorts. Stačí sa prihlásiť na YouTube.", "Zavrieť oznam", done,
+                    listOf(edit, "Prihlásiť sa" to { done(); context.startActivity(android.content.Intent(context, com.ta3.downloader.YouTubeLoginActivity::class.java)) })
+                )
+            }
             update != null -> Notice(
                 update.text, "Neskôr", { UpdateManager.later(context) },
                 listOf(update.button to { UpdateManager.updateNow(context) })

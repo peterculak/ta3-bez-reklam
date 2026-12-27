@@ -65,3 +65,5 @@ guide | t 723 197; sleep 2.5; T 'TV program'; sleep 2; T 'Zajtra'; sleep 1.5; T 
 homeyoutube | T 'YouTube'; sleep 2.5; T 'Odbery'; sleep 2.5; T 'YouTube'; sleep 2; T 'Odbery'; sleep 1.5; T 'Všetko'; sleep 2; T 'YouTube'; sleep 2; E 'Odbery'
 # hometv: Domov's Televízie chip and back (YouTube and several TV channels on)
 hometv | T 'Televízie'; sleep 2.5; T 'Všetko'; sleep 2.5; T 'Televízie'; sleep 2; T 'YouTube'; sleep 2; T 'Televízie'; sleep 2; E 'Televízie'
+# homeedit: "Upraviť Domov" at the end of Domov's pills opens its card in Nastavenia; back
+homeedit | input swipe 950 335 150 335 150; sleep 0.4; input swipe 950 335 150 335 150; sleep 0.4; input swipe 950 335 150 335 150; sleep 0.4; input swipe 950 335 150 335 150; sleep 0.8; T 'Upraviť Domov'; sleep 2.5; input keyevent BACK; sleep 2; E 'Upraviť Domov'

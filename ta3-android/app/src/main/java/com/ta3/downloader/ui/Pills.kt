@@ -42,6 +42,12 @@ class Pills {
 @Composable
 fun rememberPills(): Pills = remember { Pills() }
 
+/** Beside the pills on top of Home, as high as they are: it opens something instead of choosing a list. */
+@Composable
+fun PillLink(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) = androidx.compose.foundation.layout.Box(
+    modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp), contentAlignment = androidx.compose.ui.Alignment.Center
+) { Text(label, fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary) }
+
 /**
  * The chosen pill is white with dark text, the others quiet grey. [row]: the pills it is one of.
  * [glass]: the pills on top of Home, where the chosen one is a piece of glass with a red glow and the others are only names.

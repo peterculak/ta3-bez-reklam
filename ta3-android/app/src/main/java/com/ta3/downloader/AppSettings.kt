@@ -152,6 +152,11 @@ class AppSettings(context: Context) {
         get() = prefs.getStringSet("home_hidden", emptySet())!!.toSet()
         set(v) = prefs.edit { putStringSet("home_hidden", v) }
 
+    /** As [previewsNoticeShown], for the notice about what is on Domov. */
+    var homeNoticeShown: Int
+        get() = prefs.getInt("home_notice_shown", 0)
+        set(v) = prefs.edit { putInt("home_notice_shown", v) }
+
     /** An episode watched for a while (in a card, the large card or the player) is downloaded with its video, on Wi-Fi. */
     var scrollDownload: Boolean
         get() = prefs.getBoolean("scroll_download", true)

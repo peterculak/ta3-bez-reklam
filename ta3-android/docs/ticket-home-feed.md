@@ -27,6 +27,8 @@ Asked for on 2026-12-27, split off from the recording release. Built on `feat/ho
 - **"Všetko"** mixes YouTube's home feed in (`ui/HomeMix.kt`: one after every two of the newest, Shorts after the third card and then every 12);
   switches "Odporúčané z YouTube" and "Shorts". Recommended videos don't download by playing in the list (`PageCards.passing`).
 - **"Televízie"** beside it: only the TV channels and their downloads, with the live card; there when Domov also has YouTube or Prehraj.to and at least two TV channels.
+- **Telling about it**: "Upraviť Domov" (blue, last in the row of pills) opens "Čo je na Domove" in Nastavenia, open and lit up; back leads to Domov.
+  A notice over Domov says it once (`OnceNotice`: up to three runs until answered, or until any of the switches is used); signed out it offers the sign-in.
 - A feed says its `tabs`, so it needn't be made of `ShowChannel`s.
 
 ## Decided 2026-12-27

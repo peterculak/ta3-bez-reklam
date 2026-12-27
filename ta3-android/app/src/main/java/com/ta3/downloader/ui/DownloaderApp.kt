@@ -141,7 +141,8 @@ fun DownloaderApp(viewModel: MainViewModel) {
                 allowed = !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null &&
                     com.ta3.downloader.player.CardPreview.takeover == null,
                 updates = state.dest != Dest.SETTINGS,
-                onSettings = viewModel::openPreviewSettings
+                onHome = state.dest == Dest.HOME,
+                onSettings = viewModel::openPreviewSettings, onHomeSettings = viewModel::openHomeSettings
             )
         }
 

@@ -2,7 +2,13 @@ package com.ta3.downloader.ui
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.drawBehind
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,18 +52,32 @@ object HomeSections {
     var hidden by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    fun start(context: Context) { hidden = AppSettings(context).homeHidden }
+    /** That YouTube is on Home too, and that this is where to choose; who has changed anything here knows. */
+    internal val notice = OnceNotice({ AppSettings(it).homeNoticeShown }, { c, n -> AppSettings(c).homeNoticeShown = n })
+    /** Nastavenia is to scroll to this card, open it and light it up, once. */
+    var reveal by mutableStateOf(false)
+
+    fun start(context: Context) {
+        hidden = AppSettings(context).homeHidden
+        notice.start(context)
+        if (hidden.isNotEmpty() && notice.due) notice.done(context)
+    }
+
+    private fun changed(context: Context) {
+        AppSettings(context).homeHidden = hidden
+        if (notice.due) notice.done(context)
+    }
 
     fun show(context: Context, what: String, on: Boolean) {
         hidden = if (on) hidden - what else hidden + what
-        AppSettings(context).homeHidden = hidden
+        changed(context)
     }
 
     /** Every channel off or on at once: the quick way to only one or two of them. */
     private fun showAll(context: Context, channels: List<Tab>, on: Boolean) {
         val names = channels.map { it.name }.toSet()
         hidden = if (on) hidden - names else hidden + names
-        AppSettings(context).homeHidden = hidden
+        changed(context)
     }
 
     /** A short show of a TV channel; one whose length isn't known counts as long, and YouTube's videos have no such rule. */
@@ -67,11 +87,19 @@ object HomeSections {
     @Composable
     fun SettingsCard(channels: List<Tab>) {
         val signedIn by com.ta3.downloader.YouTubeAccount.isSignedIn.collectAsState()
-        var open by rememberSaveable { mutableStateOf(false) }
+        var open by rememberSaveable { mutableStateOf(reveal) }
+        if (reveal && !open) open = true
         val parts = listOf(CONTINUE to "Pokračovať", LIVE to "Naživo", DOWNLOADS to "Stiahnuté", SHORT to "Krátke relácie") + if (signedIn) listOf(TIPS to "Odporúčané z YouTube", SHORTS to "Shorts") else emptyList()
         val off = parts.filter { it.first in hidden }.map { it.second } + channels.filter { it.name in hidden }.map(::channelName)
+        val lit = remember { Animatable(0f) }
+        LaunchedEffect(reveal) {
+            if (!reveal) return@LaunchedEffect
+            try { lit.animateTo(1f, Motion.ground()); delay(LIT_MS) } finally { reveal = false }
+        }
+        LaunchedEffect(reveal) { if (!reveal) lit.animateTo(0f, Motion.ground()) }
+        val light = MaterialTheme.colorScheme.onSurface
         Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().drawBehind { if (lit.value > 0f) drawRect(light, alpha = 0.22f * lit.value) }.clickable { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Čo je na Domove", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
                     Text(
@@ -82,7 +110,8 @@ object HomeSections {
                 val turn by animateFloatAsState(if (open) 180f else 0f, Motion.change(), label = "arrow")
                 Icon(Icons.Default.KeyboardArrowDown, if (open) "Zbaliť" else "Rozbaliť", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.graphicsLayer { rotationZ = turn })
             }
-            AnimatedVisibility(open) {
+            // led here, it is open already as the page comes
+            AnimatedVisibility(open, enter = if (reveal) EnterTransition.None else fadeIn() + expandVertically()) {
                 Column(Modifier.padding(bottom = 8.dp)) {
                     Line()
                     Choice(CONTINUE, "Pokračovať", "Čo ste začali pozerať")
@@ -142,6 +171,9 @@ object HomeSections {
         }
     }
 }
+
+/** How long the card stays lit. */
+private const val LIT_MS = 900L
 
 /** Home with everything switched off. */
 @Composable
