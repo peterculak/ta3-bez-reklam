@@ -189,6 +189,8 @@ internal class CardVideo {
     var address: String? = null
     /** Where it was when another card took over, this one was scrolled away or the app left. */
     var heldAt: Long? = null
+    /** When its recording was last cut, as this card knows it: [heldAt] is of that file. */
+    var cutAt: Long? = null
     /** It can't be played here, or it has played to its end. */
     var over by mutableStateOf(false)
     /** [player] has a picture. */
@@ -470,6 +472,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
                 return@LaunchedEffect
             }
         video.address = address
+        com.ta3.downloader.Cuts.of(episode.url)?.doneAt.let { if (it != video.cutAt) { video.cutAt = it; video.heldAt = null } }
         // live: at its edge, not at the start of what is kept
         val from = if (tv != null) androidx.media3.common.C.TIME_UNSET else maxOf(video.heldAt ?: 0, ids.maxOf { PlaybackPositions.resumeAt(context, it) })
         val p = silentPlayer(context, address, from, card = true)

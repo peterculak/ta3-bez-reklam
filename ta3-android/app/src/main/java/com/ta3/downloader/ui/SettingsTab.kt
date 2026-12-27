@@ -75,6 +75,7 @@ fun SettingsTab(
         items.add(SettingsRow.Static("app_update"))
         items.add(SettingsRow.Static("system_settings"))
         items.add(SettingsRow.Static("online_video"))
+        items.add(SettingsRow.Static("cut"))
         items.add(SettingsRow.Static("lan_share"))
         items.add(SettingsRow.Static("storage_access"))
         items.add(SettingsRow.Static("storage_settings"))
@@ -97,6 +98,12 @@ fun SettingsTab(
                     if (state.expandedSections.contains("joj24")) {
                         state.allYtChannels.filter { Joj24Scraper.handles(it) }
                             .forEach { items.add(SettingsRow.YtChannelItem(it, state.expandedItems.contains("yt_${it.name}"))) }
+                    }
+                    // JOJ archív's shows subscribed to with the bell
+                    com.ta3.downloader.JojChannel.autoShows.takeIf { it.isNotEmpty() }?.let { shows ->
+                        val expanded = "joj" in state.expandedSections
+                        items.add(SettingsRow.SectionHeader("joj", "JOJ", expanded))
+                        if (expanded) shows.forEach { items.add(SettingsRow.ShowItem(com.ta3.downloader.JojChannel, it, "joj_${it.name}" in state.expandedItems)) }
                     }
                 }
                 "stvr" -> {
@@ -540,6 +547,7 @@ fun RenderStaticSection(
         }
         "app_update" -> UpdateCard()
         "online_video" -> com.ta3.downloader.player.OnlineVideo.SettingsCard()
+        "cut" -> CutCard()
         "lan_share" -> LanShareCard()
         "storage_access" -> StorageAccessCard()
         "storage_settings" -> {

@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Sharing downloads with the TV apps (LanShareService): a connected-device service needs one of these -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- A recording has to start on the minute, also while the phone sleeps -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -27,9 +31,9 @@
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="true"
         android:extractNativeLibs="true"
-        android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="${appIcon}"
+        android:label="${appLabel}"
+        android:roundIcon="${appRoundIcon}"
         android:supportsRtl="true"
         android:theme="@style/Theme.TA3Downloader"
         android:usesCleartextTraffic="${cleartext}"
@@ -65,6 +69,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Gemma on the phone's graphics chip (CutAi); a phone without them just can't turn it on -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+
+        <activity
+            android:name=".ui.CutActivity"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.TA3Downloader" />
+
         <!-- Required for WorkManager setForeground on Android 14+ -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
@@ -81,6 +96,26 @@
             android:exported="false" />
         <receiver
             android:name=".LanShareService$Restart"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Recording live TV: hours long, which none of the named types allows (dataSync ends after 6 hours a day) -->
+        <service
+            android:name=".RecordingService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Records a live TV broadcast the user asked for, until the programme ends" />
+        </service>
+
+        <!-- Wakes the phone for a programme set to be recorded; after a restart the alarms are set again -->
+        <receiver
+            android:name=".Timers$Ring"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

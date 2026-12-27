@@ -197,6 +197,8 @@ class DownloadEpisodeWorker(
          * An automatic one isn't fetched again by itself, as when it is deleted.
          */
         fun stop(context: Context, episodeUrl: String) {
+            // a recording ends and is saved: what was on TV can't be had again
+            if (Recordings.isRecording(episodeUrl)) { Recordings.stop(context, episodeUrl); return }
             val automatic = DownloadStateTracker.activeDownloads.value[episodeUrl]?.source.let(::isAutomatic)
             cancel(context, episodeUrl)
             DownloadStateTracker.cancelJob(episodeUrl)

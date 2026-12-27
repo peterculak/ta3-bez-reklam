@@ -50,6 +50,11 @@ object YtIcons {
 
     val Share by icon("share", "M13.8 4.4 L21.4 11.6 L13.8 18.8 V14.9 C8.8 14.7 5.2 15.8 2.7 19.2 C3.2 13 7.2 8.9 13.8 8.4 Z")
     val Download by icon("download", "M12 3.4 V15.6 M6.6 10.4 L12 15.8 L17.4 10.4 M4.6 20.4 H19.4")
+    /** A ring with a full dot in it: recording. */
+    val Scissors by icon("scissors", "M8.8 6.4 A2.6 2.6 0 1 1 3.6 6.4 A2.6 2.6 0 1 1 8.8 6.4 Z M8.8 17.6 A2.6 2.6 0 1 1 3.6 17.6 A2.6 2.6 0 1 1 8.8 17.6 Z M8.2 8.2 L20 18.4 M8.2 15.8 L20 5.6")
+    val Record by icon("record", "M21 12 A9 9 0 1 1 3 12 A9 9 0 1 1 21 12 Z", "M15.6 12 A3.6 3.6 0 1 1 8.4 12 A3.6 3.6 0 1 1 15.6 12 Z")
+    val Calendar by icon("calendar", "M5.4 5 H18.6 C19.7 5 20.4 5.7 20.4 6.8 V18.6 C20.4 19.7 19.7 20.4 18.6 20.4 H5.4 C4.3 20.4 3.6 19.7 3.6 18.6 V6.8 C3.6 5.7 4.3 5 5.4 5 Z M3.6 9.8 H20.4 M8 3 V6.4 M16 3 V6.4")
+    val Stop by icon("stop", solid = "M7 7 H17 V17 H7 Z")
     val Downloaded by icon("downloaded", "M5.8 10.4 L10.2 14.8 L18.6 5.6 M4.6 20.4 H19.4")
     val Close by icon("close", "M5.4 5.4 L18.6 18.6 M18.6 5.4 L5.4 18.6")
     val Search by icon("search", "M17 10.4 A6.8 6.8 0 1 1 3.4 10.4 A6.8 6.8 0 1 1 17 10.4 Z M15.2 15.2 L20.8 20.8")

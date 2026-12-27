@@ -196,6 +196,9 @@ internal object Pieces {
             r.request.url.toString() to r.body!!.string()
         }
 
+    suspend fun bytes(url: String, http: OkHttpClient): ByteArray =
+        http.read(Request.Builder().url(url).build()) { r -> if (!r.isSuccessful) throw Refused(r.code); r.body!!.bytes() }
+
     /** Like execute(), but ends at once when the download is cancelled. */
     private suspend fun <T> OkHttpClient.read(request: Request, use: (Response) -> T): T =
         suspendCancellableCoroutine { c: CancellableContinuation<T> ->
@@ -216,8 +219,8 @@ internal object Hls {
     class Variant(val url: String, val height: Int, val bandwidth: Long, val audioUrl: String?)
 
     private val ATTRIBUTE = Regex("""([A-Z0-9-]+)=("[^"]*"|[^,]*)""")
-    private fun attributes(line: String) = ATTRIBUTE.findAll(line.substringAfter(':')).associate { it.groupValues[1] to it.groupValues[2].trim('"') }
-    private fun resolve(base: String, link: String) = base.toHttpUrl().resolve(link)?.toString() ?: link
+    internal fun attributes(line: String) = ATTRIBUTE.findAll(line.substringAfter(':')).associate { it.groupValues[1] to it.groupValues[2].trim('"') }
+    internal fun resolve(base: String, link: String) = base.toHttpUrl().resolve(link)?.toString() ?: link
 
     /** The sizes a master playlist offers; empty when it is a list of pieces itself. */
     fun variants(playlist: String, base: String): List<Variant> {

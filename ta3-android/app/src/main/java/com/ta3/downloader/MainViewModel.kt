@@ -45,6 +45,8 @@ data class UiState(
     // JOJ archive — poster-tile browse of joj.sk/relacie; play/download only, no auto-download
     val jojShows: List<JojShow> = emptyList(),
     val jojShowsLoading: Boolean = false,
+    /** Its shows that get new episodes ([JojShows.current]). */
+    val jojCurrent: Map<String, String> = emptyMap(),
     val jojShowsError: String? = null,
     val jojSelectedShow: JojShow? = null,   // null = showing the shows grid, non-null = its full-screen detail page
     val jojShowDetail: JojShowDetail? = null,
@@ -165,6 +167,10 @@ data class UiState(
     val ytSaved: YtSavedNote? = null,
     /** The channel of YouTube whose page is open. */
     val ytPage: YtPage? = null,
+    /** The programme whose page is open over the TV programme. */
+    val programme: OpenProgramme? = null,
+    /** The programme whose show's archive page is open: back leads to its page. */
+    val programmeUnder: OpenProgramme? = null,
     /** What is being set up to download by itself (without a name yet: a new one). */
     val ytRule: YouTubeChannel? = null,
     /** "Uvoľniť miesto" is open; [freeSpaceChannel] is the channel it starts on (null: none picked). */
@@ -182,7 +188,7 @@ data class UiState(
     // Ordering
     val mainTabs: List<Tab> = emptyList(),
     val sectionOrder: List<String> = emptyList(),
-    val expandedSections: Set<String> = SHOW_CHANNELS.map { it.key }.toSet() + setOf("yt", "joj24", "tabs", "stvr", "markiza"),
+    val expandedSections: Set<String> = SHOW_CHANNELS.map { it.key }.toSet() + setOf("yt", "joj24", "tabs", "stvr", "markiza", "joj"),
     val expandedItems: Set<String> = emptySet(),
     // Navigation (bottom bar): where the user is, which channel and whether a show page is open over it
     val dest: Dest = Dest.HOME,
@@ -261,8 +267,13 @@ object VyPage {
 /** A channel's open page. [key] stays the same while more of it is learned. */
 data class YtPage(val key: String, val ref: YtChannelRef, val info: YtChannelInfo? = null, val part: YtPart = YtPart.VIDEOS, val found: FoundResults = FoundResults(loading = true))
 
+/** A programme of the TV programme whose page is open; [channel] is [LiveChannel.key]. */
+data class OpenProgramme(val channel: String, val programme: Programme) {
+    val key get() = "$channel:${programme.start}"
+}
+
 /** The bottom bar's places. */
-enum class Dest { HOME, CHANNELS, SHORTS, NAZIVO, DOWNLOADED, SEARCH, SETTINGS, VY }
+enum class Dest { HOME, CHANNELS, SHORTS, NAZIVO, DOWNLOADED, SEARCH, SETTINGS, VY, /** The TV programme, opened from Naživo. */ GUIDE }
 
 /** What a Hľadať looks through: everything (from Domov), or only the page it was opened from. */
 enum class SearchScope { ALL, YOUTUBE, PREHRAJ, DOWNLOADS, SHORTS, LIVE, VY, CHANNELS }
@@ -409,6 +420,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (Tab.TA3_ARCHIVE in _state.value.mainTabs) loadTa3Shows(FirstFrame.ta3Shows())
         refreshLogSize()
         loadRegistry()
+        Recordings.restore(getApplication())
+        viewModelScope.launch(Dispatchers.IO) { TvSubscriptions.plan(getApplication()) }
         preloadLooks()
         observeActiveDownloads()
         viewModelScope.launch {
@@ -422,7 +435,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { st -> st.copy(
                     stvrSubscribed = StvrShows.subscribedShows().map { it.name }.toSet(),
                     markizaSubscribed = MarkizaShows.subscribedShows().map { it.name }.toSet(),
-                    showEnabledMap = st.showEnabledMap + SHOW_CHANNELS.flatMap { it.autoShows }.associate { it.name to settings.isShowEnabled(it.name) },
+                    showEnabledMap = st.showEnabledMap + AUTO_CHANNELS.flatMap { it.autoShows }.associate { it.name to settings.isShowEnabled(it.name) },
+                    ytChannelEnabledMap = st.ytChannelEnabledMap + Joj24Channel.all().associate { it.name to settings.isShowEnabled(it.name) },
                     shows = st.shows + (Tab.EPISODES to sortedShows(settings, Ta3Channel))
                 ) }
             }
@@ -573,11 +587,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_state.value.dest == dest) return
         }
         _state.update {
-            if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false, ytPage = null, vyPage = null, vyFrom = null, vyUnder = null)
-            else it.copy(dest = dest, settingsFrom = null, vyFrom = null, vyUnder = null, searchScope = scope, searchFrom = if (dest == Dest.SEARCH) it.dest else it.searchFrom)
+            if (it.dest == dest) it.copy(openChannel = if (dest == Dest.CHANNELS) null else it.openChannel, showOpen = false, ytPage = null, vyPage = null, vyFrom = null, vyUnder = null, programme = null, programmeUnder = null)
+            else it.copy(dest = dest, programme = null, programmeUnder = null, settingsFrom = null, vyFrom = null, vyUnder = null, searchScope = scope, searchFrom = if (dest == Dest.SEARCH) it.dest else it.searchFrom)
         }
         if (dest == Dest.CHANNELS) loadJojPicture()
         if (dest == Dest.CHANNELS && TmdbApi.isConfigured) loadBrowse()   // Prehraj.to's first page, ready before it is opened
+    }
+
+    /** Opens a programme's page over the TV programme; from another programme's page it takes its place. */
+    fun openProgramme(channel: LiveChannel, p: Programme) = _state.update { it.copy(dest = Dest.GUIDE, programme = OpenProgramme(channel.key, p), programmeUnder = null) }
+
+    /** Opens the archive page of a programme's show ([name]: as [TvSubscriptions.archived] gives it); back returns to the programme. */
+    fun openArchiveOf(channel: LiveChannel, name: String) {
+        val from = _state.value.programme
+        if (channel.key == Ta3Channel.key) {
+            val show = _state.value.ta3Shows.find { it.slug == name } ?: return
+            selectTa3Show(show)
+            _state.update { it.copy(dest = Dest.CHANNELS, openChannel = Tab.TA3_ARCHIVE, showOpen = false, ytPage = null) }
+        } else if (channel.key.startsWith("joj") && _state.value.allYtChannels.none { it.name == name }) {
+            selectJojShow(_state.value.jojShows.find { it.title == name } ?: return)
+            _state.update { it.copy(dest = Dest.CHANNELS, openChannel = Tab.JOJ, showOpen = false, ytPage = null) }
+        } else if (channel.key == Joj24Channel.key) openShow(ShowRef(Tab.JOJ24, name, Joj24Channel.show(name)?.displayName.orEmpty()))
+        else channelOf(name)?.let { c -> openShow(ShowRef(c.tab, name, c.show(name)?.displayName.orEmpty())) } ?: return
+        _state.update { it.copy(programmeUnder = from) }
     }
 
     /** Nastavenia at the switches for videos that play by themselves; back returns to the page this was asked from. */
@@ -629,7 +661,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openChannel(tab: Tab) {
         intoShow = false
         selectTab(tab)
-        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = tab, showOpen = false, ytPage = null) }
+        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = tab, showOpen = false, ytPage = null, programmeUnder = null) }
         prefetchChannel(tab)
     }
 
@@ -650,7 +682,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (show.name != open?.show?.name || open.episodes.isEmpty()) selectShow(channel, show)
             }
         }
-        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = ref.channel, showOpen = true, ytPage = null) }
+        _state.update { it.copy(dest = Dest.CHANNELS, openChannel = ref.channel, showOpen = true, ytPage = null, programmeUnder = null) }
     }
 
     /** System back: show → channel → channel list → Home. False when there is nowhere left to go back to. */
@@ -662,6 +694,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Where back leads from [st], without going there (the back swipe shows that screen behind the current one). */
     fun backOf(st: UiState): UiState? = when {
+        st.dest == Dest.CHANNELS && st.programmeUnder != null && (st.showOpen || st.ta3SelectedShow != null || st.jojSelectedShow != null) ->
+            st.copy(dest = Dest.GUIDE, programme = st.programmeUnder, programmeUnder = null, showOpen = false, ta3SelectedShow = null, jojSelectedShow = null, jojShowDetail = null)
         st.dest == Dest.CHANNELS && st.showOpen -> st.copy(showOpen = false)
         st.dest == Dest.CHANNELS && st.openChannel == Tab.YOUTUBE && st.ytPage != null -> st.copy(ytPage = null)
         st.dest == Dest.CHANNELS && st.openChannel == Tab.JOJ && st.jojSelectedShow != null -> st.copy(jojSelectedShow = null, jojShowDetail = null)
@@ -672,6 +706,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         st.dest == Dest.VY && st.vyPage != null -> st.copy(vyPage = null)
         st.dest == Dest.SETTINGS && st.settingsFrom != null -> st.copy(dest = st.settingsFrom, settingsFrom = null)
         st.dest == Dest.SEARCH -> searchBack(st)
+        st.dest == Dest.GUIDE && st.programme != null -> st.copy(programme = null)
+        st.dest == Dest.GUIDE -> st.copy(dest = Dest.NAZIVO)
         st.dest != Dest.HOME -> st.copy(dest = Dest.HOME)
         else -> null
     }
@@ -1039,6 +1075,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun observeActiveDownloads() {
         viewModelScope.launch { ScrollDownload.changed.collect { loadRegistry() } }
+        viewModelScope.launch { Cuts.changed.collect { if (it > 0) loadRegistry() } }
         viewModelScope.launch {
             var done = emptySet<String>()
             DownloadStateTracker.activeDownloads.collect { activeMap ->
@@ -1571,8 +1608,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ─── JOJ Archive ───────────────────────────────────────────────────────────
-    // Poster-tile browse (joj.sk/relacie) — play/download only, never auto-downloaded (see
-    // AutoDownloadWorker and [SHOW_CHANNELS]: JOJ shows aren't in any fixed show list).
+    // Poster-tile browse (joj.sk/relacie); the shows subscribed to with the bell download by themselves ([JojChannel]).
 
     /**
      * Loads the shows grid — instantly from the on-disk cache if there is one (see
@@ -1584,6 +1620,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cached = saved ?: JojShowCache.load(context)
         if (cached != null) {
             _state.update { it.copy(jojShows = cached.shows, jojShowsLoading = false, jojShowsError = null) }
+            seeJojCurrent(cached.shows)
             if (!JojShowCache.isStale(cached) && JojPages.any(context)) return
         }
         viewModelScope.launch {
@@ -1594,6 +1631,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val shows = JojScraper.fetchShows { show, newest -> JojPages.save(context, show, newest) }
                 JojShowCache.save(context, shows)
                 _state.update { it.copy(jojShows = shows, jojShowsLoading = false, jojShowsError = null) }
+                seeJojCurrent(shows)
             } catch (e: Exception) {
                 _state.update {
                     // Keep showing the (possibly stale) cached list rather than replacing it with an error
@@ -1601,6 +1639,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     else it.copy(jojShowsLoading = false, jojShowsError = "Načítanie zlyhalo: ${e.message}")
                 }
             }
+        }
+    }
+
+    private fun seeJojCurrent(shows: List<JojShow>) {
+        JojShows.remember(shows)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val current = JojShows.current(getApplication(), java.time.LocalDate.now(TvGuide.zone))
+            _state.update { it.copy(jojCurrent = current) }
         }
     }
 
@@ -1653,7 +1699,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun backToJojShows() {
-        _state.update { it.copy(jojSelectedShow = null, jojShowDetail = null) }
+        if (_state.value.programmeUnder != null) back() else _state.update { it.copy(jojSelectedShow = null, jojShowDetail = null) }
     }
 
     fun setJojShowSearchQuery(q: String) = _state.update { it.copy(jojShowSearchQuery = q) }
@@ -1799,7 +1845,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun backToTa3Shows() {
         rememberTa3Show(_state.value)
-        _state.update { it.copy(ta3SelectedShow = null) }
+        if (_state.value.programmeUnder != null) back() else _state.update { it.copy(ta3SelectedShow = null) }
     }
 
     fun setTa3ShowSearchQuery(q: String) = _state.update { it.copy(ta3ShowSearchQuery = q) }
@@ -1817,6 +1863,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setTa3Subscribed(show: Ta3ArchiveShow, on: Boolean) {
         Ta3Shows.setSubscribed(show.toShow(), on)
         settings.setShowEnabled(show.slug, on)
+        if (!on) TvSubscriptions.unfollowed(show.slug)
         _state.update { st ->
             st.copy(
                 shows = st.shows + (Tab.EPISODES to sortedShows(settings, Ta3Channel)),
@@ -1843,11 +1890,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setStvrSubscribed(channel: StvrChannel, show: Show, on: Boolean) {
         channel.legacyFor(show.displayName)?.let { legacy ->
             settings.setShowEnabled(legacy.name, on)
+            if (!on) TvSubscriptions.unfollowed(legacy.name)
             _state.update { it.copy(showEnabledMap = it.showEnabledMap + (legacy.name to on)) }
             return
         }
         StvrShows.setSubscribed(show, on)
         settings.setShowEnabled(show.name, on)
+        if (!on) TvSubscriptions.unfollowed(show.name)
         _state.update { st ->
             st.copy(
                 stvrSubscribed = if (on) st.stvrSubscribed + show.name else st.stvrSubscribed - show.name,
@@ -1868,6 +1917,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setMarkizaSubscribed(show: Show, on: Boolean) {
         MarkizaShows.setSubscribed(show, on)
         settings.setShowEnabled(show.name, on)
+        if (!on) TvSubscriptions.unfollowed(show.name)
         _state.update { st ->
             st.copy(
                 markizaSubscribed = if (on) st.markizaSubscribed + show.name else st.markizaSubscribed - show.name,

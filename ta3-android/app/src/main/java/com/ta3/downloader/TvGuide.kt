@@ -3,12 +3,14 @@ package com.ta3.downloader
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.google.gson.annotations.SerializedName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -23,31 +25,45 @@ import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /**
- * One programme of a channel. [start] and [end] are epoch milliseconds. [picture] is an address, or null where the source gives none
+ * One programme of a channel. PERSISTED (tv_guide). [start] and [end] are epoch milliseconds. [picture] is an address, or null where the source gives none
  * (TA3). [internetOff]: STVR says the programme is not to be had on the internet (`"internet":"N"`); the stream then plays a slate
  * instead. Only STVR's programme that is on now carries it — its day list does not say — so a next one is never marked.
  */
 data class Programme(
-    val title: String,
-    val start: Long,
-    val end: Long,
-    val picture: String? = null,
-    val internetOff: Boolean = false
+    @field:SerializedName(value = "title", alternate = ["a"]) val title: String,
+    @field:SerializedName(value = "start", alternate = ["b"]) val start: Long,
+    @field:SerializedName(value = "end", alternate = ["c"]) val end: Long,
+    @field:SerializedName(value = "picture", alternate = ["d"]) val picture: String? = null,
+    @field:SerializedName(value = "internetOff", alternate = ["e"]) val internetOff: Boolean = false,
+    /** What it is about, as the source tells it; null where it doesn't. */
+    @field:SerializedName("about") val about: String? = null
 ) {
     /** How far it has got, 0 to 1. */
     fun progress(now: Long): Float = if (end <= start) 0f else ((now - start).toFloat() / (end - start)).coerceIn(0f, 1f)
 }
 
+/** A source's description, or null for an empty one. */
+internal fun aboutOf(text: String?): String? = text?.trim()?.replace(MORE, "…")?.ifEmpty { null }
+/** STVR ends a text it cut short with the word of its link. */
+private val MORE = Regex("""\s*(…|\.\.\.)\s*viac$""")
+
 /** What a channel shows now and what follows; either can be null (nothing known, or a gap in the programme). */
 data class OnAir(val channel: LiveChannel, val now: Programme?, val next: Programme?)
 
 /** What a source knows: programmes by [LiveChannel.key], by start, and what it looked up on the way (JOJ's channel numbers). */
-internal data class Guide(val programmes: Map<String, List<Programme>> = emptyMap(), val ids: Map<String, String> = emptyMap())
+internal data class Guide(
+    @field:SerializedName(value = "programmes", alternate = ["a"]) val programmes: Map<String, List<Programme>> = emptyMap(),
+    @field:SerializedName(value = "ids", alternate = ["b"]) val ids: Map<String, String> = emptyMap()
+)
 
 internal interface GuideSource {
     val name: String
     /** The programmes of [channels] from the site, [kept] being what is known already. Throws when nothing could be read. */
     suspend fun read(channels: List<LiveChannel>, now: Long, kept: Guide): Guide
+    /** What [channels] show on [date], as much of it as one look-up gives, for the guide's page; more than the day does no harm. */
+    suspend fun day(channels: List<LiveChannel>, date: LocalDate, kept: Guide): Map<String, List<Programme>>
+    /** What the stream of [channel] itself says is on, where a source has that. */
+    fun live(channel: LiveChannel): Programme? = null
 }
 
 /**
@@ -107,6 +123,52 @@ object TvGuide {
             sources.map { s -> async { refresh(s, now) } }.awaitAll()
         }
         return cached(now)
+    }
+
+    private class Day(val programmes: Map<String, List<Programme>>, val at: Long)
+    private val days = java.util.concurrent.ConcurrentHashMap<String, Day>()
+    private const val DAY_FRESH_MS = 20 * 60_000L
+    /** A TV day goes from five in the morning to five the next. */
+    private const val DAY_STARTS_H = 5L
+
+    /** The TV day [at] belongs to: a film after midnight is still that evening's. */
+    fun dayOf(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(zone).minusHours(DAY_STARTS_H).toLocalDate()
+
+    internal fun within(list: List<Programme>, date: LocalDate): List<Programme> = list.filter { dayOf(it.start) == date && it.end > it.start }.sortedBy { it.start }
+
+    /** [day] as it was read last, at once; null when it wasn't. */
+    /** Reads today's programme of every channel ahead (a site answers for all of its channels at once), so that "TV program" has it when it opens. */
+    suspend fun warm() = kotlinx.coroutines.coroutineScope {
+        val today = dayOf(System.currentTimeMillis())
+        for (c in LIVE_CHANNELS.distinctBy { it.guide }) launch(Dispatchers.IO) {
+            try { day(c, today) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { AppLogger.w(TAG, "${c.label} not read ahead: ${e.message}") }
+        }
+    }
+
+    fun keptDay(channel: LiveChannel, date: LocalDate): List<Programme>? = days["${channel.guide.name}:$date"]?.programmes?.let { within(it[channel.key].orEmpty(), date) }
+
+    /**
+     * [channel]'s programme for the TV day [date], read from the site when it wasn't in the last [DAY_FRESH_MS] ([fresh]: anyway). Kept apart
+     * from what [onAir] knows: that must come from the day itself, not from a plan made a week ahead. Throws when it can't be read.
+     */
+    suspend fun day(channel: LiveChannel, date: LocalDate, fresh: Boolean = false): List<Programme> {
+        val source = channel.guide
+        val name = "${source.name}:$date"
+        lockOf("day:$name").withLock {
+            val had = days[name]
+            if (fresh || had == null || System.currentTimeMillis() - had.at > DAY_FRESH_MS) {
+                val read = withContext(Dispatchers.IO) { source.day(LIVE_CHANNELS.filter { it.guide === source }, date, guideOf(source)) }
+                days[name] = Day(read, System.currentTimeMillis())
+            }
+        }
+        // what is on now knows more (whether it is on the internet at all)
+        val now = cached().find { it.channel === channel }?.now
+        return keptDay(channel, date).orEmpty().map { if (now != null && it.start == now.start) it.copy(internetOff = now.internetOff, picture = it.picture ?: now.picture) else it }
+    }
+
+    /** Whether the stream says that [p], on now, isn't broadcast on the internet: the day's list doesn't tell. False when it can't be asked. */
+    suspend fun isOff(channel: LiveChannel, p: Programme): Boolean = withContext(Dispatchers.IO) {
+        runCatching { channel.guide.live(channel) }.getOrNull()?.let { it.internetOff && it.start < p.end && p.start < it.end } == true
     }
 
     /** When the answer next changes: the earliest end of a current programme. Ask again then. */
@@ -172,8 +234,10 @@ internal object Ta3Guide : GuideSource {
         val start = li.attr("data-timestart").toLongOrNull() ?: return@mapNotNull null
         val end = li.attr("data-timeend").toLongOrNull() ?: return@mapNotNull null
         val title = li.selectFirst(".program_name")?.text()?.trim().orEmpty()
-        if (title.isEmpty() || end <= start) null else Programme(title, start * 1000, end * 1000)
+        if (title.isEmpty() || end <= start) null else Programme(title, start * 1000, end * 1000, about = aboutOf(li.selectFirst(".program_description")?.text()))
     }.distinctBy { it.start }.sortedBy { it.start }
+
+    override suspend fun day(channels: List<LiveChannel>, date: LocalDate, kept: Guide) = mapOf(channels.first().key to parse(TvGuide.get(URL)))
 
     override suspend fun read(channels: List<LiveChannel>, now: Long, kept: Guide): Guide {
         val list = parse(TvGuide.get(URL))
@@ -204,6 +268,8 @@ internal object StvrGuide : GuideSource {
         return Programme(title, start, end, text("image").ifBlank { null }, internetOff = text("internet") == "N")
     }
 
+    override fun live(channel: LiveChannel) = parseLive(TvGuide.get("$BASE/json/live5f.json?c=${channel.guideId}"))
+
     /** The section's name in the page for a channel: "jednotka", "dvojka", "24", "sport" (the channel's key without "stvr"). */
     internal fun sectionOf(key: String) = key.removePrefix("stvr")
 
@@ -216,12 +282,12 @@ internal object StvrGuide : GuideSource {
         val out = LinkedHashMap<String, List<Programme>>()
         for (section in Jsoup.parse(html).select("section.tvp-channel")) {
             val name = section.classNames().firstOrNull { it.startsWith("tvp-channel--") }?.removePrefix("tvp-channel--") ?: continue
-            class Card(val time: LocalTime, val title: String, val picture: String?)
+            class Card(val time: LocalTime, val title: String, val picture: String?, val about: String?)
             val cards = section.select("div.tvp-card[data-list-item]").mapNotNull { c ->
                 val time = runCatching { LocalTime.parse(c.selectFirst(".tvp-card__time")?.text()?.trim().orEmpty().padStart(5, '0')) }.getOrNull()
                 val title = c.selectFirst("a.tvp-card__title")?.text()?.trim().orEmpty()
                 if (time == null || title.isEmpty()) null
-                else Card(time, title, c.selectFirst(".tvp-card__media img")?.attr("src")?.takeIf { it.isNotBlank() })
+                else Card(time, title, c.selectFirst(".tvp-card__media img")?.attr("src")?.takeIf { it.isNotBlank() }, aboutOf(c.selectFirst(".tvp-card__perex")?.text()))
             }
             var day = date
             val starts = ArrayList<Long>(cards.size)
@@ -230,7 +296,7 @@ internal object StvrGuide : GuideSource {
                 starts.add(0, LocalDateTime.of(day, cards[i].time).atZone(TvGuide.zone).toInstant().toEpochMilli())
             }
             out[name] = cards.mapIndexed { i, c ->
-                Programme(c.title, starts[i], starts.getOrNull(i + 1) ?: starts[i], c.picture)
+                Programme(c.title, starts[i], starts.getOrNull(i + 1) ?: starts[i], c.picture, about = c.about)
             }
         }
         return out
@@ -243,9 +309,17 @@ internal object StvrGuide : GuideSource {
         return (others + live).sortedBy { it.start }
     }
 
+    /** The day after has the end of the day's last programme and the night after it. */
+    override suspend fun day(channels: List<LiveChannel>, date: LocalDate, kept: Guide): Map<String, List<Programme>> = coroutineScope {
+        val (first, second) = listOf(date, date.plusDays(1)).map { d -> async(Dispatchers.IO) { runCatching { parseDay(TvGuide.get("$BASE/televizia/program?date=$d"), d) } } }.awaitAll()
+        val a = first.getOrThrow()
+        val b = second.getOrDefault(emptyMap())
+        channels.associate { ch -> sectionOf(ch.key).let { ch.key to TvGuide.merge(a[it].orEmpty(), b[it].orEmpty()) } }
+    }
+
     override suspend fun read(channels: List<LiveChannel>, now: Long, kept: Guide): Guide = coroutineScope {
         val live = channels.map { ch ->
-            async(Dispatchers.IO) { runCatching { parseLive(TvGuide.get("$BASE/json/live5f.json?c=${ch.guideId}")) }.getOrNull() }
+            async(Dispatchers.IO) { runCatching { live(ch) }.getOrNull() }
         }.awaitAll()
         val book = HashMap(kept.programmes)
         fun overlayLive() = channels.forEachIndexed { i, ch -> live[i]?.let { book[ch.key] = overlay(book[ch.key].orEmpty(), it) } }
@@ -269,6 +343,20 @@ internal object StvrGuide : GuideSource {
 /** markiza.sk/program through [MarkizaScraper.programme] (the Cloudflare fallback and the kept copy included): `slots` of the page. */
 internal object MarkizaGuide : GuideSource {
     override val name = "markiza"
+    private fun programmeOf(s: MarkizaProgramme.Slot) = Programme(s.title, s.start, s.end, s.image, about = aboutOf(s.about))
+
+    /** The page lists yesterday to tomorrow only: other days are empty. */
+    override suspend fun day(channels: List<LiveChannel>, date: LocalDate, kept: Guide): Map<String, List<Programme>> {
+        val known = channels.associate { it.key to kept.programmes[it.key].orEmpty() }
+        val today = TvGuide.dayOf(System.currentTimeMillis())
+        if (date.isAfter(today.plusDays(1))) return emptyMap()
+        // what was kept yesterday has only the start of today's evening, and what an older version kept doesn't say what a programme is about
+        fun whole(l: List<Programme>) = TvGuide.within(l, date).let { it.isNotEmpty() && TvGuide.dayOf(it.last().end + 60_000) > date && it.any { p -> p.about != null } }
+        if (known.values.all(::whole)) return known
+        val by = MarkizaScraper.programme(false).let { if (it.slots.isEmpty()) MarkizaScraper.programme(true) else it }.slots.groupBy { it.channel }
+        if (by.isEmpty()) return if (known.values.any { TvGuide.within(it, date).isNotEmpty() }) known else throw java.io.IOException("No programme slots on markiza.sk")
+        return channels.associate { ch -> ch.key to by[ch.guideId].orEmpty().map(::programmeOf) }
+    }
 
     override suspend fun read(channels: List<LiveChannel>, now: Long, kept: Guide): Guide {
         fun covers(p: MarkizaProgramme) = p.slots.any { it.start <= now && now < it.end }
@@ -278,7 +366,7 @@ internal object MarkizaGuide : GuideSource {
         if (p.slots.isEmpty()) throw java.io.IOException("No programme slots on markiza.sk")
         val by = p.slots.groupBy { it.channel }
         return kept.copy(programmes = kept.programmes + channels.associate { ch ->
-            ch.key to TvGuide.merge(kept.programmes[ch.key].orEmpty(), by[ch.guideId].orEmpty().map { Programme(it.title, it.start, it.end, it.image) })
+            ch.key to TvGuide.merge(kept.programmes[ch.key].orEmpty(), by[ch.guideId].orEmpty().map(::programmeOf))
         })
     }
 }
@@ -329,9 +417,15 @@ internal object JojGuide : GuideSource {
                 fun time(k: String) = runCatching { java.time.OffsetDateTime.parse(text(k)).toInstant().toEpochMilli() }.getOrNull()
                 val start = time("start_at"); val end = time("end_at"); val title = text("title").trim()
                 if (start == null || end == null || end <= start || title.isEmpty()) null
-                else Programme(title, start, end, text("image").ifBlank { null })
+                else Programme(title, start, end, text("image").ifBlank { null }, about = aboutOf(text("description")))
             }.distinctBy { it.start }
         }
+    }
+
+    override suspend fun day(channels: List<LiveChannel>, date: LocalDate, kept: Guide): Map<String, List<Programme>> {
+        val ids = if (channels.all { it.guideId in kept.ids }) kept.ids else idsOf(TvGuide.get("$BASE/program")).also { TvGuide.keepIds(this, it) }
+        val day = parseDetails(TvGuide.get("$BASE/api/v1/program/details?date=$date&channels=${channels.mapNotNull { ids[it.guideId] }.joinToString(",")}"))
+        return channels.associate { it.key to day[ids[it.guideId]].orEmpty() }
     }
 
     override suspend fun read(channels: List<LiveChannel>, now: Long, kept: Guide): Guide {

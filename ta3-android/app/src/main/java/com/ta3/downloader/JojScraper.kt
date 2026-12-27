@@ -194,8 +194,19 @@ object JojScraper {
         "nov" to "11", "dec" to "12"
     )
 
-    /** "20. aug 2014" -> "2014-08-20". Returns null if the text doesn't match. */
-    private fun parseJojDate(text: String): String? {
+    private val HOURS_AGO = Regex("""pred\s+(\d+)?\s*(min|hod)""")
+    private val DAYS_AGO = Regex("""pred\s+(\d+)\s*(dň|dn)""")
+
+    /** "20. aug 2014" -> "2014-08-20"; the newest are "dnes", "včera", "predvčerom". Returns null if the text doesn't match. */
+    internal fun parseJojDate(text: String, now: java.time.LocalDateTime = java.time.LocalDateTime.now(TvGuide.zone)): String? {
+        val said = text.lowercase()
+        when {
+            "predvčerom" in said -> return now.toLocalDate().minusDays(2).toString()
+            "včera" in said -> return now.toLocalDate().minusDays(1).toString()
+            "dnes" in said || "práve teraz" in said -> return now.toLocalDate().toString()
+        }
+        HOURS_AGO.find(said)?.let { m -> return (if (m.groupValues[2] == "hod") now.minusHours(m.groupValues[1].toLongOrNull() ?: 1) else now).toLocalDate().toString() }
+        DAYS_AGO.find(said)?.let { m -> return now.toLocalDate().minusDays(m.groupValues[1].toLong()).toString() }
         val m = Regex("""(\d{1,2})\.\s*([a-záéíóúýčďľňŕšťž]+)\.?\s*(\d{4})""", RegexOption.IGNORE_CASE).find(text) ?: return null
         val day = m.groupValues[1].padStart(2, '0')
         val month = MONTHS[m.groupValues[2].lowercase()] ?: return null

@@ -26,6 +26,10 @@ android {
         val copyId = project.findProperty("appId") as String?
         applicationId = copyId ?: "com.ta3.downloader"
         buildConfigField("String", "DOWNLOAD_SUBDIR", "\"${copyId?.substringAfterLast('.') ?: ""}\"")
+        // an orange icon and its own name, so that the copy isn't taken for the app
+        manifestPlaceholders["appIcon"] = if (copyId == null) "@mipmap/ic_launcher" else "@mipmap/ic_launcher_copy"
+        manifestPlaceholders["appRoundIcon"] = if (copyId == null) "@mipmap/ic_launcher_round" else "@mipmap/ic_launcher_copy"
+        manifestPlaceholders["appLabel"] = if (copyId == null) "@string/app_name" else "TEST TA3"
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode
@@ -80,8 +84,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
 
-    kotlinOptions {
-        jvmTarget = "11"
+    kotlin {
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11) }
+    }
+
+    lint {
+        // this check of an older lint breaks on Kotlin 2.3 (the app has no LiveData)
+        disable += "NullSafeMutableLiveData"
     }
 
     testOptions {
@@ -99,6 +108,11 @@ android {
             useLegacyPackaging = true
         }
     }
+}
+
+composeCompiler {
+    // only for reading minified stack traces; it can't read the Gemma library's newer classes
+    includeComposeMappingFile.set(false)
 }
 
 dependencies {
@@ -128,6 +142,7 @@ dependencies {
     implementation(libs.cast.framework)
     implementation(libs.androidx.mediarouter)
     implementation(libs.calvin.reorderable)
+    implementation(libs.litertlm)   // Gemma on the phone, for cutting recordings (CutAi)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

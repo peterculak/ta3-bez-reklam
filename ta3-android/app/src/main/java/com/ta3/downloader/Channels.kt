@@ -249,6 +249,34 @@ val SHOW_CHANNELS: List<ShowChannel> = listOf(Ta3Channel, TyzdenChannel) + MARKI
 /** The lists of newest episodes that channels share. */
 val FEEDS: List<NewestFeed> = SHOW_CHANNELS.mapNotNull { it.feed }.distinct()
 
+/**
+ * JOJ archív as far as subscribing goes: its shows subscribed to ([JojShows]) are downloaded by themselves. Not in [SHOW_CHANNELS]: its
+ * pages, with seasons, are its own. A show's name is its title, as its episodes and the folders of its downloads have it.
+ */
+object JojChannel : ShowChannel(Tab.JOJ, "joj", "JOJ", DownloadManager.ROOT_JOJ, R.drawable.logo_joj) {
+    override val autoShows get() = JojShows.subscribedShows()
+    override fun show(name: String): Show? = autoShows.find { it.name == name } ?: JojShows.known(name)
+    override suspend fun fetch(show: Show, quick: Boolean) = JojScraper.fetchNewest(JojShows.pageOf(show)).episodes
+    override suspend fun resolve(episodeUrl: String) = JojScraper.resolvePlayableUrl(episodeUrl)
+}
+
+/** JOJ24's shows as far as subscribing goes: they are among the YouTube channels, each with its switch, and downloaded with them. */
+object Joj24Channel : ShowChannel(Tab.JOJ24, "joj24", "JOJ24", DownloadManager.ROOT_JOJ24, R.drawable.logo_joj24) {
+    fun all(): List<YouTubeChannel> = CustomChannelManager.getAllYouTubeChannels().filter { Joj24Scraper.handles(it) }
+
+    /**
+     * Those of [channels] whose whole programmes get to the site. Of Štúdio 24 only single interviews do (7 to 28 minutes, days with
+     * none; seen 2026-12-27), so who wants the programme has to record it.
+     */
+    fun whole(channels: List<YouTubeChannel>) = channels.filter { Joj24Scraper.handles(it) && it.name != "joj24-studio-24" }
+    override fun show(name: String): Show? = all().find { it.name == name }?.let { Show(it.name, it.displayName, it.channelUrl) }
+    override suspend fun fetch(show: Show, quick: Boolean): List<Episode> = all().find { it.name == show.name }?.let { YouTubeScraper.fetchEpisodes(it) }.orEmpty()
+    override suspend fun resolve(episodeUrl: String) = throw java.io.IOException("JOJ24's episodes carry their address")
+}
+
+/** The channels whose subscribed shows [AutoDownloadWorker] looks through (JOJ24's are among the YouTube channels there). */
+val AUTO_CHANNELS: List<ShowChannel> get() = SHOW_CHANNELS + JojChannel
+
 fun channelAt(tab: Tab?): ShowChannel? = SHOW_CHANNELS.find { it.tab == tab }
 /** The channel of the show an episode or a download names ([Episode.showName]). */
 fun channelOf(showName: String): ShowChannel? = SHOW_CHANNELS.find { it.show(showName) != null }

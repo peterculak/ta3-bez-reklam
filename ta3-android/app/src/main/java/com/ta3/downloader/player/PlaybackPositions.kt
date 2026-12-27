@@ -74,5 +74,15 @@ object PlaybackPositions {
         _changes.value++
     }
 
+    /** [path] was cut anew: what was at a time in it is now [by] ms later, in a file [lengthMs] long. A place that was cut away is its beginning. */
+    fun shift(context: Context, path: String, by: Long, lengthMs: Long) {
+        val p = prefs(context)
+        p.edit().apply {
+            if (p.contains(path)) putLong(path, (p.getLong(path, 0L) + by).takeIf { it in 0 until lengthMs - END_MARGIN_MS } ?: 0L)
+            if (p.contains("dur:$path")) putLong("dur:$path", lengthMs)
+        }.apply()
+        _changes.value++
+    }
+
     fun isFinished(context: Context, path: String): Boolean = prefs(context).getBoolean("done:$path", false)
 }

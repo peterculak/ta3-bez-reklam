@@ -45,3 +45,7 @@
 
 # Named in the manifest, created by the Cast library
 -keep class com.ta3.downloader.player.TvOptions { *; }
+
+# Gemma's library is called from its native code by name (CutAi)
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**

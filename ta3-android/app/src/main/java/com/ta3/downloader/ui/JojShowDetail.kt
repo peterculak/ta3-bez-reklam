@@ -60,7 +60,14 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
             }
             item(key = "head") {
                 Column {
-                    PageHeader(com.ta3.downloader.R.drawable.logo_joj, show.title, "JOJ", Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp))
+                    PageHeader(com.ta3.downloader.R.drawable.logo_joj, show.title, "JOJ", Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                        val changed by com.ta3.downloader.Subscriptions.changes.collectAsState()
+                        val sub = remember(show) { com.ta3.downloader.Subscriptions.of(show.title) }
+                        if (sub != null) {
+                            val subscribed = remember(sub, changed) { com.ta3.downloader.Subscriptions.isSubscribed(context, sub) }
+                            SubscribeIconButton(subscribed, { com.ta3.downloader.Subscriptions.set(context, sub, !subscribed) })
+                        }
+                    }
                     ShowDescription(detail?.description, pending = !state.jojDetailDone)
                 }
             }

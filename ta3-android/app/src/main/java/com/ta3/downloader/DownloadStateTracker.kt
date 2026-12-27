@@ -63,6 +63,14 @@ object DownloadStateTracker {
         }
     }
 
+    /** A live channel being recorded ([Recordings]): a row in Stiahnuté that says [note]. */
+    fun recording(episode: Episode, progress: Float, note: String) {
+        _activeDownloads.update { current ->
+            val was = current[episode.url] ?: ActiveDownload(episode, "manual", null, video = true, progress = 0f, status = DownloadStatus.DOWNLOADING)
+            current + (episode.url to was.copy(episode = episode, progress = progress, status = DownloadStatus.DOWNLOADING, note = note))
+        }
+    }
+
     /** When it was broadcast, for one that started without (a video found in Hľadať, an episode whose page has the time). */
     fun whenFound(episode: Episode) {
         val episodeUrl = episode.url

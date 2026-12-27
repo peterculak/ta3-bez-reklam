@@ -467,6 +467,7 @@ private fun VideoArea(
                         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                             TvButton(c.currentMediaItem, touch)
                             PlayerDownloadButton(c, c.currentMediaItem, touch)
+                            RecordButton(c.currentMediaItem, touch)
                             IconButton(onClick = { touch(); onFullscreen(!landscape) }) {
                                 Icon(if (landscape) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Celá obrazovka", tint = Color.White)
                             }

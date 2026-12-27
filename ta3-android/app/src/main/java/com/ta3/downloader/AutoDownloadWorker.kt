@@ -74,7 +74,7 @@ class AutoDownloadWorker(
         val deletedUrls = try { downloadManager.loadDeletedUrls().map(DownloadManager::recordingKey).toSet() } catch (e: Exception) { emptySet() }
         AppLogger.d(TAG, "Tombstone: ${deletedUrls.size} previously auto-deleted URL(s) will be skipped")
 
-        val enabledShows = SHOW_CHANNELS.flatMap { ch -> settings.enabledShows(ch).map { ch to it } }
+        val enabledShows = AUTO_CHANNELS.flatMap { ch -> settings.enabledShows(ch).map { ch to it } }
         if (enabledShows.isEmpty() && settings.enabledYouTubeChannels().isEmpty()) {
             AppLogger.d(TAG, "No shows enabled — skipping")
             return Result.success()

@@ -1,5 +1,7 @@
 package com.ta3.downloader.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -98,6 +100,7 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     val shown = LocalScreenShown.current
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
     val (onAir, now) = rememberOnAir(shown, warmAll = true)
+    LaunchedEffect(shown) { if (shown) com.ta3.downloader.TvGuide.warm() }
     LaunchedEffect(shown, signedIn) { if (shown && signedIn) vm.loadYtFeed(YtFeed.SUBSCRIPTIONS, freshMs = FOLLOWED_FRESH_MS) }
 
     val list = LocalScroll.current.list("nazivo")
@@ -112,6 +115,7 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
         LibraryTitle("Naživo", grid = state.gridView, onGrid = vm::setGridView, onSearch = { vm.goTo(Dest.SEARCH, SearchScope.LIVE) }, pages = Dest.NAZIVO, onPage = { vm.goTo(it) })
         LazyColumn(Modifier.fillMaxSize().cardsPage(cards), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
             val onStill = { key: String, address: String -> stills[key] = address }
+            item(key = "guide") { MoreRow(YtIcons.Calendar, "TV program") { vm.goTo(Dest.GUIDE) } }
             if (state.gridView) items(onAir.chunked(2), key = { row -> row.first().channel.key }) { row ->
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (c in row) Box(Modifier.weight(1f)) { LiveCard(c, now, cards, stills, onStill, compact = true) { Playback.playLive(context, c.channel) } }
@@ -217,7 +221,7 @@ internal fun HomeLiveCard(cards: PageCards, modifier: Modifier = Modifier) {
             val c = onAir[page % n]
             // a card's video view asks to be shown when it starts, and a pager answers that by moving a page on: not here
             Box(Modifier.bringIntoViewResponder(StayPut)) {
-                LiveCard(c, now, cards, stills, { key, address -> stills[key] = address }, plays = page == pager.settledPage) {
+                LiveCard(c, now, cards, stills, { key, address -> stills[key] = address }, plays = page == pager.settledPage, even = true) {
                     Playback.playLive(context, c.channel)
                 }
             }
@@ -267,7 +271,7 @@ private fun rememberLiveVideo(channel: LiveChannel, cards: PageCards, plays: Boo
  * it has got along its foot, under it the title on the same panel, then the channel with the times and what comes next.
  */
 @Composable
-internal fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, plays: Boolean = true, onPlay: () -> Unit) {
+internal fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<String, String>, onStill: (String, String) -> Unit, compact: Boolean = false, plays: Boolean = true, even: Boolean = false, onPlay: () -> Unit) {
     // ([plays] false: a page of Home's card that is only passing by, which shows its picture)
     val video = rememberLiveVideo(onAir.channel, cards, plays, onStill)
     val picture = pictureOf(onAir, stills)
@@ -275,7 +279,7 @@ internal fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<S
     Column(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else FEED_GAP).clickable(touch, GlassPress, onClick = onPlay)
         .then(if (video != null) Modifier.underFinger(cards, LiveTv.idOf(onAir.channel)) else Modifier)) {
         LivePicture(onAir, nowMs, cards, video, picture, compact, Modifier.zIndex(1f).fillMaxWidth().aspectRatio(16f / 9f))
-        LiveText(onAir, picture, compact)
+        LiveText(onAir, picture, compact, even = even)
     }
 }
 
@@ -301,9 +305,10 @@ private fun LivePicture(onAir: OnAir, nowMs: Long, cards: PageCards, video: com.
     }
 }
 
-/** What a live card says under its picture: the programme, the channel with the times, what comes next. [panel]: on Home's coloured panel. */
+/** What a live card says under its picture: the programme, the channel with the times, what comes next. [panel]: on Home's coloured panel.
+ * [even]: as tall as the most it can say, so that swiping from channel to channel moves nothing under the card. */
 @Composable
-private fun LiveText(onAir: OnAir, picture: String?, compact: Boolean, panel: Boolean = true, modifier: Modifier = Modifier) {
+private fun LiveText(onAir: OnAir, picture: String?, compact: Boolean, panel: Boolean = true, modifier: Modifier = Modifier, even: Boolean = false) {
     val now = onAir.now
     val next = onAir.next
     val channel = onAir.channel
@@ -325,17 +330,23 @@ private fun LiveText(onAir: OnAir, picture: String?, compact: Boolean, panel: Bo
                     fontSize = 12.sp, lineHeight = 15.sp, color = if (f.off) Yt.Light else Yt.Grey, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-        } else Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = if (panel) 15.3.dp else 4.dp)) {
-            Text(f.title, fontSize = 18.sp, lineHeight = 19.8.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
-            Spacer(Modifier.height(6.2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ChannelCircle(f.channel.logo, f.channel.label, null)
-                Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    MetaLine(f.meta)
-                    if (f.off) MetaLine("Nevysielame na internete", Yt.Light)
-                    else if (f.after != null) MetaLine(f.after)
-                }
-            }
+        } else Box(Modifier.fillMaxWidth()) {
+            if (even) WideText(f.copy(title = "Ág\nÁg", after = "Ág"), panel, Modifier.alpha(0f).clearAndSetSemantics {})
+            WideText(f, panel)
+        }
+    }
+}
+
+@Composable
+private fun WideText(f: Face, panel: Boolean, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = if (panel) 15.3.dp else 4.dp)) {
+    Text(f.title, fontSize = 18.sp, lineHeight = 19.8.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
+    Spacer(Modifier.height(6.2.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ChannelCircle(f.channel.logo, f.channel.label, null)
+        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            MetaLine(f.meta)
+            if (f.off) MetaLine("Nevysielame na internete", Yt.Light)
+            else if (f.after != null) MetaLine(f.after)
         }
     }
 }

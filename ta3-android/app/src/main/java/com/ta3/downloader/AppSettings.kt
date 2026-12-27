@@ -137,6 +137,16 @@ class AppSettings(context: Context) {
     val videoOnMobileEffective: Boolean
         get() = videoOnMobile && autoDownloadEnabled && autoDownloadVideo && !wifiOnlyDownload
 
+    /** Recordings of a show whose suggested cuts have been right are cut without asking. */
+    var autoCut: Boolean
+        get() = prefs.getBoolean("auto_cut", true)
+        set(v) = prefs.edit { putBoolean("auto_cut", v) }
+
+    /** The AI on the phone ([CutAi]) finds cuts the phone isn't sure of. */
+    var cutAi: Boolean
+        get() = prefs.getBoolean("cut_ai", false)
+        set(v) = prefs.edit { putBoolean("cut_ai", v) }
+
     /** An episode watched for a while (in a card, the large card or the player) is downloaded with its video, on Wi-Fi. */
     var scrollDownload: Boolean
         get() = prefs.getBoolean("scroll_download", true)

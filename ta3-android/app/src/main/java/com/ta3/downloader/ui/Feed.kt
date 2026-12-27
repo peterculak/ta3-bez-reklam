@@ -339,11 +339,15 @@ internal fun menuOf(episode: Episode, file: DownloadedFile?, active: ActiveDownl
     val save = ytSaveActions(remember(episode.url) { com.ta3.downloader.youTubeVideoId(episode.url) }, episode.title)
     return save + listOfNotNull(
         when {
-            running -> MenuAction(YtIcons.Close, "Zrušiť sťahovanie") { actions.onCancel(episode) }
+            running -> MenuAction(if (active?.note != null) YtIcons.Stop else YtIcons.Close, if (active?.note != null) "Zastaviť a uložiť" else "Zrušiť sťahovanie") { actions.onCancel(episode) }
             file == null || file.isCached() -> MenuAction(YtIcons.Download, "Stiahnuť") { actions.onDownload(episode) }
             else -> null
         },
-        MenuAction(YtIcons.Share, "Zdieľať") { actions.onShare(episode) },
+        file?.takeIf { com.ta3.downloader.Recordings.isRecording(it.episodeUrl) && active == null }?.let { f ->
+            MenuAction(YtIcons.Scissors, "Orezať") { CutActivity.open(context, f.episodeUrl) }
+        },
+        // a recording is nowhere but on this phone: it has no address to share
+        MenuAction(YtIcons.Share, "Zdieľať") { actions.onShare(episode) }.takeUnless { com.ta3.downloader.Recordings.isRecording(episode.url) },
         sub?.let {
             if (subscribed) MenuAction(YtIcons.BellOn, "Zrušiť odber relácie") { Subscriptions.set(context, it, false) }
             else MenuAction(YtIcons.Bell, "Odoberať reláciu") { Subscriptions.set(context, it, true) }

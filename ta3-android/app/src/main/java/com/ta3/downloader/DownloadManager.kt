@@ -201,6 +201,7 @@ class DownloadManager(private val context: Context) {
         const val ROOT_JOJ = "JOJ"
         const val ROOT_JOJ24 = "JOJ24"
         const val ROOT_YOUTUBE = "YouTube"
+        const val ROOT_RECORDINGS = "Nahrávky"
 
         private const val TAG = "DownloadManager"
         // YouTube DASH init segment / bogus Content-Length when range metadata is wrong
@@ -488,6 +489,8 @@ class DownloadManager(private val context: Context) {
             val registry = loadRegistryInternal().toMutableList()
             val entry = registry.find { it.episodeUrl == episodeUrl } ?: return@withLock
             deletePhysicalFile(entry.localPath)
+            Recordings.forgetFrame(context, episodeUrl)
+            Cuts.forget(episodeUrl)
             registry.remove(entry)
             saveRegistryInternal(registry)
             // The user removed it on purpose: the auto-downloader (which now also looks back over missed days)
@@ -704,7 +707,7 @@ class DownloadManager(private val context: Context) {
     suspend fun clearAllDownloads() = withContext(Dispatchers.IO) {
         registryMutex.withLock {
             val registry = loadRegistryInternal()
-            registry.forEach { deletePhysicalFile(it.localPath) }
+            registry.forEach { deletePhysicalFile(it.localPath); Cuts.forget(it.episodeUrl) }
             saveRegistryInternal(emptyList())
             savePendingDownloadsInternal(emptyList())
 
@@ -1367,6 +1370,71 @@ class DownloadManager(private val context: Context) {
             throw Exception("FFmpeg muxing failed: ${session.returnCode} - ${session.failStackTrace}")
         }
         finish(partFile(outFile), outFile)
+    }
+
+    /**
+     * Saves a recording of live TV ([Recordings]) from what was recorded: [picture] with the sound in it, or [sound] apart. By hand,
+     * so it is never cleaned up by itself: it can't be fetched again.
+     */
+    suspend fun saveRecording(episode: Episode, picture: File, sound: File?): DownloadedFile = withContext(Dispatchers.IO) {
+        val channel = Recordings.showOf(episode.showName)?.first
+        val dir = File(downloadsDir(), "$ROOT_RECORDINGS/${folderName(channel?.label ?: episode.showName)}").also { it.mkdirs() }
+        val name = "${safeFileTitle(episode.title).ifBlank { "zaznam" }}_${episode.date}_${episode.time.replace(":", "")}"
+        val outFile = generateSequence(1) { it + 1 }.map { File(dir, if (it == 1) "$name.mp4" else "${name}_$it.mp4") }.first { !it.exists() }
+        val inputs = listOfNotNull(picture, sound).joinToString(" ") { "-fflags +genpts+discardcorrupt -i \"${it.absolutePath}\"" }
+        // apart, the two keep their own clock: one can start a piece before the other
+        val clock = if (sound != null) "-copyts -avoid_negative_ts make_zero " else ""
+        val title = episode.title.replace("\"", "'")
+        val part = partFile(outFile)
+        val session = com.arthenica.ffmpegkit.FFmpegKit.execute(
+            "-y $inputs -map 0:v:0 -map ${if (sound == null) 0 else 1}:a:0? -c copy $clock-map_metadata -1 " +
+                "-metadata artist=\"${channel?.label.orEmpty()}\" -metadata title=\"${episode.date} ${episode.time} - $title\" " +
+                "-metadata date=\"${episode.date}T${episode.time}:00\" -movflags +faststart ${muxerFor(outFile)} \"${part.absolutePath}\""
+        )
+        if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
+            part.delete()
+            throw Exception("FFmpeg: ${session.returnCode} ${session.allLogsAsString?.takeLast(400)}")
+        }
+        finish(part, outFile)
+        notifyMediaStoreVideo(outFile)
+        val record = DownloadedFile(
+            episodeUrl = episode.url, title = episode.title, date = episode.date, showName = episode.showName, localPath = outFile.absolutePath,
+            fileSizeBytes = outFile.length(), source = "manual", time = episode.time, thumbnailUrl = episode.thumbnailUrl
+        )
+        registryMutex.withLock { saveRegistryInternal(listOf(record) + loadRegistryInternal().filter { it.episodeUrl != episode.url }) }
+        record
+    }
+
+    /** [whole] from [start] to [end] seconds, not encoded again, as a part file beside [place]. It begins at the picture before [start] that can stand alone. */
+    internal fun cutFile(whole: File, place: File, start: Double, end: Double): File {
+        val part = partFile(place)
+        val session = com.arthenica.ffmpegkit.FFmpegKit.execute(
+            "-y -ss $start -i \"${whole.absolutePath}\" -t ${end - start} -map 0:v:0 -map 0:a:0? -c copy -avoid_negative_ts make_zero -map_metadata 0 -movflags +faststart ${muxerFor(place)} \"${part.absolutePath}\""
+        )
+        if (!com.arthenica.ffmpegkit.ReturnCode.isSuccess(session.returnCode)) {
+            part.delete()
+            throw Exception("FFmpeg: ${session.returnCode} ${session.allLogsAsString?.takeLast(400)}")
+        }
+        return part
+    }
+
+    /**
+     * Puts [with] in the place of the file of [episodeUrl]; returns that place. The file that was there is moved to [aside], if given,
+     * and back again when this fails. All under the lock: the registry leaves out files that aren't there.
+     */
+    internal suspend fun replace(episodeUrl: String, with: File, aside: File? = null): File = withContext(Dispatchers.IO) {
+        registryMutex.withLock {
+            val registry = loadRegistryInternal()
+            val entry = registry.find { it.episodeUrl == episodeUrl } ?: throw Exception("Not in Stiahnuté")
+            val place = File(entry.localPath)
+            // [finish] throws an unplayable file away, and this one can be the only whole recording
+            if (!isPlayable(with)) throw Exception("Unreadable: ${with.name}")
+            if (aside != null && !place.renameTo(aside)) throw Exception("Could not move ${place.name} aside")
+            try { finish(with, place) } catch (e: Exception) { aside?.renameTo(place); throw e }
+            notifyMediaStoreVideo(place)
+            saveRegistryInternal(registry.map { if (it.episodeUrl == episodeUrl) it.copy(fileSizeBytes = place.length()) else it })
+            place
+        }
     }
 
     /**

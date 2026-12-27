@@ -155,7 +155,7 @@ fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier
 
 /** A row of Viac as YouTube's: 48 dp high, the icon 24 dp at 16 dp, the text at 54 dp. */
 @Composable
-private fun MoreRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) = Row(
+internal fun MoreRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().height(48.dp).clickable(onClick = onClick).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically
 ) {
     Icon(icon, null, tint = Yt.Light, modifier = Modifier.size(24.dp))

@@ -104,7 +104,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
-                BottomNav((state.vyFrom ?: state.dest).let { if (it == Dest.CHANNELS || it == Dest.NAZIVO) Dest.HOME else it }, state.activeDownloads.values) { dest ->
+                BottomNav((state.vyFrom ?: state.dest).let { if (it == Dest.CHANNELS || it == Dest.NAZIVO || it == Dest.GUIDE) Dest.HOME else it }, state.activeDownloads.values) { dest ->
                     if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
                     viewModel.goTo(dest)
                 }
@@ -298,6 +298,7 @@ private fun screenOf(st: UiState): Screen {
         page = when {
             st.dest == Dest.SEARCH -> st.searchScope.name
             st.dest == Dest.VY -> st.vyPage
+            st.dest == Dest.GUIDE -> st.programme?.key
             channel == Tab.JOJ -> st.jojSelectedShow?.id?.toString()
             channel == Tab.TA3_ARCHIVE -> st.ta3SelectedShow?.slug
             !st.showOpen -> if (channel == Tab.YOUTUBE) st.ytPage?.key else null
@@ -621,6 +622,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
             )
         }
         Dest.NAZIVO -> NazivoScreen(state, viewModel, pad)
+        Dest.GUIDE -> state.programme?.let { ProgrammePage(it, state, viewModel, pad) } ?: GuideScreen(state, viewModel, pad)
         Dest.SHORTS -> com.ta3.downloader.player.ShortsTab(state, viewModel)
         Dest.VY -> VyScreen(state, viewModel, pad)
         Dest.SEARCH -> SearchScreen(state, viewModel, pad, scope = state.searchScope)
@@ -777,6 +779,7 @@ fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mo
     val channels = remember(state.allYtChannels, joj24) { state.allYtChannels.filter { Joj24Scraper.handles(it) == joj24 } }
     LaunchedEffect(joj24, state.allYtChannels) { viewModel.ensureYtGroupSelection(joj24) }
     val channel = state.selectedYtChannel
+    val context = LocalContext.current
     ShowPage(
         listKey = "yt:${channel?.name}", showName = channel?.name ?: "", title = channel?.displayName ?: "",
         channel = if (joj24) "JOJ24" else "YouTube",
@@ -785,7 +788,10 @@ fun YouTubeTab(state: UiState, viewModel: MainViewModel, modifier: Modifier = Mo
         query = state.ytSearchQuery, onQuery = viewModel::setYtSearchQuery,
         onDownload = { viewModel.startDownload(it) }, onCancelDownload = { viewModel.cancelDownload(it) },
         modifier = modifier,
-        onBack = onBack, logo = channelLogo(if (joj24) Tab.JOJ24 else Tab.YOUTUBE, viewModel)
+        onBack = onBack, logo = channelLogo(if (joj24) Tab.JOJ24 else Tab.YOUTUBE, viewModel),
+        // JOJ24's shows have the bell of the other channels' shows: it is their switch in Nastavenia
+        subscribed = if (joj24 && channel != null) state.ytChannelEnabledMap[channel.name] ?: true else null,
+        onSubscribe = if (joj24 && channel != null) ({ com.ta3.downloader.Subscriptions.of(channel.name)?.let { com.ta3.downloader.Subscriptions.set(context, it, !com.ta3.downloader.Subscriptions.isSubscribed(context, it)) } }) else null
     )
 }
 
@@ -1141,7 +1147,7 @@ private fun DownloadsList(
                     SwipeToDelete(
                         open, onOpen = { onOpenRow(if (it) file.episodeUrl else null) },
                         onDelete = { moved = true; if (active != null) { onOpenRow(null); onCancel(active) } else onDelete(file) },
-                        label = if (active != null && active.status != DownloadStatus.FAILED) "Zrušiť" else "Vymazať",
+                        label = if (active?.note != null) "Zastaviť" else if (active != null && active.status != DownloadStatus.FAILED) "Zrušiť" else "Vymazať",
                         icon = if (active != null && active.status != DownloadStatus.FAILED) YtIcons.Close else Icons.Outlined.Delete
                     ) {
                         // the same card as on Home; one still coming has no file yet
@@ -1149,7 +1155,7 @@ private fun DownloadsList(
                         val face = remember(file) { cardFace(file.showName, file.title, channelLabel(file)) }
                         FeedCard(
                             episode, face.title, face.channel, face.logo,
-                            file.takeIf { active == null }, active, cards, actions, onLift = null
+                            file.takeIf { active == null }, active, cards, actions, meta = active?.note, onLift = null
                         ) { at, _ ->
                             when {
                                 open -> onOpenRow(null)

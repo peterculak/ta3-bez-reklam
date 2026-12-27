@@ -196,6 +196,7 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 VideoAudioButton(s.picture, {}, small = true)
                 PlayerDownloadButton(c, item, {})
+                RecordButton(item, {}, 41.dp)
                 val online = remember(item.mediaId, item.localConfiguration?.uri?.scheme) { Playback.downloadOf(item) }
                 if (online != null) GlassIcon(YtIcons.Share, "Zdieľať", size = 41.dp) { scope.launch { shareVideo(context, Playback.episodeOf(item)) } }
                 // YouTube's Save, right after share

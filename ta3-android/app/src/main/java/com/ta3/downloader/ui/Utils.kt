@@ -14,6 +14,7 @@ fun playUrl(context: Context, url: String, title: String, referer: String? = "ht
 fun channelLabel(showName: String): String = when {
     showName == "prehraj" -> "Prehraj.to"
     com.ta3.downloader.channelOf(showName) != null -> com.ta3.downloader.channelOf(showName)!!.let { "${it.label} • ${it.show(showName)!!.displayName}" }
+    com.ta3.downloader.Recordings.showOf(showName) != null -> com.ta3.downloader.Recordings.showOf(showName)!!.let { (channel, title) -> "${channel.label} • $title" }
     showName.startsWith("joj24") -> "JOJ24 • ${com.ta3.downloader.JOJ24_SHOWS.find { it.name == showName }?.displayName ?: showName}"
     else -> com.ta3.downloader.CustomChannelManager.known().find { it.name == showName }?.let { "YouTube • ${it.displayName}" } ?: showName
 }

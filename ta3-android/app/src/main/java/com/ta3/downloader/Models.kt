@@ -138,7 +138,9 @@ data class ActiveDownload(
     val failureSeen: Boolean = false,
     val startedAt: Long = System.currentTimeMillis(),
     /** The video of an episode that is downloaded as sound already: it has no row of its own, the sound stays in its place meanwhile. */
-    val upgrade: Boolean = false
+    val upgrade: Boolean = false,
+    /** What its row says instead of the percent: a recording's minutes. */
+    val note: String? = null
 ) {
     val running get() = status == DownloadStatus.RESOLVING || status == DownloadStatus.DOWNLOADING
 
@@ -539,6 +541,54 @@ object MarkizaShows {
         val name = line.substringBefore("\t").trim()
         if (!name.contains(":")) null
         else Show(name, line.substringAfter("\t", "").trim().ifEmpty { name.substringAfter(":") }, "${MarkizaScraper.BASE}/relacie")
+    }
+}
+
+/**
+ * JOJ shows the user subscribes to (the bell on a show's page), JOJ's version of [MarkizaShows]: kept as title and address. A show is
+ * known by its title ([Episode.showName] of its episodes); [known] has all the archive lists with free episodes ([JojShowCache]).
+ */
+object JojShows {
+    private const val PREFS = "joj_shows"
+    private const val KEY = "subscribed"
+
+    @Volatile private var app: android.content.Context? = null
+    @Volatile private var subscribed: List<Show>? = null
+    @Volatile private var archive: List<JojShow>? = null
+
+    @Synchronized
+    fun init(context: android.content.Context) {
+        if (subscribed != null) return
+        app = context.applicationContext
+        subscribed = parseShows(context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(KEY, "") ?: "")
+    }
+
+    fun subscribedShows(): List<Show> = subscribed ?: emptyList()
+    fun isSubscribed(name: String): Boolean = subscribedShows().any { it.name == name }
+
+    @Synchronized
+    fun setSubscribed(show: Show, on: Boolean) {
+        val cur = subscribedShows().filter { it.name != show.name } + if (on) listOf(show) else emptyList()
+        subscribed = cur
+        app?.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)?.edit()?.putString(KEY, serializeShows(cur))?.apply()
+    }
+
+    /** The archive's shows as last read; from the phone the first time. */
+    fun all(): List<JojShow> = archive ?: app?.let { JojShowCache.load(it)?.shows }.orEmpty().also { if (it.isNotEmpty()) archive = it }
+    fun remember(shows: List<JojShow>) { archive = shows }
+    fun known(name: String): Show? = all().find { it.title == name }?.let(::showOf)
+
+    fun showOf(show: JojShow) = Show(show.title, show.title, show.url)
+    internal fun pageOf(show: Show) = JojShow(id = show.url.trimEnd('/').substringAfterLast('/'), title = show.name, url = show.url)
+
+    /** Those that get new episodes, by [TvSubscriptions.bare] title: from the pages kept on the phone ([JojPages]). Reads files. */
+    fun current(context: android.content.Context, today: java.time.LocalDate): Map<String, String> =
+        all().filter { TvSubscriptions.alive(JojPages.of(context, it).episodes, today) }.associate { TvSubscriptions.bare(it.title) to it.title }
+
+    internal fun serializeShows(shows: List<Show>): String = shows.joinToString("\n") { "${it.name}\t${it.url}" }
+    internal fun parseShows(text: String): List<Show> = text.lines().mapNotNull { line ->
+        val name = line.substringBefore("\t").trim(); val url = line.substringAfter("\t", "").trim()
+        if (name.isEmpty() || url.isEmpty()) null else Show(name, name, url)
     }
 }
 

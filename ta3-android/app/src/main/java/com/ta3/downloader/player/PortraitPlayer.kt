@@ -719,6 +719,7 @@ internal fun PortraitPlayer(
                     TvButton(c.currentMediaItem, touch)
                     PlayerSubscribeButton(c.currentMediaItem, touch)
                     PlayerDownloadButton(c, c.currentMediaItem, touch)
+                    RecordButton(c.currentMediaItem, touch)
                 }
                 IconButton(onClick = { touch(); onFullscreen(true) }, modifier = Modifier.size(48.dp)) {
                     // two arrows to the corners on a dark disc, as YouTube's

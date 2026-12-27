@@ -20,9 +20,16 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         Ta3Shows.init(this)
         StvrShows.init(this)
         MarkizaShows.init(this)
+        JojShows.init(this)
+        Thread { JojShows.all() }.start()   // a bell asks for them on the main thread
         MarkizaProgramme.init(this)
         MarkizaScraper.init(this)
         TvGuide.init(this)
+        TvSubscriptions.init(this)
+        Cuts.init(this)
+        CutAi.init(this)
+        PlanWorker.sync(this)
+        CoroutineScope(Dispatchers.IO).launch { Timers.run(this@TA3App) }
         StvScraper.init(this)
         CloudflareFetcher.init(this)
         CoroutineScope(Dispatchers.IO).launch { Cfsolve.init(this@TA3App) }

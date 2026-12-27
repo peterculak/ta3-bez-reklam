@@ -19,7 +19,7 @@ class MarkizaProgramme(
     data class Airing(val channel: String, val start: String)
 
     /** One programme of a channel: [start] and [end] in epoch milliseconds, [image] as the site gives it (small), or null. */
-    data class Slot(val channel: String, val title: String, val start: Long, val end: Long, val image: String?)
+    data class Slot(val channel: String, val title: String, val start: Long, val end: Long, val image: String?, val about: String? = null)
 
     /**
      * [episodes] (with the bare titles of their shows) with their channels and times. One that was on two channels is
@@ -165,12 +165,13 @@ class MarkizaProgramme(
         }
 
         private fun slotOf(r: com.google.gson.stream.JsonReader, channel: String): Slot? {
-            var title = ""; var image: String? = null; var start: Long? = null; var end: Long? = null
+            var title = ""; var image: String? = null; var about: String? = null; var start: Long? = null; var end: Long? = null
             fun time(s: String) = runCatching { OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrNull()
             r.beginObject()
             while (r.hasNext()) when (r.nextName()) {
                 "title" -> title = r.nextString()
                 "image" -> if (r.peek() == com.google.gson.stream.JsonToken.NULL) r.nextNull() else image = r.nextString()
+                "description" -> if (r.peek() == com.google.gson.stream.JsonToken.NULL) r.nextNull() else about = r.nextString()
                 "start_at" -> start = time(r.nextString())
                 "end_at" -> end = time(r.nextString())
                 else -> r.skipValue()
@@ -178,7 +179,7 @@ class MarkizaProgramme(
             r.endObject()
             val s = start ?: return null
             val e = end ?: return null
-            return if (title.isBlank() || e <= s) null else Slot(channel, title.trim(), s, e, image?.takeIf { it.isNotBlank() })
+            return if (title.isBlank() || e <= s) null else Slot(channel, title.trim(), s, e, image?.takeIf { it.isNotBlank() }, about)
         }
 
         internal fun fromText(text: String) = MarkizaProgramme(text.lines().filter { it.isNotBlank() }.associate { line ->

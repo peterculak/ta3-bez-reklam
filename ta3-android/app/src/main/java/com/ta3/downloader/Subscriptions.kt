@@ -31,15 +31,15 @@ object Subscriptions {
     /**
      * What subscribing to the show the episode name [showName] carries would mean, or null when there is no bell for
      * it: TA3's and STVR's archive shows and legacy picks, and the Markíza channels' shows; nothing for .týždeň,
-     * YouTube, JOJ or Prehraj.to. A TA3 show only when its title is known (subscribed, or seen in the archive).
+     * YouTube or Prehraj.to. JOJ's shows go by their titles, JOJ24's by their names among the YouTube channels. A TA3 show only when its title is known (subscribed, or seen in the archive).
      */
     fun of(showName: String): Subscribable? {
         if (showName.isBlank()) return null
-        val channel = channelOf(showName) ?: return null
+        val channel = channelOf(showName) ?: listOf(JojChannel, Joj24Channel).find { it.show(showName) != null } ?: return null
         val show = channel.show(showName) ?: return null
         return when (channel) {
             is MarkizaChannel, is StvrChannel -> Subscribable(channel, show, (channel as? StvrChannel)?.legacyFor(show.displayName))
-            Ta3Channel -> Subscribable(channel, show, null)
+            Ta3Channel, JojChannel, Joj24Channel -> Subscribable(channel, show, null)
             else -> null
         }
     }
@@ -51,6 +51,8 @@ object Subscriptions {
             is MarkizaChannel -> MarkizaShows.isSubscribed(sub.show.name)
             is StvrChannel -> StvrShows.isSubscribed(sub.show.name)
             Ta3Channel -> Ta3Shows.isSubscribed(sub.show.name)
+            JojChannel -> JojShows.isSubscribed(sub.show.name)
+            Joj24Channel -> AppSettings(context).isShowEnabled(sub.name)
             else -> false
         }
 
@@ -68,10 +70,13 @@ object Subscriptions {
                 is MarkizaChannel -> MarkizaShows.setSubscribed(sub.show, on)
                 is StvrChannel -> StvrShows.setSubscribed(sub.show, on)
                 Ta3Channel -> Ta3Shows.setSubscribed(sub.show, on)
+                JojChannel -> JojShows.setSubscribed(sub.show, on)
+                Joj24Channel -> Unit   // its switch is all there is
                 else -> return
             }
             settings.setShowEnabled(sub.name, on)
         }
+        if (!on) TvSubscriptions.unfollowed(sub.name)
         changed.value = changed.value + 1
     }
 }
