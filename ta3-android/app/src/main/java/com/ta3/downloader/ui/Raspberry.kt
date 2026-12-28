@@ -1,5 +1,13 @@
 package com.ta3.downloader.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.CheckCircle
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -314,6 +322,15 @@ private fun PiFilmCard(f: PiLink.Film, cards: PageCards, modifier: Modifier, onP
     }
 }
 
+/** Paired: felt, as one looks at the TV. */
+private fun buzz(context: Context) {
+    val v = context.getSystemService(android.os.Vibrator::class.java) ?: return
+    v.vibrate(
+        if (android.os.Build.VERSION.SDK_INT >= 29) android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_DOUBLE_CLICK)
+        else android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE)
+    )
+}
+
 /** Nastavenia's card: pairs the Pi with the code on the TV, or forgets it. */
 @Composable
 fun RaspberryCard() {
@@ -325,6 +342,20 @@ fun RaspberryCard() {
     var waiting by remember { mutableStateOf<Job?>(null) }
     var said by remember { mutableStateOf<String?>(null) }
     val problem = watchPi()
+    var ask by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text("Odpojiť od Raspberry?") },
+        text = { Text("Tento telefón už nebude môcť posielať filmy na Raspberry. Stiahnuté filmy tam zostanú. Znova ho pripojíte kódom z televízora.") },
+        confirmButton = { TextButton(onClick = {
+            ask = false; leaving = true
+            scope.launch {
+                said = try { if (PiLink.leave(context)) "Odpojené." else "Odpojené, ale Raspberry neodpovedalo. Odoberte telefón aj na televízore v Nastaveniach." } finally { leaving = false }
+            }
+        }) { Text("Odpojiť", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("Nechať") } }
+    )
 
     fun scan() {
         said = null
@@ -334,7 +365,7 @@ fun RaspberryCard() {
                 val code = PiLink.parseCode(b.rawValue.orEmpty())
                 if (code == null) { said = "Toto nie je kód z televízora."; return@addOnSuccessListener }
                 waiting = scope.launch {
-                    said = try { PiLink.pair(context, code); null }
+                    said = try { PiLink.pair(context, code); buzz(context); null }
                     catch (e: CancellationException) { throw e }
                     catch (e: Exception) { (e as? PiLink.PiException)?.message ?: "Nepodarilo sa pripojiť." }
                     finally { waiting = null }
@@ -347,24 +378,42 @@ fun RaspberryCard() {
         Text("RASPBERRY", Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-            Text(if (paired == null) "Sťahovať filmy na Raspberry" else "Raspberry je pripojené",
-                color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Text(
-                when {
-                    waiting != null -> "Potvrďte tento telefón na televízore…"
+            // the mark and the words change in their places; the card grows or shrinks smoothly
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AnimatedContent(
+                    if (waiting != null) 1 else if (paired != null) 2 else 0, Modifier.size(28.dp), contentAlignment = Alignment.Center, label = "raspberry",
+                    transitionSpec = { (Motion.fadeIn + scaleIn(spring(dampingRatio = 0.5f, stiffness = 400f), initialScale = 0.4f)) togetherWith Motion.fadeOut using null }
+                ) { at ->
+                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                        when (at) {
+                            1 -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                            2 -> Icon(Icons.Filled.CheckCircle, null, Modifier.size(28.dp), tint = Color(0xFF2FB457))
+                            else -> Icon(Icons.Outlined.Tv, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Crossfade(paired != null, animationSpec = Motion.change(), label = "raspberry title") { on ->
+                    Text(if (on) "Raspberry je pripojené" else "Sťahovať filmy na Raspberry",
+                        color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                }
+            }
+            val words = when {
+                    waiting != null -> "Pripájam…"
                     said != null -> said!!
                     paired == null -> "Filmy z Prehraj.to sa stiahnu doma na disk a pozriete si ich na televízore. Na televízore otvorte Nastavenia → Pridať telefón na sťahovanie a naskenujte kód."
                     problem != null -> problem
                     else -> (disk?.let { filmsCount(it) + ". " } ?: "") + "Mimo domu musí byť zapnutý Tailscale."
-                },
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp)
-            )
+                }
+            AnimatedContent(words, Modifier.fillMaxWidth().padding(top = 4.dp, end = 8.dp), label = "raspberry words",
+                transitionSpec = { Motion.fadeIn togetherWith Motion.fadeOut using SizeTransform { _, _ -> Motion.move() } }) { t ->
+                Text(t, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 if (waiting != null) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     TextButton(onClick = { waiting?.cancel(); waiting = null }) { Text("Zrušiť", fontWeight = FontWeight.Bold) }
                 } else if (paired == null) TextButton(onClick = ::scan) { Text("Naskenovať kód", fontWeight = FontWeight.Bold) }
-                else TextButton(onClick = { PiLink.forget(context); said = "Odpojené. Na televízore telefón odoberte v Nastaveniach." }) { Text("Odpojiť", fontWeight = FontWeight.Bold) }
+                else TextButton(enabled = !leaving, onClick = { ask = true }) { Text("Odpojiť", fontWeight = FontWeight.Bold) }
             }
         }
     }

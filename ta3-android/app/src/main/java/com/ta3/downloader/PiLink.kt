@@ -137,7 +137,14 @@ object PiLink {
         _paired.value = p
     }
 
-    /** Forgets the Pi here; on the TV the phone is taken off in Nastavenia. */
+    /** Disconnects on both sides. False: the Pi didn't answer, so the TV still has this phone on its list. */
+    suspend fun leave(context: Context): Boolean {
+        val told = try { ask(context, "POST", "/phones/leave", JsonObject()); true } catch (e: PiException) { e.removed }
+        forget(context)
+        return told
+    }
+
+    /** Forgets the Pi, here only ([leave] tells it). */
     @Synchronized
     fun forget(context: Context) {
         file(context).delete()
@@ -147,7 +154,7 @@ object PiLink {
 
     private fun randomHex(bytes: Int) = hex(ByteArray(bytes).also { SecureRandom().nextBytes(it) })
 
-    /** Asks with the scanned [code] and waits until the user answers on the TV. */
+    /** Sends the scanned [code]: having read it is enough, and the TV shows it at the same moment. */
     suspend fun pair(context: Context, code: Code) {
         val phone = randomHex(8)
         val name = LanShare.name(context)
@@ -158,14 +165,14 @@ object PiLink {
         val until = System.currentTimeMillis() + 5 * 60_000
         while (System.currentTimeMillis() < until) {
             val (status, text) = try { send(Request.Builder().url("http://$base/pair").post(body.toRequestBody(TEXT)).build()) }
-            catch (e: IOException) { delay(1500); continue }
+            catch (e: IOException) { delay(500); continue }
             if (status == 401) throw PiException("Kód už neplatí. Zobrazte na televízore nový.")
             if (status != 200) throw PiException("Raspberry odmietlo spojenie ($status).")
             when (JsonParser.parseString(text).asJsonObject["status"]?.asString) {
                 "ok" -> { save(context, Pairing(phone, key, code.lan, code.vpn)); AppLogger.i(TAG, "paired"); return }
                 "declined" -> throw PiException("Na televízore ste telefón odmietli.")
             }
-            delay(1500)
+            delay(500)   // a Raspberry from before this waits for an answer on the TV
         }
         throw PiException("Na televízore nikto neodpovedal.")
     }
@@ -241,7 +248,11 @@ object PiLink {
             AppLogger.w(TAG, "$method $target: $status $reason")
             throw when {
                 status == 401 && reason == "clock" -> PiException("Telefón a Raspberry majú rozdielny čas. Zapnite v telefóne automatický čas.")
-                status == 401 -> PiException("Televízor už tento telefón nepozná. Pripojte ho znova v Nastaveniach.", removed = true)
+                status == 401 -> {
+                    // taken off on the TV: the key is of no use any more
+                    if (reason == "pair" && load(context)?.key == p.key) forget(context)
+                    PiException("Televízor už tento telefón nepozná. Pripojte ho znova v Nastaveniach.", removed = true)
+                }
                 else -> PiException(reason ?: "Raspberry odpovedalo chybou $status.")
             }
         }
