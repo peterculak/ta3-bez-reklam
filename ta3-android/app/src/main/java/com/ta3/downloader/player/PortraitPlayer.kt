@@ -422,6 +422,7 @@ internal fun PortraitPlayer(
     val onPage = mini?.open != false   // else nothing but the small picture takes touches
     // live TV: a swipe across the picture changes the channel (not in the corner, nor floating over other apps)
     val channels = rememberChannelSwipe(c, live)
+    val captions = rememberCaptions(c)
     val swipe = channels?.takeIf { onPage && !floating }
     val playingChannel = { com.ta3.downloader.LiveTv.channelOf(c.currentMediaItem?.mediaId) }
     // the page was left with nothing to float: it fades out whole, its controls with it
@@ -600,6 +601,11 @@ internal fun PortraitPlayer(
                 if (said == "Iba zvuk") YtIcons.Sound else null, said,
                 Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = if (small() > 0f) 0f else saying * (1f - controls) }
             )
+            // above the time and the buttons while they are on the picture (in cinema mode they are under it), and the still picture's label
+            if (onPage && !floating) CaptionText(
+                captions, large = false, up = if (controlsVisible && !focused) 21.5.dp else if (still != null) 16.dp else 0.dp,
+                Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = if (small() > 0f) 0f else 1f }
+            )
             if (onPage) BoxWithConstraints(Modifier.fillMaxSize()) {
                 val half = constraints.maxWidth / 2f
                 Box(
@@ -650,6 +656,7 @@ internal fun PortraitPlayer(
                 // none where there is nothing to close: Stiahnuté is a tab, not a screen over the app
                 if (onClose != null) IconButton(onClick = { onClose(); if (embedded && focused) glide(false) }) { Icon(if (mini != null && !focused) YtIcons.Down else YtIcons.Close, if (mini != null && !focused) "Zmenšiť" else "Zavrieť", tint = Color.White) }
                 Spacer(Modifier.weight(1f))
+                CaptionButton(captions, touch)
                 if (!acts) VideoAudioButton(picture, touch)
                 val speed = c.playbackParameters.speed
                 if (!live) TextButton(onClick = {

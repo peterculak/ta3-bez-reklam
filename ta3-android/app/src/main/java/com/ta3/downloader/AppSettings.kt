@@ -26,6 +26,11 @@ class AppSettings(context: Context) {
     fun lastQuickDurationMs(feedKey: String): Long = prefs.getLong("last_quick_duration_ms_$feedKey", 0L)
     fun setLastQuickDurationMs(feedKey: String, ms: Long) = prefs.edit { putLong("last_quick_duration_ms_$feedKey", ms) }
 
+    /** Subtitles were turned on in the player ([com.ta3.downloader.player.CaptionSwitch]). */
+    var subtitles: Boolean
+        get() = prefs.getBoolean("subtitles", false)
+        set(v) = prefs.edit { putBoolean("subtitles", v) }
+
     // ─── Per-show enable/disable ────────────────────────────────────────────────
 
     /** Returns whether a given show is enabled for auto-download. Default: true. */

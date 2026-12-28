@@ -872,6 +872,7 @@ class DownloadManager(private val context: Context) {
             rememberNoVideo(episode.url)
             return@withLock sound!!
         }
+        Subtitles.keep(context, episode.url)
         if (isSound(file)) file else retireSoundCopies(before, file)
     }
 

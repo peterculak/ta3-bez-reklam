@@ -325,6 +325,7 @@ private fun VideoArea(
     }
     LaunchedEffect(panelOpen) { if (panelOpen) controlsVisible = false }
 
+    val captions = rememberCaptions(c)
     // live TV: a swipe across the picture changes the channel
     val channels = rememberChannelSwipe(c, live)
     val playingChannel = { com.ta3.downloader.LiveTv.channelOf(c.currentMediaItem?.mediaId) }
@@ -364,6 +365,8 @@ private fun VideoArea(
         OnlinePictureView(picture)
         SwipeFaces(channels, playingChannel(), big = true)
         TvLabel(Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+        // above the time and the seek bar while they show
+        if (!pip.floating) CaptionText(captions, large = true, up = if (controlsVisible) 40.dp else 0.dp, Modifier.align(Alignment.BottomCenter))
         // Tap shows/hides the controls; double tap on the right/left half skips 10 s forward/back; swipe up opens
         // the episodes (full screen)
         val swipeUp by androidx.compose.runtime.rememberUpdatedState(onPanel)
@@ -410,6 +413,7 @@ private fun VideoArea(
                 ) {
                     IconButton(onClick = onClose) { Icon(YtIcons.Close, "Zavrieť", tint = Color.White) }
                     Spacer(Modifier.weight(1f))
+                    CaptionButton(captions, touch)
                     VideoAudioButton(picture, touch)
                     val speed = c.playbackParameters.speed
                     if (!live) TextButton(onClick = {
