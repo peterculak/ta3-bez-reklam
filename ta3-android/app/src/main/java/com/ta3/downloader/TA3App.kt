@@ -36,6 +36,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         CoroutineScope(Dispatchers.IO).launch { Cfsolve.init(this@TA3App) }
         com.ta3.downloader.player.OnlineVideo.start(this)
         com.ta3.downloader.ui.HomeSections.start(this)
+        com.ta3.downloader.ui.LiveProgressSettings.start(this)
         Thread { StaleTempCleaner.run(this); com.ta3.downloader.player.TvVideos.clear(this) }.start()
         Thread { CustomChannelManager.handOver() }.start()
         AppLogger.isEnabled = AppSettings(this).loggingEnabled

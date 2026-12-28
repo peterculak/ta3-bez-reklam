@@ -623,6 +623,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         openSettings()
     }
 
+    /** Nastavenia at the progress on the locked screen; back returns to the page this was asked from. */
+    fun openLiveSettings() {
+        com.ta3.downloader.ui.LiveProgressSettings.reveal = true
+        openSettings()
+    }
+
     /** Nastavenia; back returns to the page they were opened from. */
     fun openSettings() {
         val from = _state.value.dest
@@ -872,6 +878,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (file == null) android.widget.Toast.makeText(context, "Súbor sa nenašiel", android.widget.Toast.LENGTH_SHORT).show()
             else openDownloaded(context, file)
         }
+    }
+
+    /** Stiahnuté, with everything in the phone or with the films on the Raspberry Pi. */
+    fun openDownloads(raspberry: Boolean) {
+        setDownloadsChannel(if (raspberry) com.ta3.downloader.ui.RASPBERRY_LABEL else null)
+        if (_state.value.dest != Dest.DOWNLOADED || com.ta3.downloader.player.PlayerPage.open || com.ta3.downloader.player.ShortsPage.open) goTo(Dest.DOWNLOADED)
     }
 
     fun setDownloadsChannel(channel: String?) = _state.update { it.copy(downloadsChannel = channel) }

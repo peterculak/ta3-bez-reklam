@@ -145,6 +145,7 @@ class PlayerActivity : PipActivity() {
                     else if (landscape) wasLandscape = true
                     else if (wasLandscape && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) finish()
                 }
+                com.ta3.downloader.ui.PiChoiceHost()
                 controller?.let { c ->
                     PlayerScreen(
                         c,

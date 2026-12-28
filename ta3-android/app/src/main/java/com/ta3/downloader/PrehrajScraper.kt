@@ -357,7 +357,11 @@ object PrehrajScraper {
      * ([PrehrajPick]: the episode's [code] "S01E03" in the name, its [minutes], dubbing, quality) and plays the best
      * one that resolves.
      */
-    suspend fun resolveEpisode(queries: List<String>, code: String, minutes: Int = 0): String {
+    suspend fun resolveEpisode(queries: List<String>, code: String, minutes: Int = 0): String =
+        resolveFirst(episodePages(queries, code, minutes))
+
+    /** The pages of an episode's files, best first. */
+    suspend fun episodePages(queries: List<String>, code: String, minutes: Int = 0): List<String> {
         val m = Regex("""S(\d+)E(\d+)""").find(code)
         val season = m?.groupValues?.get(1)?.toInt() ?: 0
         val episode = m?.groupValues?.get(2)?.toInt() ?: 0
@@ -366,7 +370,7 @@ object PrehrajScraper {
         for (q in queries) {
             val ranked = PrehrajPick.rank(search(q), PrehrajPick.Wanted(titles, season = season, episode = episode, minutes = minutes))
             if (ranked.isEmpty()) continue
-            return resolveFirst(ranked.map { it.pageUrl })
+            return ranked.map { it.pageUrl }
         }
         throw Exception("No file found for $code")
     }

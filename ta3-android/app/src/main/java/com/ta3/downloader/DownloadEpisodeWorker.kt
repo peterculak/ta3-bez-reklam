@@ -30,7 +30,14 @@ class DownloadEpisodeWorker(
 
         AppLogger.i(TAG, "UI download START: $title (id=$id, attempt=$runAttemptCount, network=${NetworkLogger.describe(applicationContext)})")
         
-        val tray = trayWatch("Downloading: $title")
+        val eta = LiveProgress.Eta()
+        LiveProgress.owned += episodeUrl
+        val tray = trayWatch("Sťahuje sa: $title", LiveProgress.idOf(episodeUrl)) {
+            DownloadStateTracker.activeDownloads.value[episodeUrl]?.takeIf { it.running }?.let {
+                val p = it.progress.takeIf { p -> p > 0f }
+                LiveProgress.Bar(title, p, LiveProgress.text("V telefóne", p, p?.let { v -> eta.minutes(v, System.currentTimeMillis()) }))
+            }
+        }
 
         val source = inputData.getString(KEY_SOURCE) ?: "manual"
         val directUrl = inputData.getString(KEY_DIRECT_URL)
@@ -97,6 +104,7 @@ class DownloadEpisodeWorker(
             Result.failure(workDataOf(KEY_STATUS to "failed", KEY_ERROR to (e.message ?: "Unknown error"), KEY_TITLE to title))
         } finally {
             tray.cancel()
+            LiveProgress.owned -= episodeUrl
         }
     }
 

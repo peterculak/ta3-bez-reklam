@@ -45,6 +45,7 @@ class MainActivity : PipActivity() {
         super.onResume()
         AppVisible.isVisible = true
         NotificationManagerCompat.from(this).cancel(NotificationHelper.NOTIF_ID_FOREGROUND)
+        LiveProgress.hide(this)
     }
 
     override fun onPause() {
@@ -126,7 +127,7 @@ class MainActivity : PipActivity() {
             AutoDownloadWorker.runNow(this)
         }
 
-        if (savedInstanceState == null || intent?.action !in setOf(ACTION_OPEN_PLAYER, ACTION_UPDATE, ACTION_OPEN_DOWNLOAD)) handleIntent(intent)
+        if (savedInstanceState == null || intent?.action !in setOf(ACTION_OPEN_PLAYER, ACTION_UPDATE, ACTION_OPEN_DOWNLOAD, ACTION_OPEN_RASPBERRY, ACTION_OPEN_DOWNLOADS)) handleIntent(intent)
 
         val frame = PipFrame(this, this).apply {
             addView(ComposeView(context).apply {
@@ -134,6 +135,7 @@ class MainActivity : PipActivity() {
                     TA3Theme {
                         DownloaderApp(viewModel = viewModel)
                         com.ta3.downloader.ui.LanAskDialog()
+                        com.ta3.downloader.ui.PiChoiceHost()
                     }
                 }
             })
@@ -169,6 +171,10 @@ class MainActivity : PipActivity() {
         const val ACTION_UPDATE = "com.ta3.downloader.UPDATE"
         /** A video tapped on a home screen widget: opens its page over Stiahnuté. */
         const val ACTION_OPEN_DOWNLOAD = "com.ta3.downloader.OPEN_DOWNLOAD"
+        /** A download's live bar: opens Stiahnuté. */
+        const val ACTION_OPEN_DOWNLOADS = "com.ta3.downloader.OPEN_DOWNLOADS"
+        /** The "film is on the Raspberry Pi" notification: opens those films. */
+        const val ACTION_OPEN_RASPBERRY = "com.ta3.downloader.OPEN_RASPBERRY"
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -185,6 +191,10 @@ class MainActivity : PipActivity() {
         }
         if (intent?.action == ACTION_OPEN_PLAYER) {
             viewModel.openPlayer()
+            return
+        }
+        if (intent?.action == ACTION_OPEN_RASPBERRY || intent?.action == ACTION_OPEN_DOWNLOADS) {
+            viewModel.openDownloads(raspberry = intent.action == ACTION_OPEN_RASPBERRY)
             return
         }
         if (intent?.action == ACTION_OPEN_DOWNLOAD) {

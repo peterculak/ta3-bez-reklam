@@ -142,7 +142,8 @@ fun DownloaderApp(viewModel: MainViewModel) {
                     com.ta3.downloader.player.CardPreview.takeover == null,
                 updates = state.dest != Dest.SETTINGS,
                 onHome = state.dest == Dest.HOME,
-                onSettings = viewModel::openPreviewSettings, onHomeSettings = viewModel::openHomeSettings
+                onSettings = viewModel::openPreviewSettings, onHomeSettings = viewModel::openHomeSettings,
+                downloading = state.activeDownloads.values.any { it.running && it.listed }, onLiveSettings = viewModel::openLiveSettings
             )
         }
 
@@ -998,6 +999,7 @@ fun DownloadsTab(
     val allSorted = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles.filter { !it.isCached() }) }
     // what watching saved is not a download: it has its own pill
     val cachedSorted = remember(state.downloadedFiles) { sortByBroadcast(state.downloadedFiles.filter { it.isCached() }) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
     // channel filter: one pill per channel that has downloads, most downloads first
     val channelOf = { f: DownloadedFile -> channelLabel(f).substringBefore(" • ") }
     // each look at the page starts with everything in its place by date
@@ -1007,13 +1009,15 @@ fun DownloadsTab(
     look.shown = shown
     val order = remember(look.count) { DownloadRows() }
     val allRows = remember(allSorted, state.activeDownloads, order) { order.of(allSorted, state.activeDownloads) }
-    val channels = remember(allSorted, allRows.size, cachedSorted.isNotEmpty()) { allRows.map { it.file }.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } + listOfNotNull(CACHED_LABEL.takeIf { cachedSorted.isNotEmpty() }) }
+    remember { com.ta3.downloader.PiLink.load(appContext) }
+    val hasPi = com.ta3.downloader.PiLink.paired.collectAsState().value != null
+    val channels = remember(allSorted, allRows.size, cachedSorted.isNotEmpty(), hasPi) { listOfNotNull(RASPBERRY_LABEL.takeIf { hasPi }) + allRows.map { it.file }.groupingBy(channelOf).eachCount().entries.sortedByDescending { it.value }.map { it.key } + listOfNotNull(CACHED_LABEL.takeIf { cachedSorted.isNotEmpty() }) }
     val channel = state.downloadsChannel?.takeIf { it in channels }
     val sortedDownloads = remember(allSorted, cachedSorted, channel) { when (channel) { null -> allSorted; CACHED_LABEL -> cachedSorted; else -> allSorted.filter { channelOf(it) == channel } } }
     val rows = remember(allRows, cachedSorted, channel) { when (channel) { null -> allRows; CACHED_LABEL -> cachedSorted.map { DownloadRow(it, null) }; else -> allRows.filter { channelOf(it.file) == channel } } }
     val context = androidx.compose.ui.platform.LocalContext.current
     val bottomBar = LocalBottomBar.current
-    if (allRows.isEmpty() && cachedSorted.isEmpty()) {
+    if (allRows.isEmpty() && cachedSorted.isEmpty() && !hasPi) {
         LibraryTitle("Stiahnuté", onSearch = onSearch, pages = Dest.DOWNLOADED, onPage = onPage)
         if (!storageGranted) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { StorageAccessCard() }
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1034,7 +1038,7 @@ fun DownloadsTab(
     val chips: @Composable () -> Unit = {
         val pills = rememberPills()
         // Home's pills: the same row, the same glass
-        if (channels.size > 1 || cachedSorted.isNotEmpty()) LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (channels.size > 1 || cachedSorted.isNotEmpty() || hasPi) LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             item { Pill("Všetko", channel == null, { onChannel(null) }, pills, glass = true) }
             items(channels) { c -> Pill(c, channel == c, { onChannel(c) }, pills, glass = true) }
         }
@@ -1066,7 +1070,8 @@ fun DownloadsTab(
     LaunchedEffect(channel) { lift.animateTo(0f, Motion.move()) }
     TabRunsToTop(Dest.DOWNLOADED, listState, { lift.animateTo(0f, Motion.move()) })
     Box(modifier.fillMaxSize().nestedScroll(headerMoves)) {
-        DownloadsList(rows, nowPlaying?.id?.takeIf { it in inList }, sortedDownloads.size, channel, look.count, listState,
+        if (channel == RASPBERRY_LABEL) PiFilmsList(LocalScroll.current.list("downloads:raspberry"), PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 32.dp))
+        else DownloadsList(rows, nowPlaying?.id?.takeIf { it in inList }, sortedDownloads.size, channel, look.count, listState,
             PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 32.dp),
             cards, actions, openRow, onOpenRow,
             tip = {

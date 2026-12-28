@@ -75,8 +75,10 @@ fun SettingsTab(
         items.add(SettingsRow.Static("app_update"))
         items.add(SettingsRow.Static("home_sections"))
         items.add(SettingsRow.Static("system_settings"))
+        items.add(SettingsRow.Static("live_progress"))
         items.add(SettingsRow.Static("online_video"))
         items.add(SettingsRow.Static("cut"))
+        items.add(SettingsRow.Static("raspberry"))
         items.add(SettingsRow.Static("lan_share"))
         items.add(SettingsRow.Static("storage_access"))
         items.add(SettingsRow.Static("storage_settings"))
@@ -143,7 +145,7 @@ fun SettingsTab(
 
     val lazyListState = LocalScroll.current.list("settings")
     val shown = LocalScreenShown.current
-    val reveal = if (com.ta3.downloader.player.OnlineVideo.reveal) "online_video" else if (HomeSections.reveal) "home_sections" else null
+    val reveal = if (com.ta3.downloader.player.OnlineVideo.reveal) "online_video" else if (HomeSections.reveal) "home_sections" else if (LiveProgressSettings.reveal) "live_progress" else null
     LaunchedEffect(reveal) {
         if (reveal == null) return@LaunchedEffect
         val at = list.indexOfFirst { it.rowKey == reveal }
@@ -549,7 +551,9 @@ fun RenderStaticSection(
         "app_update" -> UpdateCard()
         "home_sections" -> HomeSections.SettingsCard(channelsOf(state))
         "online_video" -> com.ta3.downloader.player.OnlineVideo.SettingsCard()
+        "live_progress" -> LiveProgressSettings.SettingsCard()
         "cut" -> CutCard()
+        "raspberry" -> RaspberryCard()
         "lan_share" -> LanShareCard()
         "storage_access" -> StorageAccessCard()
         "storage_settings" -> {

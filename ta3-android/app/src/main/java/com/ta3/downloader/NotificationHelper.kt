@@ -65,7 +65,7 @@ object NotificationHelper {
     /** The app is open or updated: it says the rest itself. */
     fun clearUpdates(context: Context) = NotificationManagerCompat.from(context).run { cancel(NOTIF_ID_UPDATE); cancel(NOTIF_ID_UPDATED) }
 
-    fun createForegroundInfo(context: Context, title: String): androidx.work.ForegroundInfo {
+    fun createForegroundInfo(context: Context, title: String, id: Int = NOTIF_ID_FOREGROUND): androidx.work.ForegroundInfo {
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
@@ -73,9 +73,9 @@ object NotificationHelper {
             .build()
         
         return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            androidx.work.ForegroundInfo(NOTIF_ID_FOREGROUND, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            androidx.work.ForegroundInfo(id, notif, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
-            androidx.work.ForegroundInfo(NOTIF_ID_FOREGROUND, notif)
+            androidx.work.ForegroundInfo(id, notif)
         }
     }
 }
@@ -88,21 +88,34 @@ object AppVisible {
 /**
  * The tray notification for a download/check run, but only while the app isn't on screen: the worker runs
  * quietly while the app is open and is promoted to foreground (icon in the tray) the moment the app closes
- * or the screen locks. Cancel the returned job when the run ends.
+ * or the screen locks. [bar] gives what is downloading, shown live ([LiveProgress]); without it there is only [title].
+ * Cancel the returned job when the run ends.
  */
-fun CoroutineWorker.trayWatch(title: String): Job {
-    NotificationHelper.createChannel(applicationContext)
+fun CoroutineWorker.trayWatch(title: String, id: Int = NotificationHelper.NOTIF_ID_FOREGROUND, bar: () -> LiveProgress.Bar? = { null }): Job {
+    val context = applicationContext
+    NotificationHelper.createChannel(context)
     return kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default + kotlinx.coroutines.SupervisorJob()).launch {
         // a grace moment first: a worker started by the app opening (whose screen is about to resume) must not promote before it can tell
         delay(3_000)
+        var promoted = false
+        var shown: LiveProgress.Bar? = null
         while (isActive) {
-            if (!AppVisible.isVisible) {
-                runCatching { setForeground(NotificationHelper.createForegroundInfo(applicationContext, title)) }
-                    .onFailure { AppLogger.w("NotificationHelper", "Tray promotion failed for '$title': ${it.message}") }
+            // also while the app is open, so that it knows how fast it goes
+            val now = bar().takeIf { AppSettings(context).liveProgress }
+            if (AppVisible.isVisible) shown = null
+            else if (!promoted) {
+                val info = if (now != null) LiveProgress.info(id, LiveProgress.notification(context, id, now)) else NotificationHelper.createForegroundInfo(context, title, id)
+                runCatching { setForeground(info) }
+                    .onFailure { AppLogger.w("NotificationHelper", "Tray promotion failed for '$title': ${it.message}"); return@launch }
                     .onSuccess { AppLogger.i("NotificationHelper", "Tray promoted for '$title'") }
-                return@launch
+                promoted = true
+                shown = now
+            } else if (now != shown) {
+                if (now != null) LiveProgress.post(context, id, LiveProgress.notification(context, id, now))
+                else LiveProgress.post(context, id, NotificationHelper.createForegroundInfo(context, title, id).notification)
+                shown = now
             }
             delay(2_000)
         }
-    }
+    }.also { job -> job.invokeOnCompletion { if (id != NotificationHelper.NOTIF_ID_FOREGROUND) LiveProgress.cancel(context, id) } }
 }

@@ -23,6 +23,8 @@ import com.ta3.downloader.DownloadStateTracker
 import com.ta3.downloader.DownloadStatus
 import com.ta3.downloader.Episode
 import com.ta3.downloader.PlayResolver
+import com.ta3.downloader.PrehrajScraper
+import com.ta3.downloader.ui.PiChoice
 import com.ta3.downloader.ui.DownloadState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -63,17 +65,36 @@ internal fun PlayerDownloadButton(c: MediaController, item: MediaItem?, touch: (
             touch()
             val now = c.currentMediaItem
             val episode = Playback.downloadOf(now)
-            if (now != null && episode != null) {
+            val toPhone = { if (now != null && episode != null) {
                 if (Playback.needsLookup(episode)) PrehrajLookup.start(context.applicationContext, now, episode)
                 else scope.launch {
                     // an episode watching has saved is only kept
                     if (ScrollDownload.keep(context.applicationContext, episode)) kept++ else DownloadEpisodeWorker.start(context, episode)
                 }
-            }
+            } }
+            if (now == null || episode == null || !askWhere(context, now, episode, toPhone)) toPhone()
         },
         onCancel = { touch(); PrehrajLookup.cancel(target.url); DownloadEpisodeWorker.stop(context, target.url) },
         onPicture = true
     )
+}
+
+/** With a Raspberry Pi paired, a Prehraj.to film can be saved there too: asks. False for anything else. */
+private fun askWhere(context: Context, now: MediaItem, episode: Episode, toPhone: () -> Unit): Boolean {
+    val id = now.mediaId
+    val film = Playback.isFilmKey(id)
+    if (!film && !Playback.isSeriesKey(id)) return false
+    if (!PiChoice.paired(context)) return false
+    val entry = PrehrajHistory.all(context).firstOrNull { id in it.ids }
+    val code = if (film) null else Regex("""S(\d+)E(\d+)""").matchEntire(Playback.codeOf(id))?.groupValues
+    return PiChoice.ask(context, episode.title, entry?.item, code?.get(1)?.toInt(), code?.get(2)?.toInt(), pages = {
+        if (film) id else {
+            val e = Playback.episodeOf(now)
+            val part = entry?.episodes?.firstOrNull { Playback.seriesKey(entry.seriesId ?: 0, it) == id }
+            val queries = part?.queries ?: e.directUrl.orEmpty().lines().filter { it.isNotBlank() && !it.startsWith("http") }
+            PrehrajScraper.episodePages(queries, Playback.codeOf(id), part?.minutes ?: (e.durationSeconds / 60)).first()
+        }
+    }, onPhone = toPhone)
 }
 
 /**

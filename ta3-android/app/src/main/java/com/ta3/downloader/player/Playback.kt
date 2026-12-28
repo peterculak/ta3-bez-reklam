@@ -240,7 +240,7 @@ object Playback {
     /** Streams an online video/audio [url] in the app's player. [id] identifies it for resuming. */
     fun playStream(
         context: Context, id: String, title: String, url: String,
-        subtitle: String? = null, artworkUrl: String? = null, headers: Map<String, String>? = null
+        subtitle: String? = null, artworkUrl: String? = null, headers: Map<String, String>? = null, at: Long? = null
     ) {
         val uri = Uri.parse(url)
         if (headers != null) uri.host?.let { headersByHost[it] = headers }
@@ -257,7 +257,7 @@ object Playback {
                     .build()
             )
             .build()
-        start(context, listOf(item), 0)
+        start(context, listOf(item), 0, at = at)
     }
 
     /**

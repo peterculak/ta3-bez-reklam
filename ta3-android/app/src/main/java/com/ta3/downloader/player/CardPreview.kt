@@ -382,7 +382,13 @@ internal fun Modifier.cardsPage(cards: PageCards) = onGloballyPositioned { cards
  * Once the one in the corner is closed, the page stays quiet ([PageCards.quiet]).
  */
 @Composable
-internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: DownloadedFile?, tile: Boolean = false): CardVideo {
+internal fun rememberCardVideo(
+    cards: PageCards, episode: Episode, file: DownloadedFile?, tile: Boolean = false,
+    /** Where a film on the Raspberry Pi plays from. Those beside it aren't loaded ahead: the Pi is slow. */
+    onPi: (suspend () -> String)? = null,
+    /** It has something to play. */
+    enabled: Boolean = true
+): CardVideo {
     val video = remember(cards, episode.url) { cards.video(episode.url) }
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -398,10 +404,10 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
     if (tv == null && !video.soundOnly && isPodcast(episode)) video.soundOnly = true
     // online only on the networks the user lets it, and for a download of the sound only if its video is wanted at all
     val local = remember(file) { file?.takeIf { it.isVideo() } }
-    val may = calm && OnlineVideo.mayShow(file) && !video.over && !video.soundOnly
+    val may = enabled && calm && OnlineVideo.mayShow(file) && !video.over && !video.soundOnly
     // while the top picture is the one that plays, the first card only gets ready, and not before that one goes
     val on = may && inFront && !cards.topSeen && cards.quiet != episode.url
-    val ready = on || may && (if (cards.topSeen) cards.topGoes && (inFront || cards.front == null && beside) else beside)
+    val ready = on || onPi == null && may && (if (cards.topSeen) cards.topGoes && (inFront || cards.front == null && beside) else beside)
     val turn = calm && inFront && !cards.topSeen
     DisposableEffect(video) { onDispose { video.letGo(); video.at = null; video.marked = false } }
     val player = video.player
@@ -466,7 +472,7 @@ internal fun rememberCardVideo(cards: PageCards, episode: Episode, file: Downloa
         delay(PASSING_MS)
         val address = local?.let { Uri.fromFile(File(it.localPath)).toString() }
             ?: try {
-                if (tv != null) com.ta3.downloader.LiveTv.address(tv) else withContext(Dispatchers.IO) { PlayResolver.resolveShared(episode) }
+                if (onPi != null) onPi() else if (tv != null) com.ta3.downloader.LiveTv.address(tv) else withContext(Dispatchers.IO) { PlayResolver.resolveShared(episode) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

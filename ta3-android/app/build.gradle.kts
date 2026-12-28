@@ -141,6 +141,7 @@ dependencies {
     implementation(libs.media3.dash)
     implementation(libs.cast.framework)
     implementation(libs.androidx.mediarouter)
+    implementation(libs.code.scanner)   // reads the TV's QR code (RaspberryCard); Google's own screen, no camera permission
     implementation(libs.calvin.reorderable)
     implementation(libs.litertlm)   // Gemma on the phone, for cutting recordings (CutAi)
 

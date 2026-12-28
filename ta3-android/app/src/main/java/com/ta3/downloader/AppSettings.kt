@@ -157,6 +157,16 @@ class AppSettings(context: Context) {
         get() = prefs.getInt("home_notice_shown", 0)
         set(v) = prefs.edit { putInt("home_notice_shown", v) }
 
+    /** Downloads show their progress on the locked screen ([LiveProgress]). */
+    var liveProgress: Boolean
+        get() = prefs.getBoolean("live_progress", true)
+        set(v) = prefs.edit { putBoolean("live_progress", v) }
+
+    /** As [previewsNoticeShown], for the notice about it. */
+    var liveNoticeShown: Int
+        get() = prefs.getInt("live_notice_shown", 0)
+        set(v) = prefs.edit { putInt("live_notice_shown", v) }
+
     /** An episode watched for a while (in a card, the large card or the player) is downloaded with its video, on Wi-Fi. */
     var scrollDownload: Boolean
         get() = prefs.getBoolean("scroll_download", true)

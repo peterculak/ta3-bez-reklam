@@ -35,7 +35,8 @@ class AutoDownloadWorker(
         AppLogger.init(applicationContext)
         AppLogger.isEnabled = settings.loggingEnabled
         AppLogger.i(TAG, "Worker START id=$id tags=$tags attempt=$runAttemptCount retryOnly=${inputData.getBoolean("is_retry_only", false)} network=${NetworkLogger.describe(applicationContext)}")
-        val tray = trayWatch("TA3: Checking for new episodes...")
+        val eta = LiveProgress.Eta()
+        val tray = trayWatch("Hľadajú sa nové epizódy") { LiveProgress.others(eta) }
         try {
             if (runLock.isLocked) AppLogger.i(TAG, "Worker id=$id waiting for another run to finish")
             return runLock.withLock { doWorkInner() }

@@ -95,10 +95,11 @@ private class Notice(val text: String, val close: String, val onClose: () -> Uni
  * [allowed] is false (an open player). The small player stands above it.
  * - Once, to everyone: videos play by themselves, and where to change it ([onSettings]).
  * - Once, on Domov ([onHome]): YouTube's videos are there, and where to choose what is ([onHomeSettings]). Not in the run that tells the first.
+ * - Once, while something downloads here or on the Raspberry Pi ([downloading]): its progress is on the locked screen, and where to turn it off ([onLiveSettings]).
  * - A new version that needs the user ([updateNotice]), if [updates] (Nastavenia says it itself); not while something plays or downloads, as it has to wait then.
  */
 @Composable
-internal fun Notices(allowed: Boolean, updates: Boolean, onHome: Boolean, onSettings: () -> Unit, onHomeSettings: () -> Unit) {
+internal fun Notices(allowed: Boolean, updates: Boolean, onHome: Boolean, onSettings: () -> Unit, onHomeSettings: () -> Unit, downloading: Boolean, onLiveSettings: () -> Unit) {
     val context = LocalContext.current
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(AFTER_MS); ready = true }
@@ -108,7 +109,10 @@ internal fun Notices(allowed: Boolean, updates: Boolean, onHome: Boolean, onSett
     val home = ready && allowed && onHome && !another && HomeSections.notice.due
     LaunchedEffect(home) { if (home) HomeSections.notice.seen(context) }
     val signedIn by com.ta3.downloader.YouTubeAccount.isSignedIn.collectAsState()
-    val told = previews || home
+    val disk by com.ta3.downloader.PiLink.disk.collectAsState()
+    val live = ready && allowed && !previews && !home && LiveProgressSettings.notice.due && (downloading || disk?.films?.any { it.running } == true)
+    LaunchedEffect(live) { if (live) LiveProgressSettings.notice.seen(context) }
+    val told = previews || home || live
     var between by remember { mutableStateOf(false) }
     LaunchedEffect(told) { if (told) between = true else if (between) { delay(BETWEEN_MS); between = false } }
 
@@ -131,6 +135,13 @@ internal fun Notices(allowed: Boolean, updates: Boolean, onHome: Boolean, onSett
                 else Notice(
                     "Na Domove môžete mať aj videá z YouTube a Shorts. Stačí sa prihlásiť na YouTube.", "Zavrieť oznam", done,
                     listOf(edit, "Prihlásiť sa" to { done(); context.startActivity(android.content.Intent(context, com.ta3.downloader.YouTubeLoginActivity::class.java)) })
+                )
+            }
+            live -> {
+                val done = { LiveProgressSettings.notice.done(context) }
+                Notice(
+                    "Novinka: priebeh sťahovania vidíte aj na zamknutej obrazovke. Je to zapnuté, vypnúť sa to dá v Nastaveniach.", "Zavrieť oznam", done,
+                    listOf("Nastaviť" to { done(); onLiveSettings() }, "Dobre" to done)
                 )
             }
             update != null -> Notice(
