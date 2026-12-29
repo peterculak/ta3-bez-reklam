@@ -71,6 +71,14 @@ class SubtitlesTest {
         s.hear(true); s.toggle(); assertFalse(s.on); assertEquals(false, kept)
     }
 
+    @Test fun cardsShareWhatWasTurnedOnNotTheirSilence() {
+        val choice = androidx.compose.runtime.mutableStateOf(false)
+        val player = CaptionSwitch(choice) {}; val cards = CaptionSwitch(choice) {}
+        cards.hear(true); assertTrue(cards.on); assertFalse(player.on)   // a silent card says nothing about the player
+        player.toggle(); assertTrue(player.on); cards.hear(false); assertTrue(cards.on)
+        cards.toggle(); assertFalse(player.on)
+    }
+
     /** LIVE_TESTS=1: a video and an episode of today. */
     @Test fun liveSources() {
         assumeTrue(System.getenv("LIVE_TESTS") == "1")

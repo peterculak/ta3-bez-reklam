@@ -572,13 +572,19 @@ internal fun Modifier.cardGround(video: CardVideo, picture: String?, chosen: Boo
 @Composable
 internal fun androidx.compose.foundation.layout.BoxScope.CardSigns(cards: PageCards, video: CardVideo) {
     if (video.opensSound) PictureLabel(YtIcons.Sound, "Iba zvuk", Modifier.align(Alignment.BottomStart))
-    val there by animateFloatAsState(if (video.marked && video.goes) 1f else 0f, Motion.ground(), label = "speaker")
     val waits by animateFloatAsState(if (video.marked && !video.goes) 1f else 0f, Motion.ground(), label = "waits")
     if (waits > 0f) androidx.compose.material3.Icon(
         Icons.Filled.PlayArrow, null, tint = Color.White,
         modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = waits }.size(52.dp)
             .background(Color.Black.copy(alpha = 0.5f), androidx.compose.foundation.shape.CircleShape).padding(10.dp)
     )
+    CardSpeaker(cards, video)
+}
+
+/** The speaker of the card that plays by itself; a live channel's has only this. */
+@Composable
+internal fun androidx.compose.foundation.layout.BoxScope.CardSpeaker(cards: PageCards, video: CardVideo) {
+    val there by animateFloatAsState(if (video.marked && video.goes) 1f else 0f, Motion.ground(), label = "speaker")
     if (there > 0f) MiniButton(
         if (cards.sound) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, if (cards.sound) "Vypnúť zvuk" else "Zapnúť zvuk",
         Modifier.align(Alignment.TopEnd), { there }, { there }

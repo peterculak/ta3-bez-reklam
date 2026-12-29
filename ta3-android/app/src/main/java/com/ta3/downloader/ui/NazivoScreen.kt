@@ -62,6 +62,7 @@ import com.ta3.downloader.UiState
 import com.ta3.downloader.YouTubeAccount
 import com.ta3.downloader.YtFeed
 import com.ta3.downloader.player.Playback
+import com.ta3.downloader.player.CardSpeaker
 import com.ta3.downloader.player.CardVideoView
 import com.ta3.downloader.player.LiveSnapshots
 import com.ta3.downloader.player.LiveStills
@@ -302,6 +303,7 @@ private fun LivePicture(onAir: OnAir, nowMs: Long, cards: PageCards, video: com.
         if (now != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(12.dp).drawBehind {
             drawCardLine(3.dp, size.height, 0f, played, 0.dp)
         })
+        if (video != null) CardSpeaker(cards, video)
     }
 }
 

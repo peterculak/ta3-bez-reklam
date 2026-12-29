@@ -5,16 +5,20 @@ import android.media.AudioManager
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,9 +63,9 @@ import kotlinx.coroutines.delay
  * When subtitles ([Subtitles]) show: when they were turned on, which is remembered, and by themselves while the sound is off. Turned
  * off then, they stay away until the sound has been back.
  */
-internal class CaptionSwitch(wanted: Boolean, private val remember: (Boolean) -> Unit) {
-    var wanted by mutableStateOf(wanted)
-        private set
+internal class CaptionSwitch(private val choice: MutableState<Boolean>, private val remember: (Boolean) -> Unit) {
+    constructor(wanted: Boolean, remember: (Boolean) -> Unit) : this(mutableStateOf(wanted), remember)
+    val wanted by choice
     var muted by mutableStateOf(false)
         private set
     private var unwelcome by mutableStateOf(false)
@@ -76,12 +80,18 @@ internal class CaptionSwitch(wanted: Boolean, private val remember: (Boolean) ->
         else want(true)
     }
 
-    private fun want(it: Boolean) { if (wanted != it) { wanted = it; remember(it) } }
+    private fun want(it: Boolean) { if (wanted != it) { choice.value = it; remember(it) } }
 
     companion object {
-        @Volatile private var one: CaptionSwitch? = null
+        private var both: Pair<CaptionSwitch, CaptionSwitch>? = null
+        private fun both(context: Context) = both ?: AppSettings(context.applicationContext).let { s ->
+            val choice = mutableStateOf(s.subtitles)
+            CaptionSwitch(choice) { s.subtitles = it } to CaptionSwitch(choice) { s.subtitles = it }
+        }.also { both = it }
         /** One for the whole app: the page's player and full screen show the same. */
-        fun of(context: Context): CaptionSwitch = one ?: AppSettings(context.applicationContext).let { s -> CaptionSwitch(s.subtitles) { s.subtitles = it } }.also { one = it }
+        fun of(context: Context): CaptionSwitch = both(context).first
+        /** The cards', which are silent on their own: what was turned on counts for both, being muted for each alone. */
+        fun ofCards(context: Context): CaptionSwitch = both(context).second
     }
 }
 
@@ -100,6 +110,15 @@ internal fun rememberCaptions(c: Player): Captions {
     // laid ready by a page and not played yet, nothing is looked up; nor until its stream is, which brings YouTube's along
     val url = if (item == null || Playback.isLive(item) || Playback.isPending(item) || !Playback.started || Tv.device != null) null
         else (Playback.onlineEpisodeOf(item)?.url ?: Playback.addressOf(item)).takeIf { Subtitles.keyOf(it) != null }
+    val track = rememberTrack(url)
+    Follow(captions, track, { Playback.silent }) { c.currentPosition }
+    return captions
+}
+
+/** The subtitles of [url], once they are here; null: not looked up. */
+@Composable
+private fun rememberTrack(url: String?): Subtitles.Track? {
+    val context = LocalContext.current
     var track by remember(url) { mutableStateOf<Subtitles.Track?>(null) }
     LaunchedEffect(url, OnlineVideo.connected) {
         if (url == null || track != null) return@LaunchedEffect
@@ -107,7 +126,16 @@ internal fun rememberCaptions(c: Player): Captions {
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { AppLogger.w("Subtitles", "Can't read them for $url: ${e.message}") }
     }
+    return track
+}
+
+/** Keeps [captions] at what [track] says at [position], as long as the app is on the screen. [silent]: it plays without sound. */
+@Composable
+private fun Follow(captions: Captions, track: Subtitles.Track?, silent: () -> Boolean, position: () -> Long) {
+    val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val silentNow by rememberUpdatedState(silent)
+    val positionNow by rememberUpdatedState(position)
     LaunchedEffect(track) {
         val all = track?.cues
         captions.has = all != null
@@ -117,13 +145,32 @@ internal fun rememberCaptions(c: Player): Captions {
         val audio = context.getSystemService(AudioManager::class.java)
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                captions.switch.hear(Playback.silent || audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0)
-                captions.text = if (captions.switch.on) Subtitles.at(all, c.currentPosition)?.text else null
+                captions.switch.hear(silentNow() || audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0)
+                captions.text = if (captions.switch.on) Subtitles.at(all, positionNow())?.text else null
                 delay(100)
             }
         }
     }
-    return captions
+}
+
+/** The subtitles of the card whose video plays in its place, and CC under its speaker ([CardSigns]). */
+@Composable
+internal fun BoxScope.CardCaptions(cards: PageCards, video: CardVideo, url: String) {
+    val context = LocalContext.current
+    val captions = remember(url) { Captions(CaptionSwitch.ofCards(context)) }
+    val player = video.player
+    val goes = video.showing && video.marked && video.goes && player != null
+    // looked up once it plays, not for each card that is scrolled by
+    var played by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url, goes) { if (goes) played = true }
+    val track = rememberTrack(url.takeIf { played && Subtitles.keyOf(it) != null })
+    Follow(captions, track.takeIf { goes }, { !cards.sound }) { player?.currentPosition ?: 0L }
+    CaptionText(captions, large = false, up = 0.dp, Modifier.align(Alignment.BottomCenter))
+    val there by animateFloatAsState(if (goes && captions.has) 1f else 0f, Motion.ground(), label = "card cc")
+    if (there > 0f) MiniButton(
+        if (captions.switch.on) YtIcons.CaptionsOn else YtIcons.Captions, if (captions.switch.on) "Vypnúť titulky" else "Zapnúť titulky",
+        Modifier.align(Alignment.TopEnd).offset(y = 44.dp), { there }, { there }
+    ) { captions.switch.toggle() }
 }
 
 /**

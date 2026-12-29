@@ -68,6 +68,7 @@ import com.ta3.downloader.Subscriptions
 import com.ta3.downloader.inOrder
 import com.ta3.downloader.player.CardPreview
 import com.ta3.downloader.player.CardSigns
+import com.ta3.downloader.player.CardCaptions
 import com.ta3.downloader.player.CardVideoView
 import com.ta3.downloader.player.PageCards
 import com.ta3.downloader.player.Playback
@@ -198,6 +199,7 @@ internal fun FeedCard(
             Picture(picture.address, Modifier.fillMaxSize(), standIn = picture.before)
             CardVideoView(video)
             CardLine(cards, video, episode, file, ids, watched)
+            CardCaptions(cards, video, episode.url)
             CardSigns(cards, video)
         }
         // its ring stands still meanwhile: say why
