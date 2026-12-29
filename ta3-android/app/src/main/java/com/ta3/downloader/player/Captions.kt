@@ -153,6 +153,9 @@ private fun Follow(captions: Captions, track: Subtitles.Track?, silent: () -> Bo
     }
 }
 
+/** Cards show the picture smaller than the player, and their subtitles with it. */
+private const val CARD_SCALE = 0.79f   // 11 sp
+
 /** The subtitles of the card whose video plays in its place, and CC under its speaker ([CardSigns]). */
 @Composable
 internal fun BoxScope.CardCaptions(cards: PageCards, video: CardVideo, url: String) {
@@ -165,7 +168,7 @@ internal fun BoxScope.CardCaptions(cards: PageCards, video: CardVideo, url: Stri
     LaunchedEffect(url, goes) { if (goes) played = true }
     val track = rememberTrack(url.takeIf { played && Subtitles.keyOf(it) != null })
     Follow(captions, track.takeIf { goes }, { !cards.sound }) { player?.currentPosition ?: 0L }
-    CaptionText(captions, large = false, up = 0.dp, Modifier.align(Alignment.BottomCenter))
+    CaptionText(captions, large = false, up = 0.dp, Modifier.align(Alignment.BottomCenter), scale = CARD_SCALE)
     val there by animateFloatAsState(if (goes && captions.has) 1f else 0f, Motion.ground(), label = "card cc")
     if (there > 0f) MiniButton(
         if (captions.switch.on) YtIcons.CaptionsOn else YtIcons.Captions, if (captions.switch.on) "Vypnúť titulky" else "Zapnúť titulky",
@@ -175,26 +178,26 @@ internal fun BoxScope.CardCaptions(cards: PageCards, video: CardVideo, url: Stri
 
 /**
  * The words over the lower edge of the picture, as the YouTube app sets them (measured on the phone 2026-12-28): Roboto, 14 sp upright
- * and 15 in full screen, each line on its own black box, all of them one shape with only its outer corners round. Speech stands a
+ * and 15 in full screen, but bold, as the user likes them better; each line on its own black box, all of them one shape with only its outer corners round. Speech stands a
  * little lower than what people wrote and its lines begin at the same edge; the others are centred. [up]: how much higher than usual,
  * out of the way of the controls.
  */
 @Composable
-internal fun CaptionText(captions: Captions, large: Boolean, up: Dp, modifier: Modifier = Modifier) {
+internal fun CaptionText(captions: Captions, large: Boolean, up: Dp, modifier: Modifier = Modifier, scale: Float = 1f) {
     val rise by animateDpAsState(up, Motion.change(), label = "captions")
     val text = captions.text ?: return
     val speech = captions.auto
     val measurer = rememberTextMeasurer()
     val style = TextStyle(
-        color = Color.White, fontSize = if (large) 15.sp else 13.9.sp, lineHeight = 1.355.em, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal,
+        color = Color.White, fontSize = (if (large) 15.sp else 13.9.sp) * scale, lineHeight = 1.355.em, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
         letterSpacing = 0.0105.em, textAlign = if (speech) TextAlign.Left else TextAlign.Center,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
     )
-    val above = when { large -> if (speech) 31.3f else 47.3f; speech -> 19.5f; else -> 28.5f }.dp
+    val above = when { large -> if (speech) 31.3f else 47.3f; speech -> 19.5f; else -> 28.5f }.dp * scale
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
         val density = LocalDensity.current
-        val side = with(density) { 5.dp.toPx() }
+        val side = with(density) { (5.dp * scale).toPx() }
         val room = Constraints(maxWidth = (constraints.maxWidth - 4 * side).toInt().coerceAtLeast(1))
         val set = remember(text, style, room, density) {
             val asCome = measurer.measure(text, style, constraints = room)
@@ -209,7 +212,7 @@ internal fun CaptionText(captions: Captions, large: Boolean, up: Dp, modifier: M
         ) {
             translate(side - left) {
                 val lines = (0 until set.lineCount).map { Rect(set.getLineLeft(it) - side, set.getLineTop(it), set.getLineRight(it) + side, set.getLineBottom(it)) }
-                drawPath(boxesOf(lines, 4.dp.toPx()), Color.Black)
+                drawPath(boxesOf(lines, (4.dp * scale).toPx()), Color.Black)
                 drawText(set, topLeft = Offset(0f, 1.dp.toPx()))   // a little low in its box, as there
             }
         }

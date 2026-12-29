@@ -43,7 +43,8 @@ object Subtitles {
     suspend fun of(context: Context, url: String): Track? = withContext(Dispatchers.IO) {
         val key = keyOf(url) ?: return@withContext null
         val file = fileOf(context, key)
-        read(file)?.let { return@withContext it }
+        // YouTube's kept before only Slovak and English were read may be in any language: those are read anew
+        read(file, chosen = key.startsWith("yt-"))?.let { return@withContext it }
         val track = (if (key.startsWith("yt-")) fromYouTube(url) else fromStvr(key.removePrefix("stvr-")))
             ?.takeIf { it.cues.isNotEmpty() } ?: return@withContext null
         AppLogger.i(TAG, "$key: ${track.cues.size} cues")
@@ -89,25 +90,16 @@ object Subtitles {
         r.body?.string().orEmpty()
     }
 
-    /**
-     * The one to read: Slovak by people, Slovak speech, Czech by people, the spoken language by people, the speech itself, English, any.
-     */
-    internal fun pick(offers: List<Offer>): Offer? {
-        fun Offer.speaks(l: String) = lang.substringBefore('-') == l
-        val people = offers.filter { !it.auto }
-        val speech = offers.firstOrNull { it.auto }
-        return people.find { it.speaks("sk") }
-            ?: speech?.takeIf { it.speaks("sk") }
-            ?: people.find { it.speaks("cs") }
-            ?: speech?.let { s -> people.find { it.speaks(s.lang.substringBefore('-')) } ?: s }
-            ?: people.find { it.speaks("en") }
-            ?: people.firstOrNull()
+    /** The one to read: Slovak, else English, by people rather than from the speech; in another language none. */
+    internal fun pick(offers: List<Offer>): Offer? = LANGUAGES.firstNotNullOfOrNull { l ->
+        offers.filter { it.lang.substringBefore('-') == l }.minByOrNull { it.auto }
     }
+    private val LANGUAGES = listOf("sk", "en")
 
     /** STVR's archive5f answer names the subtitles next to the streams. */
     internal fun stvrAddress(json: String): String? = runCatching {
         val tracks = JsonParser.parseString(json).asJsonObject.getAsJsonObject("clip").getAsJsonObject("subtitles").getAsJsonArray("tracks").map { it.asJsonObject }
-        (tracks.find { it.get("lang")?.asString == "sk" } ?: tracks.first()).get("src").asString
+        LANGUAGES.firstNotNullOf { l -> tracks.find { it.get("lang")?.asString == l } }.get("src").asString
     }.getOrNull()
 
     // ─── Reading ────────────────────────────────────────────────────────────────
@@ -195,16 +187,20 @@ object Subtitles {
         return null
     }
 
-    // ─── Kept on the phone: "speech" or "people", then a line for each, "start end text", its line breaks as tabs ─────────────────────
+    // ─── Kept on the phone: "speech" or "people" and the languages it was chosen from, then a line for each, "start end text", its line breaks as tabs ─────────────────────
 
-    internal fun write(track: Track): String = (if (track.auto) "speech\n" else "people\n") + track.cues.joinToString("\n") { "${it.start} ${it.end} ${it.text.replace('\n', '\t')}" }
+    private val CHOSEN = LANGUAGES.joinToString("") { " $it" }
 
-    internal fun parseKept(text: String): Track? = when (text.substringBefore('\n')) { "speech" -> true; "people" -> false; else -> null }?.let { Track(it, keptCues(text)) }
+    internal fun write(track: Track): String = (if (track.auto) "speech" else "people") + "$CHOSEN\n" + track.cues.joinToString("\n") { "${it.start} ${it.end} ${it.text.replace('\n', '\t')}" }
+
+    internal fun parseKept(text: String): Track? = when (text.substringBefore('\n').removeSuffix(CHOSEN)) { "speech" -> true; "people" -> false; else -> null }?.let { Track(it, keptCues(text)) }
 
     private fun keptCues(text: String): List<Cue> = text.lines().drop(1).mapNotNull { l ->
         val p = l.split(' ', limit = 3)
         if (p.size < 3) null else Cue(p[0].toLongOrNull() ?: return@mapNotNull null, p[1].toLongOrNull() ?: return@mapNotNull null, p[2].replace('\t', '\n'))
     }
 
-    private fun read(file: File): Track? = runCatching { file.takeIf { it.exists() }?.readText()?.let(::parseKept)?.takeIf { it.cues.isNotEmpty() } }.getOrNull()
+    internal fun isChosen(text: String) = text.substringBefore('\n').endsWith(CHOSEN)
+
+    private fun read(file: File, chosen: Boolean): Track? = runCatching { file.takeIf { it.exists() }?.readText()?.takeIf { !chosen || isChosen(it) }?.let(::parseKept)?.takeIf { it.cues.isNotEmpty() } }.getOrNull()
 }

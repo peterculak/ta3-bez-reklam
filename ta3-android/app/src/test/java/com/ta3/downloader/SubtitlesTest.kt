@@ -24,10 +24,11 @@ class SubtitlesTest {
         fun o(lang: String, auto: Boolean = false) = Offer(lang, auto, "")
         assertEquals(o("sk"), Subtitles.pick(listOf(o("en"), o("en", true), o("cs"), o("sk"))))
         assertEquals(o("sk", true), Subtitles.pick(listOf(o("cs"), o("sk", true))))
-        assertEquals(o("cs"), Subtitles.pick(listOf(o("en"), o("en", true), o("cs"))))
+        assertEquals(o("en"), Subtitles.pick(listOf(o("cs"), o("en", true), o("en"))))
+        assertEquals(o("sk", true), Subtitles.pick(listOf(o("en"), o("sk", true))))
         assertEquals(o("en-GB"), Subtitles.pick(listOf(o("ar"), o("en-GB"), o("en", true))))
-        assertEquals(o("de", true), Subtitles.pick(listOf(o("ar"), o("de", true))))
-        assertEquals(o("ar"), Subtitles.pick(listOf(o("ar"))))
+        assertEquals(o("en", true), Subtitles.pick(listOf(o("ar"), o("en", true))))
+        assertNull(Subtitles.pick(listOf(o("cs"), o("cs", true), o("de", true))))   // neither: none
         assertNull(Subtitles.pick(emptyList()))
     }
 
@@ -51,6 +52,11 @@ class SubtitlesTest {
         for (auto in listOf(true, false)) assertEquals(Subtitles.Track(auto, cues), Subtitles.parseKept(Subtitles.write(Subtitles.Track(auto, cues))))
         assertNull(Subtitles.parseKept("15200 17600 bez hlavičky"))
         assertEquals("a", Subtitles.stvrAddress("""{"clip":{"subtitles":{"tracks":[{"lang":"sk","src":"a"}]}}}"""))
+        assertEquals("b", Subtitles.stvrAddress("""{"clip":{"subtitles":{"tracks":[{"lang":"hu","src":"a"},{"lang":"en","src":"b"}]}}}"""))
+        assertNull(Subtitles.stvrAddress("""{"clip":{"subtitles":{"tracks":[{"lang":"hu","src":"a"}]}}}"""))
+        assertTrue(Subtitles.isChosen(Subtitles.write(Subtitles.Track(true, cues))))
+        assertFalse(Subtitles.isChosen("speech\n15200 17600 Vítejte"))   // kept before the languages were limited
+        assertEquals(true, Subtitles.parseKept("speech\n15200 17600 Vitajte")?.auto)
         assertNull(Subtitles.stvrAddress("""{"clip":{"title":"Správy"}}"""))
     }
 
