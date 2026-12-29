@@ -103,16 +103,43 @@ object TmdbApi {
         } ?: emptyList()
     }
 
-    /** Runtime, genres and a Slovak description for the detail page. */
-    suspend fun details(type: String, id: Int): TmdbDetails = withContext(Dispatchers.IO) {
-        val o = get("/$type/$id", mapOf("language" to "sk-SK"))
+    /** Runtime, genres, trailers, actors and a description (Slovak, else Czech, else English) for the detail page. */
+    suspend fun details(type: String, id: Int): TmdbDetails = known(type, id) ?: withContext(Dispatchers.IO) {
+        val o = get("/$type/$id", mapOf("language" to "sk-SK", "append_to_response" to "videos,credits,translations", "include_video_language" to "sk,cs,en,null"))
         TmdbDetails(
             genres = o.getAsJsonArray("genres")?.map { it.asJsonObject.str("name") } ?: emptyList(),
             runtimeMinutes = o.get("runtime")?.takeIf { !it.isJsonNull }?.asInt
                 ?: o.getAsJsonArray("episode_run_time")?.firstOrNull()?.asInt ?: 0,
             tagline = o.str("tagline"),
-            overview = o.str("overview")
-        )
+            overview = o.str("overview").ifBlank { overviewIn(o) },
+            trailers = trailersOf(o),
+            cast = o.getAsJsonObject("credits")?.getAsJsonArray("cast")?.take(15)?.map { it.asJsonObject }
+                ?.map { TmdbPerson(it.str("name"), it.str("character"), it.str("profile_path").ifBlank { null }) } ?: emptyList()
+        ).also { seen["$type:$id"] = it }
+    }
+
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, TmdbDetails>()
+    /** [details] asked for before: its page is whole at once. */
+    fun known(type: String, id: Int): TmdbDetails? = seen["$type:$id"]
+
+    private fun overviewIn(o: JsonObject): String {
+        val all = o.getAsJsonObject("translations")?.getAsJsonArray("translations")?.map { it.asJsonObject } ?: return ""
+        return listOf("cs", "en").firstNotNullOfOrNull { l ->
+            all.filter { it.str("iso_639_1") == l }.firstNotNullOfOrNull { t -> t.getAsJsonObject("data")?.str("overview")?.ifBlank { null } }
+        }.orEmpty()
+    }
+
+    /** The YouTube ids of the trailers in a film's answer: trailers before teasers, Slovak, then Czech ones first, official ones before others. */
+    internal fun trailersOf(o: JsonObject): List<String> {
+        val kinds = listOf("Trailer", "Teaser")
+        val languages = listOf("sk", "cs")
+        return o.getAsJsonObject("videos")?.getAsJsonArray("results")?.map { it.asJsonObject }
+            ?.filter { it.str("site") == "YouTube" && it.str("type") in kinds && it.str("key").isNotBlank() }
+            ?.sortedWith(compareBy(
+                { kinds.indexOf(it.str("type")) },
+                { v -> languages.indexOf(v.str("iso_639_1")).let { if (it < 0) languages.size else it } },
+                { it.get("official")?.takeIf { b -> !b.isJsonNull }?.asBoolean != true }
+            ))?.map { it.str("key") }?.distinct() ?: emptyList()
     }
 
     /** Czech title, used only to widen the prehraj.to search. */

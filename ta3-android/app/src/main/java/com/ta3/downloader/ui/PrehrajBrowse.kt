@@ -2,7 +2,7 @@ package com.ta3.downloader.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -35,6 +35,7 @@ class BrowseActions(
     val onSort: (TmdbSort) -> Unit,
     val onLoadMoreGenre: () -> Unit,
     val onOpenItem: (TmdbItem) -> Unit,
+    val onHoldItem: (TmdbItem) -> Unit,
     val scroll: BrowseScroll
 )
 
@@ -98,7 +99,7 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
                     if (index >= shown.size - 6) {
                         LaunchedEffect(state.browseGenreItems.size) { actions.onLoadMoreGenre() }
                     }
-                    PosterCard(item, Modifier.fillMaxWidth()) { actions.onOpenItem(item) }
+                    PosterCard(item, Modifier.fillMaxWidth(), onHold = { actions.onHoldItem(item) }) { actions.onOpenItem(item) }
                 }
             }
             SortFab(state.browseSort, actions.onSort, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 24.dp))
@@ -129,7 +130,7 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
                             ) {
                                 if (loading) items(3) { GhostPoster(2f / 3f, Modifier.width(120.dp), year = true) }
                                 items(rowItems, key = { it.id }) { item ->
-                                    PosterCard(item, Modifier.width(120.dp)) { actions.onOpenItem(item) }
+                                    PosterCard(item, Modifier.width(120.dp), onHold = { actions.onHoldItem(item) }) { actions.onOpenItem(item) }
                                 }
                             }
                         }
@@ -141,9 +142,10 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PosterCard(item: TmdbItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier = modifier.clickable(onClick = onClick)) {
+fun PosterCard(item: TmdbItem, modifier: Modifier = Modifier, onHold: (() -> Unit)? = null, onClick: () -> Unit) {
+    Column(modifier = modifier.combinedClickable(onClick = onClick, onLongClick = onHold)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f)
                 .clip(RoundedCornerShape(10.dp))

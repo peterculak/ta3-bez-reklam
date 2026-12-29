@@ -158,6 +158,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             com.ta3.downloader.player.ShortsHost(state, viewModel, LocalBottomBar.current)
         }
 
+        FilmMenuHost()
         state.ytRule?.let { YouTubeRuleSheet(it, state, viewModel) }
         if (state.freeSpaceOpen) FreeSpaceSheet(state, viewModel)
         // Uložiť do playlistu: over the players' pages too
@@ -592,6 +593,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
                             onSort = { viewModel.setBrowseSort(it) },
                             onLoadMoreGenre = { viewModel.loadMoreGenre() },
                             onOpenItem = { viewModel.openBrowseItem(it) },
+                            onHoldItem = { FilmMenu.of(it, viewModel) },
                             scroll = viewModel.browseScroll
                         )
                     )

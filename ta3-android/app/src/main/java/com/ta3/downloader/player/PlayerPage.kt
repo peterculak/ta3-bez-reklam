@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 object PlayerPage {
     var open by mutableStateOf(false)
     /** A page of its own lies over the tab, this one or the Shorts: nothing plays by itself under it. */
-    val covers get() = open || ShortsPage.opened != null
+    val covers get() = open || ShortsPage.opened != null || com.ta3.downloader.ui.FilmPage.open
 
     /** Back, the close button or a swipe: it plays on in the corner. */
     fun close() { open = false }

@@ -581,6 +581,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             com.ta3.downloader.player.ShortsPage.close()
             if (_state.value.dest == dest) return
         }
+        // a film's page over a tab: likewise
+        if (com.ta3.downloader.ui.FilmPage.open) {
+            closeMovieDetail()
+            if (_state.value.dest == dest) return
+        }
         // the player over a tab: its own tab shows that tab again as it was; it plays on in the bar
         if (com.ta3.downloader.player.PlayerPage.open) {
             com.ta3.downloader.player.PlayerPage.open = false
@@ -1216,11 +1221,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(showPictures = it.showPictures + (PREHRAJ_PICTURE to pic)) }
                 }
                 com.ta3.downloader.ui.preloadPictures(getApplication(), loaded.values.take(3).flatMap { row -> row.take(4).mapNotNull { it.posterUrl } })
+                warmFilms(loaded.values.take(3).flatMap { row -> row.take(4) }.distinctBy { it.id })
             } catch (e: Exception) {
                 AppLogger.e("MainViewModel", "TMDB browse load failed: ${e.message}")
                 _state.update { it.copy(browseLoading = false, browseError = "Načítanie zlyhalo: ${e.message}") }
             }
             if (browseLoadingType == type) browseLoadingType = null
+        }
+    }
+
+    private var warming: kotlinx.coroutines.Job? = null
+    /** The films first in view: their pages are whole at once when tapped, and the first ones' trailers begin sooner. */
+    private fun warmFilms(items: List<TmdbItem>) {
+        warming?.cancel()
+        warming = viewModelScope.launch {
+            items.forEachIndexed { i, item ->
+                val d = try { TmdbApi.details(item.mediaType, item.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { return@launch }
+                if (i < 3) com.ta3.downloader.player.warmTrailer(d.trailers)
+            }
         }
     }
 
@@ -1308,7 +1326,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val startSeason = if (item.isTv) seriesContinue(item.id)?.first ?: 1 else 1
         _state.update {
             it.copy(
-                movieDetail = item, movieDetails = null, prehrajSearchResults = emptyList(), prehrajSearchError = null,
+                movieDetail = item, movieDetails = TmdbApi.known(item.mediaType, item.id), prehrajSearchResults = emptyList(), prehrajSearchError = null,
                 prehrajSearching = !item.isTv, movieTitles = names, moviePlay = play, browseError = null,
                 browseSeasons = emptyList(), browseEpisodes = emptyList(), browseSelectedSeason = startSeason, browseEpisodesSeason = 0
             )

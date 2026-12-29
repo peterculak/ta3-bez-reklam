@@ -324,7 +324,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                             ListRow(show.posterUrl, null, show.title, channelName(Tab.TA3_ARCHIVE), show = showKey(Tab.TA3_ARCHIVE, show.slug)) { vm.openChannel(Tab.TA3_ARCHIVE); vm.selectTa3Show(show) }
                         }
                         if (withPrehraj) {
-                            films(state, waiting = com.ta3.downloader.TmdbApi.isConfigured && state.foundFilmsQuery != typed, onAll = { filter = Filter.PREHRAJ }, onMore = vm::moreFilms) { vm.openBrowseItem(it) }
+                            films(state, waiting = com.ta3.downloader.TmdbApi.isConfigured && state.foundFilmsQuery != typed, onAll = { filter = Filter.PREHRAJ }, onMore = vm::moreFilms, onHold = { FilmMenu.of(it, vm) }) { vm.openBrowseItem(it) }
                             prehrajRow(prehraj, typed, onMore = { filter = Filter.PREHRAJ }, onRetry = { vm.searchVideos(FoundSource.PREHRAJ, typed) }) { play(it, prehraj) }
                         }
                         val noFilms = !withPrehraj || (state.foundFilms.isEmpty() && prehraj.query == typed && !prehraj.loading && prehraj.error == null && prehraj.videos.isEmpty())
@@ -367,7 +367,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 if (filter == Filter.APP && nothingHere) item(key = "app:none") { Nothing("V aplikácii sa nič nenašlo") }
             }
             if (withPrehraj && (filter == Filter.ALL || filter == Filter.PREHRAJ)) {
-                films(state, waiting = com.ta3.downloader.TmdbApi.isConfigured && state.foundFilmsQuery != typed, onAll = if (filter == Filter.ALL) ({ filter = Filter.PREHRAJ }) else null, onMore = vm::moreFilms) { vm.openBrowseItem(it) }
+                films(state, waiting = com.ta3.downloader.TmdbApi.isConfigured && state.foundFilmsQuery != typed, onAll = if (filter == Filter.ALL) ({ filter = Filter.PREHRAJ }) else null, onMore = vm::moreFilms, onHold = { FilmMenu.of(it, vm) }) { vm.openBrowseItem(it) }
                 if (filter == Filter.ALL) prehrajRow(prehraj, typed, onMore = { filter = Filter.PREHRAJ }, onRetry = { vm.searchVideos(FoundSource.PREHRAJ, typed) }) { play(it, prehraj) }
                 else {
                     if (state.foundFilms.isNotEmpty()) item(key = "h:prehraj") { RowHeading("Videá") }
@@ -406,7 +406,7 @@ private fun placeholderOf(scope: SearchScope) = when (scope) {
 }
 
 /** Films and series as a sideways row of posters; more load as it nears its end. */
-private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: (() -> Unit)?, onMore: () -> Unit, onOpen: (com.ta3.downloader.TmdbItem) -> Unit) {
+private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: (() -> Unit)?, onMore: () -> Unit, onHold: (com.ta3.downloader.TmdbItem) -> Unit, onOpen: (com.ta3.downloader.TmdbItem) -> Unit) {
     if (state.foundFilms.isEmpty() && !waiting) return
     item(key = "h:films") { RowHeading("Filmy a seriály", onMore = onAll) }
     item(key = "films") {
@@ -422,7 +422,7 @@ private fun LazyListScope.films(state: UiState, waiting: Boolean, onAll: (() -> 
             if (state.foundFilms.isEmpty()) items(3) { MediaCard(null, "", "\u200B", null, 120.dp, poster = true, pending = true) {} }
             items(state.foundFilms, key = { "${it.mediaType}${it.id}" }) { film ->
                 MediaCard(film.posterUrl, film.title, listOf(if (film.isTv) "Seriál" else "Film", film.year).filter { it.isNotBlank() }.joinToString(" · "),
-                    null, 120.dp, poster = true) { onOpen(film) }
+                    null, 120.dp, poster = true, onLongClick = { onHold(film) }) { onOpen(film) }
             }
         }
     }
@@ -446,7 +446,9 @@ private fun LazyListScope.prehrajRow(found: FoundResults, query: String, onMore:
         ) {
             if (found.videos.isEmpty()) items(3) { MediaCard(null, "", "\u200B", null, 200.dp, pending = true) {} }
             items(found.videos, key = { it.episode.url }) { v ->
-                MediaCard(v.episode.thumbnailUrl, v.episode.title, v.facts ?: v.channel, null, 200.dp, length = lengthOf(v)) { onPlay(v) }
+                MediaCard(v.episode.thumbnailUrl, v.episode.title, v.facts ?: v.channel, null, 200.dp, length = lengthOf(v), onLongClick = {
+                    FilmMenu.asked = FilmChoice(v.episode.title, v.episode.thumbnailUrl, onPlay = { onPlay(v) }, pages = { listOf(v.episode.url) }, id = v.episode.url)
+                }) { onPlay(v) }
             }
         }
     }

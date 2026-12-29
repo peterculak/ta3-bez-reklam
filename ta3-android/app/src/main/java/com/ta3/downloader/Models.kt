@@ -858,8 +858,16 @@ data class TmdbDetails(
     val genres: List<String> = emptyList(),
     val runtimeMinutes: Int = 0,
     val tagline: String = "",
-    val overview: String = ""
+    val overview: String = "",
+    /** Its trailers' YouTube ids, the one to play first. */
+    val trailers: List<String> = emptyList(),
+    val cast: List<TmdbPerson> = emptyList()
 )
+
+/** An actor and who they play. */
+data class TmdbPerson(val name: String, val role: String, val photoPath: String?) {
+    val photoUrl: String? get() = photoPath?.let { "https://image.tmdb.org/t/p/w185$it" }
+}
 
 data class TmdbGenre(val id: Int, val name: String) {
     companion object {

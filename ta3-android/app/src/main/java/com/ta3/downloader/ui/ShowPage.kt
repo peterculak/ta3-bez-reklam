@@ -327,10 +327,10 @@ fun ShowHero(picture: String?, logoFor: String, onBack: (() -> Unit)? = null, as
 
 /**
  * A show's short description, three lines of it until it is tapped. [pending]: it is still on its way; its three lines
- * are kept for it, so it pushes nothing down when it comes.
+ * are kept for it, so it pushes nothing down when it comes. [onOpen]: a tap calls this instead of unfolding it here.
  */
 @Composable
-fun ShowDescription(description: String?, pending: Boolean) {
+fun ShowDescription(description: String?, pending: Boolean, onOpen: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         val kept = remember { pending }
         if (kept || !description.isNullOrBlank()) {
@@ -347,7 +347,7 @@ fun ShowDescription(description: String?, pending: Boolean) {
                 Text(
                     description.orEmpty(), fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     minLines = if (kept) 3 else 1, maxLines = if (open || whole) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(enabled = !description.isNullOrBlank()) { open = !open }
+                    modifier = Modifier.clickable(enabled = !description.isNullOrBlank()) { if (onOpen != null) onOpen() else open = !open }
                 )
                 if (pending && description.isNullOrBlank()) Column { GhostLine(20.sp, 0.95f); GhostLine(20.sp, 0.9f); GhostLine(20.sp, 0.6f) }
             }

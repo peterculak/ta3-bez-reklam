@@ -104,7 +104,7 @@ import kotlinx.coroutines.launch
 /** Stiahnuté's pill for the films on the Pi. */
 internal const val RASPBERRY_LABEL = "Raspberry"
 
-private fun Context.activity(): Activity? = generateSequence(this) { (it as? ContextWrapper)?.baseContext }.firstNotNullOfOrNull { it as? Activity }
+internal fun Context.activity(): Activity? = generateSequence(this) { (it as? ContextWrapper)?.baseContext }.firstNotNullOfOrNull { it as? Activity }
 
 private fun toast(context: Context, text: String) = Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show()
 
@@ -167,7 +167,7 @@ fun PiChoiceHost() {
     }
 }
 
-private fun diskText(d: PiLink.Disk?): String = when {
+internal fun diskText(d: PiLink.Disk?): String = when {
     d == null -> "Pozriete si ho na televízore"
     !d.available -> "Disk nie je pripojený"
     else -> "Pozriete si ho na televízore · voľné ${formatFileSize(d.free)}"

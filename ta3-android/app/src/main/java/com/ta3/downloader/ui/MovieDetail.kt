@@ -2,7 +2,7 @@ package com.ta3.downloader.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -36,9 +36,10 @@ import com.ta3.downloader.player.Playback
 import com.ta3.downloader.player.PlaybackPositions
 
 /**
- * A Prehraj.to film or series: the show player's own player on top ([PagePlayer], as on Stiahnuté), with the page's
- * contents in its sheet. A series lists its seasons (pills) and episodes and opens paused on the episode to continue;
- * a film opens paused on its best file ([PrehrajPick]) and lists its files. A tap on a row plays it right there.
+ * A Prehraj.to film or series: first what it is ([FilmPage]), and once something of it is to play, its player.
+ * Of the player: the show player's own player on top ([PagePlayer], as on Stiahnuté), with the page's
+ * contents in its sheet. A series lists its seasons (pills) and episodes, a film its files, best first ([PrehrajPick]).
+ * A tap on a row plays it right there.
  */
 @Composable
 fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
@@ -70,36 +71,32 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
         if (nothing) Playback.withController(context) { c -> if (!ours(c) && c.mediaItemCount > 0) Playback.stop(context) }
     }
 
-    run {
+    // what was asked for on the film's page; "Pokračovať" on Home and the small picture of this film skip that page
+    var file by remember(item.id) { mutableStateOf<String?>(null) }
+    var episode by remember(item.id) { mutableStateOf<Int?>(null) }
+    var plays by remember(item.id) { mutableStateOf(state.moviePlay || Playback.controllerOrNull()?.let(ours) == true) }
+    if (!plays) FilmPage(item, state, viewModel, close) { f, e -> file = f; episode = e; plays = true }
+    else {
         PagePlayer(
             shown = true, bottomInset = 0.dp, loadKey = item.id.takeIf { ready },
             load = { c ->
-                // Home's "Pokračovať" opens the page playing; otherwise it opens paused
-                val play = state.moviePlay
-                if (ours(c)) { if (play) c.play(); return@PagePlayer }
+                // back from its small picture it goes on as it was
+                if (ours(c)) { if (state.moviePlay) c.play(); return@PagePlayer }
+                val play = true
                 if (item.isTv) viewModel.loadSeriesEpisode(context,
-                    viewModel.seriesStart(item.id, state.browseEpisodesSeason, state.browseEpisodes.map { it.number }.sorted()), play)
+                    episode ?: viewModel.seriesStart(item.id, state.browseEpisodesSeason, state.browseEpisodes.map { it.number }.sorted()), play)
                 else {
                     // the file watched last (each file keeps its own place), else the best one
                     val last = state.prehrajSearchResults.map { it.pageUrl }
                         .filter { PlaybackPositions.savedAt(context, it) > 0 }.maxByOrNull { PlaybackPositions.savedAt(context, it) }
-                    viewModel.loadFilmFile(context, last, play)
+                    viewModel.loadFilmFile(context, file ?: last, play)
                 }
             },
             tabs = false, onLeave = close, emptyPicture = item.heroUrl, isCurrent = ours
         ) { _, _ ->
             Column {
                 Heading(item, state)
-                val pills = rememberPills()
-                // with the episodes, not before them: they would push them down
-                if (item.isTv && state.browseSeasons.size > 1 && state.browseEpisodes.isNotEmpty()) LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                ) {
-                    items(state.browseSeasons, key = { it.number }) { sn ->
-                        Pill("Séria ${sn.number}", state.browseSelectedSeason == sn.number, { viewModel.selectBrowseSeason(sn.number) }, pills)
-                    }
-                }
+                if (item.isTv) Seasons(state, viewModel, rememberPills())
                 // like the player's episode list: the loaded row comes into view once it is 4th or further down
                 val listState = rememberLazyListState()
                 val loadedRow = if (item.isTv) state.browseEpisodes.indexOfFirst {
@@ -120,12 +117,25 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
     }
 }
 
+/** The season pills of a series; with the episodes, not before them: they would push them down. */
+@Composable
+internal fun Seasons(state: UiState, viewModel: MainViewModel, pills: Pills) {
+    if (state.browseSeasons.size > 1 && state.browseEpisodes.isNotEmpty()) LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+    ) {
+        items(state.browseSeasons, key = { it.number }) { sn ->
+            Pill("Séria ${sn.number}", state.browseSelectedSeason == sn.number, { viewModel.selectBrowseSeason(sn.number) }, pills)
+        }
+    }
+}
+
 /** The title, and the year with a film's length (a series' seasons) under it: no plot, as Prime's sheet has none. */
 @Composable
 private fun Heading(item: TmdbItem, state: UiState) {
     val facts = listOfNotNull(
         item.year.takeIf { it.isNotEmpty() },
-        if (item.isTv) state.browseSeasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 séria" else if (it in 2..4) "$it série" else "$it sérií" }
+        if (item.isTv) state.browseSeasons.size.takeIf { it > 0 }?.let(::seasonCount)
         else state.movieDetails?.runtimeMinutes?.takeIf { it > 0 }?.let { formatDuration(it * 60) }
     ).joinToString(" · ")
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
@@ -136,7 +146,7 @@ private fun Heading(item: TmdbItem, state: UiState) {
 }
 
 /** The shown season's episodes; the previous season stays (dimmed) while the picked one loads. */
-private fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: String?, onRetry: () -> Unit, onPlay: (Int) -> Unit) {
+internal fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: String?, onRetry: () -> Unit, onPlay: (Int) -> Unit) {
     if (state.browseEpisodes.isEmpty()) {
         item {
             if (state.browseError != null) Empty("Epizódy sa nepodarilo načítať", "Skontrolujte pripojenie k internetu a skúste znova.", onRetry)
@@ -156,7 +166,14 @@ private fun LazyListScope.episodes(item: TmdbItem, state: UiState, playingId: St
         Box(Modifier.graphicsLayer { alpha = if (switching) 0.4f else 1f }) {
             SheetRow(id, "${ep.number}. " + ep.name.ifBlank { "Epizóda ${ep.number}" }, facts,
                 picture = ep.stillUrl, showPicture = pictures, loaderAtOnce = i < GHOST_ROWS, playing = playingId == id,
-                lengthMs = ep.runtimeMinutes * 60_000L) { if (!switching) onPlay(ep.number) }
+                lengthMs = ep.runtimeMinutes * 60_000L, onHold = {
+                    val code = Playback.codeOf(id)
+                    val names = state.movieTitles.ifEmpty { listOf(item.title) }
+                    if (!switching) FilmMenu.asked = FilmChoice(
+                        listOf("${item.title} $code", ep.name).filter { it.isNotBlank() }.joinToString(" · "), item.heroUrl, onPlay = { onPlay(ep.number) },
+                        pages = { PrehrajScraper.episodePages(names.map { "$it $code" }, code, ep.runtimeMinutes) },
+                        id = id, item = item, season = season, episode = ep.number)
+                }) { if (!switching) onPlay(ep.number) }
         }
     }
 }
@@ -173,7 +190,7 @@ internal fun fileFacts(m: PrehrajMovie, length: Boolean = true): String {
 }
 
 /** The film's files, best first: what tells them apart (length, size, quality, dubbing) under each name. */
-private fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () -> Unit, onPlay: (String) -> Unit) {
+internal fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () -> Unit, onPlay: (String) -> Unit) {
     when {
         state.prehrajSearching -> item { GhostRows(titleLines = 1) }
         state.prehrajSearchError != null -> item { Empty("Prehraj.to sa nepodarilo načítať", state.prehrajSearchError, onRetry) }
@@ -191,7 +208,10 @@ private fun LazyListScope.files(state: UiState, playingId: String?, onRetry: () 
             val facts = fileFacts(m)
             // a file's name says less than its facts: one line for the name, two for the facts
             SheetRow(m.pageUrl, m.title, facts, picture = m.thumbnailUrl.ifBlank { null }, showPicture = true, loaderAtOnce = i < GHOST_ROWS,
-                playing = playingId == m.pageUrl, lengthMs = m.seconds * 1000L, titleLines = 1) { onPlay(m.pageUrl) }
+                playing = playingId == m.pageUrl, lengthMs = m.seconds * 1000L, titleLines = 1, onHold = {
+                    FilmMenu.asked = FilmChoice(state.movieDetail?.title ?: m.title, state.movieDetail?.heroUrl ?: m.thumbnailUrl.ifBlank { null },
+                        onPlay = { onPlay(m.pageUrl) }, pages = { listOf(m.pageUrl) }, id = m.pageUrl, item = state.movieDetail)
+                }) { onPlay(m.pageUrl) }
         }
     }
 }
@@ -228,11 +248,11 @@ internal fun Empty(title: String, text: String, onRetry: (() -> Unit)?) = Column
  * ▶ when playing) and the title and facts beside it; without pictures (a season of none), the same without one.
  * Every row is one height (three lines: two of title and the facts, or one and two), so switching seasons moves nothing.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SheetRow(
     id: String, title: String, facts: String, picture: String?, showPicture: Boolean, playing: Boolean, lengthMs: Long,
-    titleLines: Int = 2, loaderAtOnce: Boolean = false, onClick: () -> Unit
+    titleLines: Int = 2, loaderAtOnce: Boolean = false, onHold: () -> Unit, onClick: () -> Unit
 ) {
     val context = LocalContext.current
     val changes by PlaybackPositions.changes.collectAsState()
@@ -244,7 +264,7 @@ private fun SheetRow(
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onHold)
             .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
