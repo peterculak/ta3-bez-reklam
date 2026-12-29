@@ -6,17 +6,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -34,8 +42,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -49,6 +59,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.ta3.downloader.ui.glass.Choice
@@ -56,6 +67,7 @@ import com.ta3.downloader.ui.glass.Glass
 import com.ta3.downloader.ui.glass.LocalGlass
 import com.ta3.downloader.ui.glass.LocalMenus
 import com.ta3.downloader.ui.glass.PillSwell
+import com.ta3.downloader.ui.glass.pageBehind
 import com.ta3.downloader.ui.glass.rememberTouch
 
 /*
@@ -98,10 +110,49 @@ internal fun HeaderGroup(modifier: Modifier = Modifier, content: @Composable Row
 internal fun PillStrip(row: @Composable (Modifier, PaddingValues) -> Unit) {
     val page = LocalPageGlass.current
     if (!Look.glass || page == null) { row(Modifier.fillMaxWidth().height(48.dp), PaddingValues(horizontal = 16.dp)); return }
-    Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp, vertical = 2.dp)) {
-        StillGlass(page, Modifier.matchParentSize())
-        row(Modifier.fillMaxSize().clip(CircleShape), PaddingValues(horizontal = 6.dp))
+    Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+        // no wider than its pills, in the middle when they don't fill the row
+        Box(Modifier.fillMaxHeight()) {
+            StillGlass(page, Modifier.matchParentSize())
+            row(Modifier.fillMaxHeight().clip(CircleShape), PaddingValues(horizontal = 6.dp))
+        }
     }
+}
+
+/** Inside a glass strip a pill is only its name, and the chosen one a lighter place in the glass. */
+internal val LocalInStrip = compositionLocalOf { false }
+
+/**
+ * Pills within a page, which scroll away with it, [sides] from the screen's edges: pills of their own in the classic theme; in glass
+ * on one piece of it, no wider than they are and in the middle. The page's ground is plain there, so nothing is blurred for it.
+ */
+@Composable
+internal fun PageStrip(modifier: Modifier = Modifier, state: LazyListState = rememberLazyListState(), pills: LazyListScope.() -> Unit) {
+    if (!Look.glass) LazyRow(modifier, state, PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = pills)
+    else StripGround(modifier, 12.dp) { LazyRow(it, state, PaddingValues(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, content = pills) }
+}
+
+/** The same for a few that are always there. */
+@Composable
+internal fun PageStripRow(modifier: Modifier = Modifier, sides: Dp = 16.dp, pills: @Composable RowScope.() -> Unit) {
+    if (!Look.glass) Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = sides), Arrangement.spacedBy(8.dp), Alignment.CenterVertically, pills)
+    else StripGround(modifier, (sides - 4.dp).coerceAtLeast(0.dp)) { Row(it.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, content = pills) }
+}
+
+@Composable
+private fun StripGround(modifier: Modifier, sides: Dp, row: @Composable (Modifier) -> Unit) = Box(modifier.fillMaxWidth().padding(horizontal = sides), contentAlignment = Alignment.Center) {
+    CompositionLocalProvider(LocalInStrip provides true) { row(Modifier.height(44.dp).plainGlass()) }
+}
+
+/** Glass over a plain ground. */
+private fun Modifier.plainGlass() = clip(CircleShape).drawBehind {
+    val round = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+    drawRect(Color.White, alpha = 0.08f)
+    val w = 1.dp.toPx()
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.19f))),
+        Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), round, style = androidx.compose.ui.graphics.drawscope.Stroke(w)
+    )
 }
 
 /** The blurred band behind a header that goes up by [lift] (px, 0 or less): it stays behind the clock. */
@@ -118,7 +169,7 @@ internal fun HeaderBand(b: Backdrop, height: () -> Int, lift: () -> Float = { 0f
 
 /** A page with a [header] that stays: above its [list] in the classic theme, over it in glass, when the list starts that much lower. */
 @Composable
-internal fun HeadedPage(modifier: Modifier, header: @Composable () -> Unit, list: @Composable (top: androidx.compose.ui.unit.Dp) -> Unit) {
+internal fun HeadedPage(modifier: Modifier, header: @Composable () -> Unit, list: @Composable (top: Dp) -> Unit) {
     if (!Look.glass) { Column(modifier.fillMaxSize()) { header(); Box(Modifier.weight(1f)) { list(0.dp) } }; return }
     val density = LocalDensity.current
     val status = WindowInsets.statusBars.getTop(density)
@@ -164,7 +215,7 @@ private val SheetGlass = Color(0xFF2A2A2A)
 internal fun windowGround(classic: Color): Color = if (!Look.glass) classic else SheetGlass.copy(alpha = if (blursWindows()) 0.62f else 0.97f)
 
 /** Its corners. */
-internal fun windowCorners(classic: androidx.compose.ui.graphics.Shape, round: androidx.compose.ui.unit.Dp = 34.dp) = if (Look.glass) RoundedCornerShape(round) else classic
+internal fun windowCorners(classic: androidx.compose.ui.graphics.Shape, round: Dp = 34.dp) = if (Look.glass) RoundedCornerShape(round) else classic
 
 /** False on old phones, and while Android saves the battery. */
 @Composable
@@ -197,3 +248,31 @@ internal fun AppAlert(
     onDismissRequest, confirmButton = { BlurBehind(); confirmButton() }, modifier = modifier, dismissButton = dismissButton, title = title, text = text,
     shape = windowCorners(androidx.compose.material3.AlertDialogDefaults.shape), containerColor = windowGround(androidx.compose.material3.AlertDialogDefaults.containerColor)
 )
+
+// ─── The players' pages ───
+
+/** The ground of a panel that comes in over [b]'s page: that page far out of focus, and darker. */
+@Composable
+internal fun Modifier.panelGlass(b: Backdrop): Modifier =
+    pageBehind(b, 22.dp).background(Yt.Page.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.76f else 0.97f))
+
+/**
+ * The ground of what lies on a playing picture. In glass a light, see-through one with an edge: it doesn't blur the video, which
+ * would have to be done anew for each of its frames. [dark]: more of it under small text.
+ */
+internal fun Modifier.onPicture(dark: Float = 0.28f): Modifier = if (!Look.glass) clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)) else clip(CircleShape).drawBehind {
+    if (size.width < 1f) return@drawBehind
+    val round = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+    drawRect(Color.Black, alpha = dark)
+    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.10f))))
+    val w = 1.dp.toPx()
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.28f))),
+        Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w), round, style = androidx.compose.ui.graphics.drawscope.Stroke(w)
+    )
+}
+
+/** Buttons on a playing picture: on one such ground in glass, on none in the classic theme. */
+@Composable
+internal fun PictureGroup(content: @Composable RowScope.() -> Unit) =
+    Row(if (Look.glass) Modifier.height(44.dp).onPicture() else Modifier, verticalAlignment = Alignment.CenterVertically, content = content)

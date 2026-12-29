@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.*
@@ -61,16 +62,17 @@ internal fun FilmPage(item: TmdbItem, state: UiState, viewModel: MainViewModel, 
             (row + textAt.start)..(row + textAt.endInclusive)
         }
     }
+    val under = rememberBackdrop()
     TrailerPlays(details?.trailers.orEmpty(), trailer)
     val pills = rememberPills()
     val come = remember { Animatable(0f) }
     LaunchedEffect(Unit) { come.animateTo(1f, Motion.enter()) }
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = come.value; translationY = (1f - come.value) * 16.dp.toPx() }.background(MaterialTheme.colorScheme.background)) {
-        LazyColumn(Modifier.fillMaxSize(), list, userScrollEnabled = !panel.there, contentPadding = PaddingValues(bottom = LocalBottomBar.current + 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().seenByGlass(under), list, userScrollEnabled = !panel.there, contentPadding = PaddingValues(bottom = LocalBottomBar.current + 24.dp)) {
             item(key = "hero") {
                 Box(Modifier.onSizeChanged { heroHeight = it.height }) {
-                    ShowHero(item.heroUrl, "prehraj", onBack = onClose, aspect = 1.55f, video = { TrailerPicture(details?.trailers.orEmpty(), trailer) })
-                    if (trailer.showing) IconButton(
+                    ShowHero(item.heroUrl, "prehraj", onBack = if (Look.glass) null else onClose, aspect = 1.55f, video = { TrailerPicture(details?.trailers.orEmpty(), trailer) })
+                    if (trailer.showing && !Look.glass) IconButton(
                         onClick = { trailer.sound = !trailer.sound },
                         modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp).clip(CircleShape).background(Color(0x99000000))
                     ) {
@@ -104,8 +106,23 @@ internal fun FilmPage(item: TmdbItem, state: UiState, viewModel: MainViewModel, 
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp))
             }
         }
+        androidx.compose.runtime.CompositionLocalProvider(LocalPageGlass provides under) {
+        if (Look.glass) {
+            // behind the clock and the buttons once the picture has gone up under them
+            val bar = WindowInsets.statusBars.getTop(LocalDensity.current) + with(LocalDensity.current) { 48.dp.roundToPx() }
+            HeaderBand(under, { bar }, alpha = {
+                val left = if (list.firstVisibleItemIndex > 0) 0f else (heroHeight - list.firstVisibleItemScrollOffset - bar).toFloat()
+                (1f - left / bar).coerceIn(0f, 1f)
+            })
+            val top = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 2.dp)
+            HeaderGroup(top) { GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", size = 44.dp, onClick = onClose) }
+            if (trailer.showing) HeaderGroup(top.align(Alignment.TopEnd)) {
+                GlassIcon(if (trailer.sound) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff, if (trailer.sound) "Vypnúť zvuk" else "Zapnúť zvuk", size = 44.dp) { trailer.sound = !trailer.sound }
+            }
+        }
         AboutPanelView(panel, if (item.isTv) "O seriáli" else "O filme", details?.tagline.orEmpty(), about.orEmpty(),
             Modifier.padding(top = with(LocalDensity.current) { heroHeight.toDp() }))
+        }
     }
 }
 

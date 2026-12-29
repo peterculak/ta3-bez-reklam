@@ -37,6 +37,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import com.ta3.downloader.ui.onPicture
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -490,6 +494,7 @@ internal fun PortraitPlayer(
         val card = if (mini != null) CardPreview.takeover else null
         if (mini != null && card?.lifts == true) LaunchedEffect(card) { mini.lift(card.from, density, screen, statusTop) { card.placed = true } }
         run {
+            val ground = com.ta3.downloader.ui.rememberBackdrop()
             val dragGap = { (videoTop() - statusTop).coerceAtLeast(0f) * SHEET_AHEAD }
             Column(
                 Modifier
@@ -498,9 +503,12 @@ internal fun PortraitPlayer(
                     .offset { IntOffset(0, (pictureTop() + videoH + dragGap() + (card?.below(pagePlace(statusTop, videoW)) ?: 0f)).toInt()) }
                     .graphicsLayer { alpha = sheetAlpha() * pageAlpha() }
                     .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                    .onGloballyPositioned { ground.origin = it.positionInRoot() }
                     .drawBehind {
-                        drawRect(Color.Black)
-                        light.draw(this, 0f, Glow.SHEET_REACH.toPx()) { it.sheet }
+                        val reach = Glow.SHEET_REACH.toPx()
+                        val draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = { drawRect(Color.Black); light.draw(this, 0f, reach) { it.sheet } }
+                        // the glass on the sheet has the light under it
+                        if (com.ta3.downloader.ui.Look.glass) { ground.page.record { draw() }; drawLayer(ground.page) } else draw()
                     }
                     // nothing of the list under the gesture line: YouTube's strip there is black
                     .drawWithContent { drawContent(); drawRect(Color.Black, androidx.compose.ui.geometry.Offset(0f, size.height - navBottom), androidx.compose.ui.geometry.Size(size.width, navBottom.toFloat())) }
@@ -509,7 +517,7 @@ internal fun PortraitPlayer(
                     } else Modifier)
             ) {
                 // the contents: the host's (the player screen's episodes, Stiahnuté's channels and downloads)
-                androidx.compose.runtime.CompositionLocalProvider(LocalSheetPull provides sheetPull) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalSheetPull provides sheetPull, com.ta3.downloader.ui.LocalPageGlass provides ground) {
                     PortraitSheetScope(focused, dp(navBottom.toFloat()) + bottomInset + 8.dp, { glide(true) }).sheet()
                 }
             }
@@ -649,13 +657,14 @@ internal fun PortraitPlayer(
         if (controls > 0f && controlsOnPage && !floating) {
             // top row: fixed at the top of the screen in both modes
             Row(
-                Modifier.fillMaxWidth().offset { IntOffset(0, statusTop) }.then(pictureDrag).padding(horizontal = 4.dp, vertical = 4.dp)
+                Modifier.fillMaxWidth().offset { IntOffset(0, statusTop) }.then(pictureDrag).padding(horizontal = if (com.ta3.downloader.ui.Look.glass) 12.dp else 4.dp, vertical = 4.dp)
                     .graphicsLayer { alpha = overlay() },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // none where there is nothing to close: Stiahnuté is a tab, not a screen over the app
-                if (onClose != null) IconButton(onClick = { onClose(); if (embedded && focused) glide(false) }) { Icon(if (mini != null && !focused) YtIcons.Down else YtIcons.Close, if (mini != null && !focused) "Zmenšiť" else "Zavrieť", tint = Color.White) }
+                if (onClose != null) com.ta3.downloader.ui.PictureGroup { IconButton(onClick = { onClose(); if (embedded && focused) glide(false) }, modifier = if (com.ta3.downloader.ui.Look.glass) Modifier.size(44.dp) else Modifier) { Icon(if (mini != null && !focused) YtIcons.Down else YtIcons.Close, if (mini != null && !focused) "Zmenšiť" else "Zavrieť", tint = Color.White) } }
                 Spacer(Modifier.weight(1f))
+                com.ta3.downloader.ui.PictureGroup {
                 CaptionButton(captions, touch)
                 if (!acts) VideoAudioButton(picture, touch)
                 val speed = c.playbackParameters.speed
@@ -664,6 +673,7 @@ internal fun PortraitPlayer(
                     c.setPlaybackSpeed(SPEEDS[(SPEEDS.indexOfFirst { it >= speed - 0.01f }.coerceAtLeast(0) + 1) % SPEEDS.size])
                 }) {
                     Text(if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x", color = Color.White, fontSize = 16.sp)
+                }
                 }
             }
 
@@ -720,7 +730,7 @@ internal fun PortraitPlayer(
             ) {
                 if (live) com.ta3.downloader.ui.LiveTag(Modifier.padding(start = 4.dp))
                 else if (duration > 0) Text("${formatTime(position)} / ${formatTime(duration)}", color = Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.3f)).padding(horizontal = 8.dp, vertical = 4.dp))
+                    modifier = Modifier.onPicture(dark = 0.6f).padding(horizontal = 8.dp, vertical = 4.dp))
                 Spacer(Modifier.weight(1f))
                 if (!acts) {
                     TvButton(c.currentMediaItem, touch)
@@ -730,7 +740,7 @@ internal fun PortraitPlayer(
                 }
                 IconButton(onClick = { touch(); onFullscreen(true) }, modifier = Modifier.size(48.dp)) {
                     // two arrows to the corners on a dark disc, as YouTube's
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp).onPicture(), contentAlignment = Alignment.Center) {
                         Icon(YtIcons.Full, "Celá obrazovka", tint = Color.White, modifier = Modifier.size(22.dp))
                     }
                 }
@@ -831,7 +841,7 @@ private fun PlayRow(c: MediaController, playing: Boolean, current: Int, count: I
     val context = LocalContext.current
     Box(modifier.height(60.dp), contentAlignment = Alignment.Center) {
         @Composable fun Disc(icon: androidx.compose.ui.graphics.vector.ImageVector, said: String, across: Dp, glyph: Dp, x: Dp = 0.dp, there: Boolean = true, onClick: () -> Unit) = Box(
-            Modifier.offset(x = x).size(across).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).clickable(enabled = there) { touch(); onClick() },
+            Modifier.offset(x = x).size(across).onPicture().clickable(enabled = there) { touch(); onClick() },
             contentAlignment = Alignment.Center
         ) { Icon(icon, said, tint = Color.White.copy(alpha = if (there) 1f else 0.4f), modifier = Modifier.size(glyph)) }
         // live TV: the channel before and the next, as a swipe does

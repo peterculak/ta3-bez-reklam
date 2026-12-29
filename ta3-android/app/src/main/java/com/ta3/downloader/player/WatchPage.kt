@@ -171,7 +171,7 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 1.dp, top = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = if (com.ta3.downloader.ui.Look.glass) 12.dp else 1.dp, top = 6.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
             // a video played from outside YouTube's lists learns its channel from the look-up, which lands a moment later
             // its own state for each video: produceState's would start the next one from this one's channel
             val found = remember(item) { mutableStateOf(facts.logo to facts.channelId()) }
@@ -194,6 +194,7 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
             else if (facts.onYouTubeVideo && feed != null) YtFollow(facts, seen.second, feed, web?.avatar)
             // 41 dp from one to the next, up to the right edge
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                com.ta3.downloader.ui.HeaderGroup {
                 VideoAudioButton(s.picture, {}, small = true)
                 PlayerDownloadButton(c, item, {})
                 RecordButton(item, {}, 41.dp)
@@ -204,6 +205,7 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
                     com.ta3.downloader.ui.YtSaveButton(remember(id, facts.title) { com.ta3.downloader.YtSaveVideo(id, facts.title) })
                 }
                 TvButton(item, {}, 41.dp)
+                }
             }
         }
     }
@@ -212,10 +214,13 @@ internal fun WatchHeader(c: MediaController, s: PlayerSnapshot, onAbout: () -> U
 /** YouTube's: white until subscribed, then quiet glass. */
 @Composable
 internal fun SubscribePill(on: Boolean, onClick: () -> Unit) {
-    val ground by androidx.compose.animation.animateColorAsState(if (on) Yt.Glass else Yt.Light, Motion.change(), label = "subscribe")
+    val page = com.ta3.downloader.ui.LocalPageGlass.current?.takeIf { com.ta3.downloader.ui.Look.glass }
+    val ground by androidx.compose.animation.animateColorAsState(if (!on) Yt.Light else if (page != null) Color.Transparent else Yt.Glass, Motion.change(), label = "subscribe")
     val ink by androidx.compose.animation.animateColorAsState(if (on) Yt.Light else Yt.Page, Motion.change(), label = "subscribe text")
-    Box(Modifier.height(34.dp).clip(RoundedCornerShape(50)).background(ground).clickable(onClick = onClick).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-        Text(if (on) "Odoberané" else "Odoberať", color = ink, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    Box(Modifier.height(if (page != null) 44.dp else 34.dp).clip(RoundedCornerShape(50)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        if (page != null && on) com.ta3.downloader.ui.StillGlass(page, Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(ground))
+        Text(if (on) "Odoberané" else "Odoberať", color = ink, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.padding(horizontal = if (page != null) 16.dp else 12.dp))
     }
 }
 
@@ -308,8 +313,9 @@ internal fun YtSubscribePill(subscribed: Boolean, downloads: Boolean, onSubscrib
     val ground by animateColorAsState(groundTo, if (instant) snap() else Motion.change(), label = "pill ground")
     val width by animateDpAsState(widthTo, if (instant) snap() else Motion.change(), label = "pill width")
     val glass = if (running) t >= GLASS_AT else subscribed
+    val page = com.ta3.downloader.ui.LocalPageGlass.current?.takeIf { com.ta3.downloader.ui.Look.glass }
     Box(
-        Modifier.width(width).height(32.dp).clip(RoundedCornerShape(50)).background(ground)
+        Modifier.width(width).height(if (page != null) 44.dp else 32.dp).clip(RoundedCornerShape(50)).background(ground)
             .clickable(
                 interactionSource = null, indication = if (glass) GlassPress else if (signIn != null) GlassPressDark else null,
                 onClickLabel = if (glass) "Odber" else "Odoberať"
@@ -327,6 +333,7 @@ internal fun YtSubscribePill(subscribed: Boolean, downloads: Boolean, onSubscrib
             },
         contentAlignment = Alignment.Center
     ) {
+        if (page != null && glass) com.ta3.downloader.ui.StillGlass(page, Modifier.matchParentSize())
         when {
             running && t >= GLASS_AT && t < ICONS_AT -> {}
             glass -> Row(verticalAlignment = Alignment.CenterVertically) {

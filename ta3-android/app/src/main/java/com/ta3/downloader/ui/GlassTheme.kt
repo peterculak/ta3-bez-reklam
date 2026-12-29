@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +53,12 @@ object Look {
         private set
     val glass get() = now == AppLook.GLASS
 
-    fun start(context: Context) { now = AppSettings(context).look }
-    fun choose(context: Context, look: AppLook) { now = look; AppSettings(context).look = look }
+    fun start(context: Context) {
+        now = AppSettings(context).look
+        LookNews.notice.start(context)
+        if (glass) LookNews.notice.done(context)   // found without being told
+    }
+    fun choose(context: Context, look: AppLook) { now = look; AppSettings(context).look = look; LookNews.notice.done(context) }
 }
 
 /** How much of a page's end lies under the floating tabs: lists end that much later. None in the classic theme. */
@@ -94,8 +99,14 @@ internal fun Modifier.glassBand(b: Backdrop): Modifier = composed {
 @Composable
 internal fun LookCard() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lit = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(LookNews.reveal) {
+        if (LookNews.reveal) try { lit.animateTo(1f, Motion.ground()); kotlinx.coroutines.delay(2_000) } finally { LookNews.reveal = false }
+        else lit.animateTo(0f, Motion.ground())
+    }
+    val light = MaterialTheme.colorScheme.primary
     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.drawBehind { if (lit.value > 0f) drawRect(light, alpha = 0.22f * lit.value) }.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Vzhľad", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Text("Lišty a ponuky aplikácie", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)

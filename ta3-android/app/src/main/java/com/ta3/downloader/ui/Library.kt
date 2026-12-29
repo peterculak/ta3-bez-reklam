@@ -431,10 +431,7 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
                 PlayAllButton(loading = state.playAllLoading == tab, pill = true, modifier = Modifier.weight(1f)) { vm.playChannel(context, tab) }
                 liveChannelOf(tab)?.let { LiveButton(it) }
             }
-            Row(
-                Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = pad),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            PageStripRow(Modifier.padding(top = 12.dp), sides = pad) {
                 listOf(ShowsSort.NEWEST to "Najnovšie", ShowsSort.NAME_ASC to "A–Z", ShowsSort.NAME_DESC to "Z–A").forEach { (s, label) ->
                     Pill(label, s == state.showsSort, { vm.setShowsSort(s) }, chips)
                 }

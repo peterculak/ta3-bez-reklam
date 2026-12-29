@@ -56,13 +56,7 @@ fun PrehrajBrowse(state: UiState, actions: BrowseActions, modifier: Modifier = M
         val genres = state.browseGenres[type].orEmpty()
         val types = rememberPills()
         val pills = rememberPills()
-        LazyRow(
-            state = actions.scroll.list("chips"),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-        ) {
+        PageStrip(Modifier.padding(top = 4.dp, bottom = 8.dp), actions.scroll.list("chips")) {
             item { Pill("Filmy", type == "movie", { actions.onType("movie") }, types) }
             item { Pill("Seriály", type == "tv", { actions.onType("tv") }, types) }
             // these are the same for both and always there; the genres join them at the end once loaded

@@ -55,6 +55,7 @@ fun PillLink(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) 
  */
 @Composable
 fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modifier: Modifier = Modifier, glass: Boolean = false) {
+    if (!glass && LocalInStrip.current) { Pill(label, selected, onClick, row, modifier, glass = true); return }
     val place = remember { PillPlace() }
     val light = MaterialTheme.colorScheme.onBackground
     // just chosen: the white sets out from where it is; a pill that comes into view chosen has it already
@@ -67,7 +68,7 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
         row.white = { place.at?.takeIf { it.isAttached }?.let { slide.now(Rect(Offset.Zero, it.size.toSize())).translate(it.positionInRoot()) } }
     }
     LaunchedEffect(slide) { slide.way.animateTo(1f, Motion.move()) }
-    val text = animateColorAsState(if (selected && !glass) MaterialTheme.colorScheme.background else light, Motion.change(), label = "pill")
+    val text = animateColorAsState(if (selected && !glass && !Look.glass) MaterialTheme.colorScheme.background else light, Motion.change(), label = "pill")
     val round = if (glass) 18.dp else if (Look.glass) 16.dp else 8.dp
     Text(
         label, fontSize = if (glass) 16.sp else 14.sp, lineHeight = if (glass) 20.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -83,7 +84,7 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
                 if (!selected) return@drawBehind
                 val r = slide.now(Rect(Offset.Zero, size))
                 val there = if (slide.from == null) slide.way.value else 1f
-                if (!glass) { drawRoundRect(light, r.topLeft, r.size, corner, alpha = there); return@drawBehind }
+                if (!glass) { drawRoundRect(light, r.topLeft, r.size, corner, alpha = if (Look.glass) 0.24f * there else there); return@drawBehind }
                 if (Look.glass) { drawRoundRect(Color.White, r.topLeft, r.size, corner, alpha = 0.2f * there); return@drawBehind }
                 drawRoundRect(Brush.horizontalGradient(0f to Yt.PillGlow, 0.35f to Yt.Glass, startX = r.left, endX = r.right), r.topLeft, r.size, corner, alpha = there)
                 val w = 1.dp.toPx()
@@ -93,7 +94,7 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
                 )
             }
             .clip(RoundedCornerShape(round))
-            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, if (selected && !glass) GlassPressDark else GlassPress, onClick = onClick)
+            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, if (selected && !glass && !Look.glass) GlassPressDark else GlassPress, onClick = onClick)
             .padding(horizontal = if (glass) 10.dp else 12.dp, vertical = if (glass) 3.dp else 2.dp)   // 32 dp, also with large letters
             .wrapContentHeight()
     )

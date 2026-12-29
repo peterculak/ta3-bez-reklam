@@ -75,11 +75,7 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
             if (state.jojSeasons.size > 1) {
                 item(key = "seasons") {
                     val pills = rememberPills()
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    PageStrip(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                         items(state.jojSeasons.indices.toList(), key = { it }) { index ->
                             Pill(state.jojSeasons[index].label, state.jojSeasonIndex == index, { viewModel.selectJojSeason(index) }, pills)
                         }

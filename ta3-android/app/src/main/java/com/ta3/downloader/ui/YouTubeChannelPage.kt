@@ -72,7 +72,7 @@ fun YouTubeChannelPage(page: YtPage, state: UiState, vm: MainViewModel, modifier
                             modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { vm.editYtRule(ref) }.padding(vertical = 10.dp)
                         )
                     }
-                    if (page.info?.hasStreams == true) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (page.info?.hasStreams == true) PageStripRow(Modifier.padding(top = 12.dp), sides = 0.dp) {
                         YtPart.entries.forEach { p -> Pill(p.label, page.part == p, { vm.showYtPart(p) }, chips) }
                     }
                 }
@@ -159,7 +159,7 @@ fun YouTubeRuleSheet(rule: YouTubeChannel, state: UiState, vm: MainViewModel) {
             }
             if (!(whole && text.isNotEmpty())) Column {
                 Text("Odkiaľ", fontSize = 13.sp, color = Yt.Grey, modifier = Modifier.padding(bottom = 6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { YtPart.entries.forEach { p -> Pill(p.label, part == p, { part = p }, pills) } }
+                PageStripRow(sides = 0.dp) { YtPart.entries.forEach { p -> Pill(p.label, part == p, { part = p }, pills) } }
             }
             Column {
                 Text("Najkratšie video", fontSize = 13.sp, color = Yt.Grey, modifier = Modifier.padding(bottom = 6.dp))

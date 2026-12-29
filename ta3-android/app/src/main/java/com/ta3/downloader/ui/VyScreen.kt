@@ -290,7 +290,7 @@ private fun GhostPlaylist() = Row(Modifier.fillMaxWidth().padding(start = 16.dp,
 private fun LibraryChips(order: LibraryOrder, filter: LibraryFilter?, onOrder: (LibraryOrder) -> Unit, onFilter: (LibraryFilter) -> Unit) {
     var sheet by remember { mutableStateOf(false) }
     // scrolls sideways: with large letters the three are wider than the screen
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    PageStripRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
         LibraryChip(order.label, false, chevron = true) { sheet = true }
         for (f in LibraryFilter.entries) LibraryChip(f.label, filter == f) { onFilter(f) }
     }
@@ -315,13 +315,13 @@ private fun LibraryChips(order: LibraryOrder, filter: LibraryFilter?, onOrder: (
 
 @Composable
 private fun LibraryChip(label: String, chosen: Boolean, chevron: Boolean = false, onClick: () -> Unit) {
-    val ground by animateColorAsState(if (chosen) Yt.Light else Yt.Glass, Motion.change(), label = "chip")
-    val ink by animateColorAsState(if (chosen) Yt.Page else Yt.Light, Motion.change(), label = "chip ink")
+    val ground by animateColorAsState(if (Look.glass) Color.White.copy(alpha = if (chosen) 0.2f else 0f) else if (chosen) Yt.Light else Yt.Glass, Motion.change(), label = "chip")
+    val ink by animateColorAsState(if (chosen && !Look.glass) Yt.Page else Yt.Light, Motion.change(), label = "chip ink")
     Row(
-        Modifier.height(32.dp).clip(RoundedCornerShape(if (Look.glass) 16.dp else 8.dp)).background(ground).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.height(if (Look.glass) 36.dp else 32.dp).clip(RoundedCornerShape(if (Look.glass) 18.dp else 8.dp)).background(ground).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
+        Text(label, fontSize = if (Look.glass) 16.sp else 14.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
         if (chevron) Icon(YtIcons.Down, null, tint = ink, modifier = Modifier.padding(start = 4.dp).size(18.dp))
     }
 }
@@ -388,7 +388,7 @@ private fun VyHistoryPage(state: UiState, vm: MainViewModel, modifier: Modifier)
         item(key = "title") { Text("História", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
         item(key = "find") { FilterField(query, "Hľadať v histórii", { query = it }) }
         item(key = "kinds") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            PageStrip(Modifier.padding(vertical = 8.dp)) {
                 items(HistoryKind.entries, key = { it.name }) { k -> Pill(k.label, kind == k, { kind = k }, chips) }
             }
         }
@@ -479,7 +479,7 @@ private fun VyChartsPage(state: UiState, vm: MainViewModel, modifier: Modifier) 
     VyPageOf("Rebríčky", "charts", vm, modifier, cards, bigTitle = true) {
         item(key = "title") { Text("Rebríčky", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
         item(key = "kinds") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            PageStrip(Modifier.padding(vertical = 8.dp)) {
                 items(ChartKind.entries, key = { it.name }) { k -> Pill(k.label, kind == k, { kind = k }, chips) }
             }
         }
@@ -498,7 +498,7 @@ private fun VyChartsPage(state: UiState, vm: MainViewModel, modifier: Modifier) 
             hype.shelves.isEmpty() -> item(key = "wait") { Waiting() }
             else -> {
                 item(key = "shelves") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    PageStrip(Modifier.padding(bottom = 8.dp)) {
                         items(hype.shelves, key = { it.title }) { s -> Pill(s.title, s == chosen, { shelf = s.title }, categories) }
                     }
                 }

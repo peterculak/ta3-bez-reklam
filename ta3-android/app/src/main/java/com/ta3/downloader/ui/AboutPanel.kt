@@ -128,17 +128,18 @@ internal fun AboutPanelView(panel: AboutPanel, title: String, tagline: String, t
     if (!panel.there) return
     androidx.activity.compose.BackHandler { panel.close() }
     val page = MaterialTheme.colorScheme.background
+    val glass = LocalPageGlass.current?.takeIf { Look.glass }
     // the rest of it comes once the box has room for it
     val rest = Modifier.graphicsLayer { alpha = ((panel.way.value - 0.6f) / 0.35f).coerceIn(0f, 1f) }
     // what is around the text goes as soon as its box grows, and comes back as it is folded or pulled down
     Box(modifier.fillMaxSize().graphicsLayer {
         val down = if (panel.height > 0) panel.pulled.value / (panel.height * 0.4f) else 0f
         alpha = (panel.way.value * 2f).coerceAtMost(1f) * (1f - down).coerceAtLeast(0f)
-    }.drawBehind { drawRect(page) })
+    }.then(if (glass != null) Modifier.panelGlass(glass) else Modifier.drawBehind { drawRect(page) }))
     Box(
         modifier.fillMaxSize().onSizeChanged { panel.height = it.height }
             .graphicsLayer { translationY = panel.pulled.value; shape = Growing(panel.way.value, panel.from); clip = true }
-            .drawBehind { drawRect(lerp(page, Yt.Panel, panel.way.value)) }
+            .drawBehind { if (glass != null) drawRect(androidx.compose.ui.graphics.Color.White, alpha = 0.07f * panel.way.value) else drawRect(lerp(page, Yt.Panel, panel.way.value)) }
             .nestedScroll(panel.pulls)
     ) {
         // the text sets out from where it is on the page
@@ -150,7 +151,7 @@ internal fun AboutPanelView(panel: AboutPanel, title: String, tagline: String, t
             Text(text, Modifier.onPlaced { panel.textAt = it.positionInParent().y }, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(
-            Modifier.graphicsLayer { translationY = (1f - panel.way.value) * panel.from.start }.then(rest).fillMaxWidth().height(HEADER_HEIGHT).drawBehind { drawRect(Yt.Panel) }
+            Modifier.graphicsLayer { translationY = (1f - panel.way.value) * panel.from.start }.then(rest).fillMaxWidth().height(HEADER_HEIGHT).drawBehind { if (glass == null) drawRect(Yt.Panel) }
                 .draggable(rememberDraggableState { panel.pull(it) }, Orientation.Vertical, onDragStopped = { panel.let(it) })
                 .padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically

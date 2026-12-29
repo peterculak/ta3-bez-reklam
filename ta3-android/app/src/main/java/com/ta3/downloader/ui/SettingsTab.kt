@@ -148,7 +148,7 @@ fun SettingsTab(
 
     val lazyListState = LocalScroll.current.list("settings")
     val shown = LocalScreenShown.current
-    val reveal = if (com.ta3.downloader.player.OnlineVideo.reveal) "online_video" else if (HomeSections.reveal) "home_sections" else if (LiveProgressSettings.reveal) "live_progress" else null
+    val reveal = if (com.ta3.downloader.player.OnlineVideo.reveal) "online_video" else if (HomeSections.reveal) "home_sections" else if (LiveProgressSettings.reveal) "live_progress" else if (LookNews.reveal) "look" else null
     LaunchedEffect(reveal) {
         if (reveal == null) return@LaunchedEffect
         val at = list.indexOfFirst { it.rowKey == reveal }

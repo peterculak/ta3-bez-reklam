@@ -96,24 +96,26 @@ private class Notice(val text: String, val close: String, val onClose: () -> Uni
  * [allowed] is false (an open player). The small player stands above it.
  * - Once, to everyone: videos play by themselves, and where to change it ([onSettings]).
  * - Once, on Domov ([onHome]): YouTube's videos are there, and where to choose what is ([onHomeSettings]). Not in the run that tells the first.
+ * - Once the sheet about the glass theme is answered: where the theme is changed ([onLookSettings]).
  * - Once, while something downloads here or on the Raspberry Pi ([downloading]): its progress is on the locked screen, and where to turn it off ([onLiveSettings]).
  * - A new version that needs the user ([updateNotice]), if [updates] (Nastavenia says it itself); not while something plays or downloads, as it has to wait then.
  */
 @Composable
-internal fun Notices(allowed: Boolean, updates: Boolean, onHome: Boolean, onSettings: () -> Unit, onHomeSettings: () -> Unit, downloading: Boolean, onLiveSettings: () -> Unit) {
+internal fun Notices(allowed: Boolean, updates: Boolean, onHome: Boolean, onSettings: () -> Unit, onHomeSettings: () -> Unit, downloading: Boolean, onLiveSettings: () -> Unit, onLookSettings: () -> Unit) {
     val context = LocalContext.current
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(AFTER_MS); ready = true }
-    val previews = ready && allowed && OnlineVideo.notice.due
+    val look = allowed && LookNews.after
+    val previews = ready && allowed && !look && OnlineVideo.notice.due
     LaunchedEffect(previews) { if (previews) OnlineVideo.notice.seen(context) }
     val another = remember { OnlineVideo.notice.due }
-    val home = ready && allowed && onHome && !another && HomeSections.notice.due
+    val home = ready && allowed && !look && onHome && !another && HomeSections.notice.due
     LaunchedEffect(home) { if (home) HomeSections.notice.seen(context) }
     val signedIn by com.ta3.downloader.YouTubeAccount.isSignedIn.collectAsState()
     val disk by com.ta3.downloader.PiLink.disk.collectAsState()
-    val live = ready && allowed && !previews && !home && LiveProgressSettings.notice.due && (downloading || disk?.films?.any { it.running } == true)
+    val live = ready && allowed && !look && !previews && !home && LiveProgressSettings.notice.due && (downloading || disk?.films?.any { it.running } == true)
     LaunchedEffect(live) { if (live) LiveProgressSettings.notice.seen(context) }
-    val told = previews || home || live
+    val told = look || previews || home || live
     var between by remember { mutableStateOf(false) }
     LaunchedEffect(told) { if (told) between = true else if (between) { delay(BETWEEN_MS); between = false } }
 
@@ -125,6 +127,13 @@ internal fun Notices(allowed: Boolean, updates: Boolean, onHome: Boolean, onSett
 
     BottomNotice(
         when {
+            look -> {
+                val done = { LookNews.after = false }
+                Notice(
+                    if (Look.glass) "Sklo je zapnuté. Vrátiť klasický vzhľad sa dá v Nastaveniach, v časti Vzhľad." else "Sklo si môžete zapnúť aj neskôr v Nastaveniach, v časti Vzhľad.",
+                    "Zavrieť oznam", done, listOf("Ukázať" to { done(); onLookSettings() }, "Dobre" to done)
+                )
+            }
             previews -> Notice(
                 "Ukážky videí sa cez Wi-Fi prehrávajú samy. Cez mobilné dáta sú vypnuté.", "Zavrieť oznam", { OnlineVideo.notice.done(context) },
                 listOf("Nastaviť" to { OnlineVideo.notice.done(context); onSettings() })

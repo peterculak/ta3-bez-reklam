@@ -72,6 +72,16 @@ import com.ta3.downloader.ui.ChannelCircle
 import com.ta3.downloader.ui.FeedActions
 import com.ta3.downloader.ui.FeedCard
 import com.ta3.downloader.ui.GlassIcon
+import com.ta3.downloader.ui.seenByGlass
+import com.ta3.downloader.ui.rememberBackdrop
+import com.ta3.downloader.ui.panelGlass
+import com.ta3.downloader.ui.PillStrip
+import com.ta3.downloader.ui.Look
+import com.ta3.downloader.ui.LocalPageGlass
+import com.ta3.downloader.ui.HeaderBand
+import com.ta3.downloader.ui.Backdrop
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.onSizeChanged
 import com.ta3.downloader.ui.LocalScreenShown
 import com.ta3.downloader.ui.MediaDuration
 import com.ta3.downloader.ui.Motion
@@ -149,7 +159,7 @@ internal fun WatchSheet(scope: PortraitSheetScope, c: MediaController, s: Player
     val page = remember { Animatable(1f) }
     LaunchedEffect(about) {
         if (about) {
-            launch { page.animateTo(0f, tween(ABOUT_IN_MS, easing = SlowsDown)) }
+            if (!Look.glass) launch { page.animateTo(0f, tween(ABOUT_IN_MS, easing = SlowsDown)) }
             panel.animateTo(1f, tween(ABOUT_IN_MS, easing = SlowsDown))
         } else if (panel.value > 0f || page.value < 1f) {
             launch { page.animateTo(1f, tween(PAGE_BACK_MS, easing = LinearEasing)) }
@@ -157,6 +167,7 @@ internal fun WatchSheet(scope: PortraitSheetScope, c: MediaController, s: Player
         }
     }
 
+    val under = rememberBackdrop()   // the cards, for the chips and the panel over them
     val cards = rememberSilentCards(list)
     val files = LocalWatchFeed.current?.state?.activeDownloads ?: DownloadStateTracker.activeDownloads.collectAsState().value
     val actions = rememberWatchActions()
@@ -164,6 +175,7 @@ internal fun WatchSheet(scope: PortraitSheetScope, c: MediaController, s: Player
     CompositionLocalProvider(LocalScreenShown provides false) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = page.value }) {
+                Box(Modifier.fillMaxSize().seenByGlass(under)) {
                 // the ground is black under the video's title, and the page's grey from the very frame the chips start to come
                 if (chipsIn) Box(Modifier.fillMaxSize().background(Yt.Page))
                 LazyColumn(Modifier.fillMaxSize().pullsPlayer(list), state = list, userScrollEnabled = !scope.focused && !about, contentPadding = PaddingValues(bottom = scope.bottomPadding)) {
@@ -182,8 +194,9 @@ internal fun WatchSheet(scope: PortraitSheetScope, c: MediaController, s: Player
                     // a short list can be scrolled up to the chips too
                     if (lists.size > 1 && (shown?.cards?.size ?: 0) < 3) item(key = "rest") { Spacer(Modifier.fillParentMaxHeight().fillMaxWidth()) }
                 }
+                }
                 val there by remember { derivedStateOf { chips.value > 0f } }
-                if (there) WatchChips(
+                if (there) CompositionLocalProvider(LocalPageGlass provides under) { WatchChips(
                     lists, lists.indexOf(shown),
                     Modifier.graphicsLayer { alpha = chips.value; translationY = size.height * (1f - chips.value) }
                 ) { i ->
@@ -193,11 +206,11 @@ internal fun WatchSheet(scope: PortraitSheetScope, c: MediaController, s: Player
                         list.scrollToItem(headers, -high.toInt())
                         fresh.animateTo(1f, tween(Motion.SHORT3))
                     } else run.launch { list.animateScrollToItem(headers, -high.toInt()) }
-                }
+                } }
             }
             val open by remember { derivedStateOf { panel.value > 0f } }
             if (about) BackHandler { about = false }
-            if ((open || about) && now != null) AboutPanel(now, c, scope.bottomPadding, { panel.value }, onPull = { by -> run.launch { panel.snapTo((panel.value - by).coerceIn(0f, 1f)) } }, onLetGo = { speed ->
+            if ((open || about) && now != null) AboutPanel(under, now, c, scope.bottomPadding, { panel.value }, onPull = { by -> run.launch { panel.snapTo((panel.value - by).coerceIn(0f, 1f)) } }, onLetGo = { speed ->
                 if (speed > 800f || speed > -800f && panel.value < 0.7f) about = false
                 else run.launch { panel.animateTo(1f, tween(ABOUT_OUT_MS, easing = SlowsDown)) }
             }) { about = false }
@@ -307,8 +320,14 @@ private fun lengthOf(item: MediaItem): Int =
 @Composable
 private fun WatchChips(lists: List<WatchList>, chosen: Int, modifier: Modifier, onChoose: (Int) -> Unit) {
     val row = rememberPills()
+    val glass = LocalPageGlass.current?.takeIf { Look.glass }
+    val chipsPx = with(LocalDensity.current) { CHIPS_HEIGHT.roundToPx() }
+    if (glass != null) Box(modifier) { HeaderBand(glass, { chipsPx }) }
     // (takes the touches: the card under it isn't tapped)
-    Column(modifier.fillMaxWidth().height(CHIPS_HEIGHT).background(Yt.Page).clickable(remember { MutableInteractionSource() }, null) {}) {
+    Column(modifier.fillMaxWidth().height(CHIPS_HEIGHT).then(if (glass != null) Modifier else Modifier.background(Yt.Page)).clickable(remember { MutableInteractionSource() }, null) {}) {
+        if (glass != null) { PillStrip { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
+            items(lists.size, key = { it }) { i -> Pill(lists[i].name, i == chosen, { onChoose(i) }, row, glass = true) }
+        } }; return@Column }
         LazyRow(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             items(lists.size, key = { it }) { i -> Pill(lists[i].name, i == chosen, { onChoose(i) }, row) }
         }
@@ -318,18 +337,20 @@ private fun WatchChips(lists: List<WatchList>, chosen: Int, modifier: Modifier, 
 
 /** About the video that plays: its whole title, the channel and what is known of it. Pulled down or crossed out, it goes. */
 @Composable
-private fun AboutPanel(item: MediaItem, c: MediaController, below: Dp, way: () -> Float, onPull: (Float) -> Unit, onLetGo: (Float) -> Unit, onClose: () -> Unit) {
+private fun AboutPanel(under: Backdrop, item: MediaItem, c: MediaController, below: Dp, way: () -> Float, onPull: (Float) -> Unit, onLetGo: (Float) -> Unit, onClose: () -> Unit) {
     val facts = remember(item) { WatchFacts(item) }
     val seconds = (c.duration.takeIf { it > 0 }?.let { (it / 1000).toInt() } ?: facts.seconds)
     var high by remember { mutableStateOf(1f) }
     Column(
-        Modifier.fillMaxSize().graphicsLayer { high = size.height; translationY = size.height * (1f - way()) }
-            .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).background(Yt.Page)
+        Modifier.fillMaxSize().onSizeChanged { high = it.height.toFloat() }
+            // (in glass by placing it, so that it keeps to what is behind it)
+            .then(if (Look.glass) Modifier.offset { androidx.compose.ui.unit.IntOffset(0, (high * (1f - way())).toInt()) } else Modifier.graphicsLayer { translationY = size.height * (1f - way()) })
+            .clip(if (Look.glass) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) else RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)).then(if (Look.glass) Modifier.panelGlass(under) else Modifier.background(Yt.Page))
             .clickable(remember { MutableInteractionSource() }, null) {}
             .draggable(rememberDraggableState { onPull(it / high.coerceAtLeast(1f)) }, Orientation.Vertical, onDragStopped = { onLetGo(it) })
     ) {
         Box(Modifier.fillMaxWidth().height(22.dp).padding(top = 9.dp), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.size(width = 40.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3F3F3F)))
+            Box(Modifier.size(width = 40.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(if (Look.glass) Color.White.copy(alpha = 0.35f) else Color(0xFF3F3F3F)))
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp)) {
             Text(facts.title, Modifier.weight(1f).padding(top = 6.dp), fontFamily = TitleFace, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, color = Yt.Light, maxLines = 6, overflow = TextOverflow.Ellipsis)

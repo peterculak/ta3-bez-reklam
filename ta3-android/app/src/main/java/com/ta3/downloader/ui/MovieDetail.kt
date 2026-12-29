@@ -120,10 +120,7 @@ fun MovieDetailScreen(state: UiState, viewModel: MainViewModel) {
 /** The season pills of a series; with the episodes, not before them: they would push them down. */
 @Composable
 internal fun Seasons(state: UiState, viewModel: MainViewModel, pills: Pills) {
-    if (state.browseSeasons.size > 1 && state.browseEpisodes.isNotEmpty()) LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-    ) {
+    if (state.browseSeasons.size > 1 && state.browseEpisodes.isNotEmpty()) PageStrip(Modifier.padding(top = 4.dp, bottom = 8.dp)) {
         items(state.browseSeasons, key = { it.number }) { sn ->
             Pill("Séria ${sn.number}", state.browseSelectedSeason == sn.number, { viewModel.selectBrowseSeason(sn.number) }, pills)
         }

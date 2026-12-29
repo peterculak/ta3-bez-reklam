@@ -167,6 +167,11 @@ class AppSettings(context: Context) {
         get() = prefs.getInt("home_notice_shown", 0)
         set(v) = prefs.edit { putInt("home_notice_shown", v) }
 
+    /** As [previewsNoticeShown], for the sheet about the glass theme. */
+    var lookNoticeShown: Int
+        get() = prefs.getInt("look_sheet_shown", 0)
+        set(v) = prefs.edit { putInt("look_sheet_shown", v) }
+
     /** Downloads show their progress on the locked screen ([LiveProgress]). */
     var liveProgress: Boolean
         get() = prefs.getBoolean("live_progress", true)

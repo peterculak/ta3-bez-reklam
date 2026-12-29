@@ -37,10 +37,11 @@ internal fun Modifier.pageBehind(page: Backdrop, blur: Dp, now: (() -> Float)? =
     remember(layer, px) { layer.clip = true; layer.renderEffect = BlurEffect(px, px, TileMode.Clamp); px }
     var at by remember { mutableStateOf(Offset.Zero) }
     return onGloballyPositioned { at = it.positionInRoot() }.drawBehind {
+        if (size.width < 1f || size.height < 1f) return@drawBehind
         if (now != null) { val b = now().dp.toPx(); layer.renderEffect = BlurEffect(b, b, TileMode.Clamp) }
         layer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
             drawRect(paper)
-            translate(-at.x, -at.y) { drawLayer(page.page) }
+            translate(page.origin.x - at.x, page.origin.y - at.y) { drawLayer(page.page) }
         }
         drawLayer(layer)
     }

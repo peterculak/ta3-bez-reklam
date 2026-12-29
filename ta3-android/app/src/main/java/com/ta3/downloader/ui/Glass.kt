@@ -42,6 +42,10 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.text.font.FontWeight
@@ -174,7 +178,10 @@ fun GlassMenu(open: Boolean, onClose: () -> Unit, actions: List<MenuAction>) {
 }
 
 /** What lies under a glass bar: the page keeps a copy of itself, which the bar draws out of focus. */
-class Backdrop internal constructor(internal val page: GraphicsLayer, internal val blurred: GraphicsLayer)
+class Backdrop internal constructor(internal val page: GraphicsLayer, internal val blurred: GraphicsLayer) {
+    /** Where on the screen the copied page begins. */
+    internal var origin by androidx.compose.runtime.mutableStateOf(Offset.Zero)
+}
 
 /** Phones before Android 12 can't blur: the bar is nearly solid there. */
 private val blurs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -190,7 +197,7 @@ fun rememberBackdrop(): Backdrop {
 }
 
 /** On the page itself. */
-fun Modifier.underGlass(b: Backdrop) = if (!blurs) this else drawWithContent {
+fun Modifier.underGlass(b: Backdrop) = if (!blurs) this else onGloballyPositioned { b.origin = it.positionInRoot() }.drawWithContent {
     b.page.record { this@drawWithContent.drawContent() }
     drawLayer(b.page)
 }

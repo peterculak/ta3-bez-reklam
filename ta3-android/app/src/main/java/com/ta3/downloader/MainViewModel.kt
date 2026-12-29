@@ -628,6 +628,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         openSettings()
     }
 
+    /** Nastavenia at the theme; back returns to the page this was asked from. */
+    fun openLookSettings() {
+        com.ta3.downloader.ui.LookNews.reveal = true
+        openSettings()
+    }
+
     /** Nastavenia at the progress on the locked screen; back returns to the page this was asked from. */
     fun openLiveSettings() {
         com.ta3.downloader.ui.LiveProgressSettings.reveal = true

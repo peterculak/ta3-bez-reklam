@@ -158,11 +158,12 @@ fun DownloaderApp(viewModel: MainViewModel) {
             // under the players' pages, which cover it as they open
             Notices(
                 allowed = !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null &&
-                    com.ta3.downloader.player.CardPreview.takeover == null,
+                    com.ta3.downloader.player.CardPreview.takeover == null && !LookNews.notice.due,
                 updates = state.dest != Dest.SETTINGS,
                 onHome = state.dest == Dest.HOME,
                 onSettings = viewModel::openPreviewSettings, onHomeSettings = viewModel::openHomeSettings,
-                downloading = state.activeDownloads.values.any { it.running && it.listed }, onLiveSettings = viewModel::openLiveSettings
+                downloading = state.activeDownloads.values.any { it.running && it.listed }, onLiveSettings = viewModel::openLiveSettings,
+                onLookSettings = viewModel::openLookSettings
             )
         }
 
@@ -179,6 +180,10 @@ fun DownloaderApp(viewModel: MainViewModel) {
         }
 
         FilmMenuHost()
+        LookNewsHost(
+            allowed = state.dest == Dest.HOME && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null &&
+                com.ta3.downloader.player.CardPreview.takeover == null && state.pendingShareUrl == null
+        )
         state.ytRule?.let { YouTubeRuleSheet(it, state, viewModel) }
         if (state.freeSpaceOpen) FreeSpaceSheet(state, viewModel)
         // Uložiť do playlistu: over the players' pages too
