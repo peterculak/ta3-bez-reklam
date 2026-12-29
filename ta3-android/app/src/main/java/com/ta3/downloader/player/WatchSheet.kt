@@ -109,9 +109,11 @@ private class WatchCard(
 /** What a chip over the list shows. */
 private class WatchList(val name: String, val cards: List<WatchCard>)
 
-private val CHIPS_HEIGHT = 50.dp
+/** In glass the strip of chips floats: it keeps this far from the video over it. */
+private val CHIPS_GAP = 8.dp
+private val CHIPS_HEIGHT get() = if (Look.glass) 50.dp + CHIPS_GAP else 50.dp
 /** The chips come once the first card is this close to the picture, and go when it is further again. */
-private val CHIPS_FROM = 57.dp
+private val CHIPS_FROM get() = CHIPS_HEIGHT + 7.dp
 private const val CHIPS_MS = 100
 /** So many of the same show or queue come first, then everything else there is. */
 private const val OWN_FIRST = 4
@@ -325,7 +327,7 @@ private fun WatchChips(lists: List<WatchList>, chosen: Int, modifier: Modifier, 
     if (glass != null) Box(modifier) { HeaderBand(glass, { chipsPx }) }
     // (takes the touches: the card under it isn't tapped)
     Column(modifier.fillMaxWidth().height(CHIPS_HEIGHT).then(if (glass != null) Modifier else Modifier.background(Yt.Page)).clickable(remember { MutableInteractionSource() }, null) {}) {
-        if (glass != null) { PillStrip { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
+        if (glass != null) { Spacer(Modifier.height(CHIPS_GAP)); PillStrip { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
             items(lists.size, key = { it }) { i -> Pill(lists[i].name, i == chosen, { onChoose(i) }, row, glass = true) }
         } }; return@Column }
         LazyRow(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
