@@ -227,7 +227,7 @@ internal fun ShortsHost(state: UiState, vm: MainViewModel, bottomBar: Dp) {
         }
         BackHandler(enabled = !ShortsPage.leaving) { ShortsPage.close() }
         val top = with(LocalDensity.current) { WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp() }
-        Box(Modifier.fillMaxSize().padding(bottom = bottomBar).drawBehind { drawRect(Color.Black, alpha = if (away.value == 0f) way.value else dark * (1 - away.value)) }) {
+        Box(Modifier.fillMaxSize().padding(bottom = if (com.ta3.downloader.ui.Look.glass) 0.dp else bottomBar).drawBehind { drawRect(Color.Black, alpha = if (away.value == 0f) way.value else dark * (1 - away.value)) }) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     val gone = away.value * away.value
@@ -274,7 +274,7 @@ fun ShortsTab(state: UiState, vm: MainViewModel) {
     // the first one is chosen once: a feed read again doesn't change which Short the tab is on
     val first = remember(found.isEmpty(), signedIn) { found.firstOrNull { it.sequence != null } ?: found.firstOrNull() }
     val top = with(LocalDensity.current) { WindowInsets.statusBarsIgnoringVisibility.getTop(this).toDp() }
-    Box(Modifier.fillMaxSize().padding(bottom = com.ta3.downloader.ui.LocalBottomBar.current).background(Color.Black).padding(top = top).clipToBounds()) {
+    Box(Modifier.fillMaxSize().padding(bottom = if (com.ta3.downloader.ui.Look.glass) 0.dp else com.ta3.downloader.ui.LocalBottomBar.current).background(Color.Black).padding(top = top).clipToBounds()) {
         when {
             first != null -> key(first.episode.url) { Pages(ShortsPage.Opened(first, YtFeed.HOME), state, vm) }
             feed == null || feed.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(40.dp), color = Color.White, strokeWidth = 3.dp)
@@ -487,8 +487,13 @@ private fun ShortPage(v: FoundVideo, from: Int, still: () -> Boolean, state: UiS
         ) { Icon(Icons.Filled.Pause, "Pozastavené", tint = Color.White, modifier = Modifier.size(32.dp)) }
 
         val shown by animateFloatAsState(if (scrubs) 0f else 1f, tween(Motion.SHORT2), label = "words")
+        // glass tabs float over the video: what is written on it ends above them
+        val over = if (com.ta3.downloader.ui.Look.glass) com.ta3.downloader.ui.LocalBottomBar.current + 6.dp else 0.dp
+        if (over > 0.dp) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(over).graphicsLayer { alpha = shown }.background(Color.Black.copy(alpha = 0.55f)))
+        Box(Modifier.fillMaxSize().padding(bottom = over)) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }) { Words(v, channel, file != null && !file.isCached(), state, vm, scope) }
         player?.let { ShortLine(it, front, paused, still) { on -> scrubs = on } }
+        }
     }
 }
 

@@ -129,6 +129,7 @@ class MainActivity : PipActivity() {
 
         if (savedInstanceState == null || intent?.action !in setOf(ACTION_OPEN_PLAYER, ACTION_UPDATE, ACTION_OPEN_DOWNLOAD, ACTION_OPEN_RASPBERRY, ACTION_OPEN_DOWNLOADS)) handleIntent(intent)
 
+        com.ta3.downloader.ui.Look.start(this)
         val frame = PipFrame(this, this).apply {
             addView(ComposeView(context).apply {
                 setContent {

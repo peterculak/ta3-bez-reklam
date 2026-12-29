@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ta3.downloader.UpdateManager
@@ -187,7 +188,7 @@ private fun BottomNotice(notice: Notice?) {
         AnimatedVisibility(visible, enter = slideInVertically(Motion.enter()) { it }, exit = slideOutVertically(Motion.leave()) { it }) {
             AnimatedContent(
                 last, Modifier.onSizeChanged { height = with(density) { it.height.toDp() } }.padding(8.dp).fillMaxWidth()
-                    .shadow(6.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .then(if (Look.glass) Modifier.clip(RoundedCornerShape(26.dp)).background(Color(0xFF3A3A3A).copy(alpha = 0.92f)) else Modifier.shadow(6.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 transitionSpec = { Motion.fadeIn togetherWith Motion.fadeOut using SizeTransform { _, _ -> Motion.move() } }, label = "notice"
             ) { n ->

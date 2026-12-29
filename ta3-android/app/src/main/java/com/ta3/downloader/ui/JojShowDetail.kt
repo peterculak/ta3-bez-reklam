@@ -50,8 +50,9 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR
     val nameAt = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
     val nameShown by remember(listState) { derivedStateOf { nameFade(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, nameAt) } }
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize().background(bg)) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().cardsPage(cards), contentPadding = PaddingValues(top = bar + 8.dp, bottom = 120.dp)) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().seenByGlass(under).cardsPage(cards), contentPadding = PaddingValues(top = bar + 8.dp, bottom = 120.dp)) {
             // keyed on the show so the previous show's picture never lingers while the next loads
             item(key = "hero:${show.id}") {
                 Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
@@ -132,6 +133,6 @@ fun JojShowDetailScreen(state: UiState, viewModel: MainViewModel, modifier: Modi
             ) { Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Hore") }
         }
 
-        ChannelTopBar(show.title, { nameShown }, { viewModel.backToJojShows() }) {}
+        ChannelTopBar(under, show.title, { nameShown }, { viewModel.backToJojShows() })
     }
 }

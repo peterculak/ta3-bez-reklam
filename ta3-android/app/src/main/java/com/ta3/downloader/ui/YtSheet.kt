@@ -44,9 +44,9 @@ internal fun YtSheet(onDismiss: () -> Unit, sheet: SheetState = rememberModalBot
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = sheet,
         modifier = Modifier.navigationBarsPadding().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-        shape = RoundedCornerShape(12.dp), containerColor = Yt.Panel, contentColor = Yt.Light, scrimColor = Color.Black.copy(alpha = 0.6f),
+        shape = windowCorners(RoundedCornerShape(12.dp)), containerColor = windowGround(Yt.Panel), contentColor = Yt.Light, scrimColor = Color.Black.copy(alpha = if (Look.glass) 0.35f else 0.6f),
         dragHandle = { Box(Modifier.padding(top = 8.dp).size(40.dp, 4.dp).clip(RoundedCornerShape(50)).background(Handle)) },
-        contentWindowInsets = { WindowInsets(0) }, content = content
+        contentWindowInsets = { WindowInsets(0) }, content = { BlurBehind(); content() }
     )
 }
 

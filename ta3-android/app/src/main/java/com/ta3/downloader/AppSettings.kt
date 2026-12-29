@@ -53,6 +53,11 @@ class AppSettings(context: Context) {
     fun enabledYouTubeChannels(): List<YouTubeChannel> =
         CustomChannelManager.getAllYouTubeChannels().filter { isShowEnabled(it.name) }
 
+    /** The theme chosen in Nastavenia ([com.ta3.downloader.ui.Look]). */
+    var look: com.ta3.downloader.ui.AppLook
+        get() = com.ta3.downloader.ui.AppLook.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: com.ta3.downloader.ui.AppLook.CLASSIC
+        set(v) = prefs.edit { putString("look", v.name) }
+
     // ─── Library look ───────────────────────────────────────────────────────────
 
     /** Channels and shows as a picture grid (true) or a list. */

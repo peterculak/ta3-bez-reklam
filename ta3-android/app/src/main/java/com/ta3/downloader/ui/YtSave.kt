@@ -271,7 +271,8 @@ private fun NewPlaylistDialog(video: YtSaveVideo, vm: MainViewModel) {
     LaunchedEffect(Unit) { focus.requestFocus() }
     val ready = title.isNotBlank()
     Dialog(vm::closeYtNewPlaylist, DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(312.dp).clip(RoundedCornerShape(28.dp)).background(Yt.Menu).padding(24.dp)) {
+        BlurBehind()
+        Column(Modifier.width(312.dp).clip(RoundedCornerShape(28.dp)).background(windowGround(Yt.Menu)).padding(24.dp)) {
             Text("Nový playlist", fontFamily = TitleFace, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, color = Yt.Light)
             Spacer(Modifier.height(20.dp))
             // YouTube's field: its name stays inside at the top, the typing goes under it, the edge white while typing

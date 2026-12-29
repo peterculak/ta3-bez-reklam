@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,14 +78,16 @@ internal fun GlassHeader(backdrop: Backdrop, lift: () -> Float, statusTop: Int, 
                 val p = m.measure(c.copy(minHeight = h, maxHeight = h))
                 layout(p.width, h) { p.place(0, 0) }
             }
-            .clipToBounds().glass(backdrop) { 0f }
+            .clipToBounds().then(if (Look.glass) Modifier.glassBand(backdrop) else Modifier.glass(backdrop) { 0f })
             .pointerInput(Unit) { detectTapGestures { } }   // what is under the glass takes no taps through it
     ) {
+        CompositionLocalProvider(LocalPageGlass provides backdrop) {
         Column(Modifier.requiredHeight(status + HEADER).wrapContentHeight(Alignment.Top, unbounded = true).align(Alignment.BottomStart).graphicsLayer { alpha = 1f + lift() / (size.height / 2f).coerceAtLeast(1f) }.padding(top = status)) {
             val rise = LocalTabRise.current
             Row(Modifier.fillMaxWidth().graphicsLayer { translationY = -rise() }.height(48.dp), verticalAlignment = Alignment.CenterVertically, content = top)
             val row = rememberPills()
-            LazyRow(Modifier.fillMaxWidth().height(48.dp), state = at, contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { pills(row) }
+            PillStrip { m, sides -> LazyRow(m, state = at, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) { pills(row) } }
+        }
         }
     }
 }

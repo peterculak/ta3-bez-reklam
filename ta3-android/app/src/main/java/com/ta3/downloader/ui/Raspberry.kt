@@ -253,7 +253,7 @@ internal fun PiFilmsList(listState: LazyListState, padding: PaddingValues) {
     }
     remove?.let { f ->
         val stops = f.running
-        AlertDialog(
+        AppAlert(
             onDismissRequest = { remove = null },
             title = { Text(if (stops) "Zrušiť sťahovanie?" else "Vymazať z Raspberry?") },
             text = { Text(filmTitle(f) + if (stops) "\n\nČo sa už stiahlo, sa vymaže." else "\n\nFilm sa vymaže z disku, zmizne aj z televízora.") },
@@ -344,7 +344,7 @@ fun RaspberryCard() {
     val problem = watchPi()
     var ask by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
-    if (ask) AlertDialog(
+    if (ask) AppAlert(
         onDismissRequest = { ask = false },
         title = { Text("Odpojiť od Raspberry?") },
         text = { Text("Tento telefón už nebude môcť posielať filmy na Raspberry. Stiahnuté filmy tam zostanú. Znova ho pripojíte kódom z televízora.") },

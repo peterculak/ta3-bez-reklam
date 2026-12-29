@@ -91,18 +91,26 @@ internal fun GuideScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     val today = TvGuide.dayOf(now)
     val day = GuidePlace.day?.takeIf { !it.isBefore(today) } ?: today
     val channel = GuidePlace.channel
-    Column(pad.fillMaxSize()) {
+    HeadedPage(pad, header = {
         LibraryTitle("TV program", pages = Dest.GUIDE, onPage = { vm.goTo(it) })
         val channelPills = rememberPills()
-        LazyRow(Modifier.fillMaxWidth().height(48.dp), state = LocalScroll.current.list("guide:channels"), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        PillStrip { m, sides -> LazyRow(m, state = LocalScroll.current.list("guide:channels"), contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
             item(key = "timers") { Pill(if (timers.isEmpty()) "Naplánované" else "Naplánované ${timers.size}", channel == null, { GuidePlace.channel = null }, channelPills, glass = true) }
             items(LIVE_CHANNELS, key = { it.key }) { c -> Pill(c.label, channel === c, { GuidePlace.channel = c }, channelPills, glass = true) }
-        }
-        if (channel == null) { TimerList(timers, today) { c, p -> vm.openProgramme(c, p) }; return@Column }
+        } }
         val dayPills = rememberPills()
-        LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (channel != null) PillStrip { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
             items((0..DAYS).map { today.plusDays(it) }, key = { it.toString() }) { d -> Pill(dayName(d, today), d == day, { GuidePlace.day = d }, dayPills, glass = true) }
-        }
+        } }
+    }) { top ->
+        if (channel == null) TimerList(timers, today, top) { c, p -> vm.openProgramme(c, p) }
+        else DayOf(channel, day, timers, now, shown, state, vm, top)
+    }
+}
+
+@Composable
+private fun DayOf(channel: LiveChannel, day: LocalDate, timers: List<Timer>, now: Long, shown: Boolean, state: UiState, vm: MainViewModel, top: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.fillMaxSize()) {
         // one list blends into the other: the one before stays until the next is read, unless that takes long enough to need a word
         val wanted = channel to day
         var ready by remember { mutableStateOf(wanted) }
@@ -115,13 +123,13 @@ internal fun GuideScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
             ready = wanted
         }
         androidx.compose.animation.Crossfade(ready, Modifier.fillMaxSize(), Motion.change(), label = "day") { (c, d) ->
-            DayList(c, d, timers, now, shown, rememberArchived(c, state, vm)) { vm.openProgramme(c, it) }
+            DayList(c, d, timers, now, shown, rememberArchived(c, state, vm), top) { vm.openProgramme(c, it) }
         }
     }
 }
 
 @Composable
-private fun DayList(channel: LiveChannel, day: LocalDate, timers: List<Timer>, now: Long, shown: Boolean, archived: Map<String, String>, onOpen: (Programme) -> Unit) {
+private fun DayList(channel: LiveChannel, day: LocalDate, timers: List<Timer>, now: Long, shown: Boolean, archived: Map<String, String>, top: androidx.compose.ui.unit.Dp, onOpen: (Programme) -> Unit) {
     val context = LocalContext.current
     var again by remember { mutableIntStateOf(0) }
     // null: not read yet
@@ -142,7 +150,7 @@ private fun DayList(channel: LiveChannel, day: LocalDate, timers: List<Timer>, n
             Text("Skúsiť znova", color = Yt.Light, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { again++ }.padding(16.dp))
         }
         programmes.isEmpty() -> Middle { Said(if (channel.key in com.ta3.downloader.MARKIZA_CHANNELS.map { it.key }) "Markíza zverejňuje program len na dnes a zajtra" else "Na tento deň ešte nie je program") }
-        else -> LazyColumn(Modifier.fillMaxSize(), state = LocalScroll.current.list("guide:${channel.key}:$day"), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+        else -> LazyColumn(Modifier.fillMaxSize(), state = LocalScroll.current.list("guide:${channel.key}:$day"), contentPadding = PaddingValues(top = top + 4.dp, bottom = 24.dp + LocalUnderTabs.current)) {
             items(programmes, key = { it.start }) { p ->
                 val on = p.start <= now
                 val running = recordingOf(recordings.values, channel, p, now)
@@ -193,14 +201,14 @@ internal fun record(context: android.content.Context, channel: LiveChannel, p: P
 
 /** The shows subscribed to, and under them everything that is set, by day. */
 @Composable
-private fun TimerList(timers: List<Timer>, today: LocalDate, onOpen: (LiveChannel, Programme) -> Unit) {
+private fun TimerList(timers: List<Timer>, today: LocalDate, top: androidx.compose.ui.unit.Dp, onOpen: (LiveChannel, Programme) -> Unit) {
     val context = LocalContext.current
     val subs by TvSubscriptions.all.collectAsState()
     var settings by remember { mutableStateOf<String?>(null) }
     settings?.let { TvSubscriptionSheet(it) { settings = null } }
     var adding by remember { mutableStateOf(false) }
     if (adding) AddShowDialog { adding = false }
-    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(top = top + 4.dp, bottom = 24.dp + LocalUnderTabs.current)) {
         item(key = "add") { SheetRow(YtIcons.Plus, "Pridať reláciu podľa názvu", "nahrá sa, keď ju kanál zaradí do programu") { adding = true } }
         if (timers.isEmpty() && subs.isEmpty()) item(key = "nothing") { Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { Said("Nič nie je naplánované. Vyberte kanál a deň a pri programe ťuknite na ●.") } }
         if (subs.isNotEmpty()) item(key = "subs") { Part("Odoberané relácie") }

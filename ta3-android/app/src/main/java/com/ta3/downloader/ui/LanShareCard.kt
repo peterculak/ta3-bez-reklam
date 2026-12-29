@@ -107,7 +107,7 @@ fun LanAskDialog() {
     val context = LocalContext.current
     val ask by LanShare.asking.collectAsState()
     val a = ask ?: return
-    androidx.compose.material3.AlertDialog(
+    AppAlert(
         onDismissRequest = {},
         title = { Text("${a.name} sa chce pripojiť") },
         text = { Text("Televízor uvidí a prehrá stiahnuté epizódy z tohto telefónu. Povolenie môžete neskôr odobrať v Nastaveniach.") },

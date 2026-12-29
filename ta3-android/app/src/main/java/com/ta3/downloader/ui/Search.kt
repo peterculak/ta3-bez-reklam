@@ -170,6 +170,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
     }
     LaunchedEffect(filter, typed) { lift.animateTo(0f, Motion.move()) }
 
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize().nestedScroll(headerMoves)) {
         val focus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
@@ -183,12 +184,14 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         val pillRow = rememberLazyListState()
         val header: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(end = 16.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", Modifier.padding(horizontal = 4.dp), size = 48.dp) {
+        HeaderGroup(if (Look.glass) Modifier.padding(start = 12.dp, end = 8.dp) else Modifier) { GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", if (Look.glass) Modifier else Modifier.padding(horizontal = 4.dp), size = if (Look.glass) 44.dp else 48.dp) {
             // Kanály's has no pills: from all of Prehraj.to's the arrow leads back to what was found, as the system back does
             if (scope == SearchScope.CHANNELS && filter != Filter.ALL) filter = Filter.ALL else vm.back()
-        }
+        } }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        if (Look.glass) StillGlass(under, Modifier.matchParentSize())
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Yt.Glass).heightIn(min = 36.dp).padding(horizontal = 14.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (Look.glass) androidx.compose.ui.graphics.Color.Transparent else Yt.Glass).heightIn(min = if (Look.glass) 44.dp else 36.dp).padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BasicTextField(
@@ -212,16 +215,17 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
                 modifier = Modifier.size(20.dp).clickable { query = ""; focus.requestFocus() })
         }
         }
+        }
         if (q.length >= 2 && all) {
             val filters = Filter.entries.filter { it != Filter.PREHRAJ || withPrehraj }
             val pills = rememberPills()
             LaunchedEffect(filter) { pillRow.animateScrollToItem((filters.indexOf(filter) - 1).coerceAtLeast(0)) } // the chosen one whole
             // Home's pills: the same row, the same glass
-            LazyRow(Modifier.fillMaxWidth().height(48.dp), state = pillRow, contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            PillStrip { m, sides -> LazyRow(m, state = pillRow, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
                 items(filters, key = { it.name }) { f ->
                     Pill(f.label, filter == f, { filter = f; keyboard?.hide() }, pills, glass = true)
                 }
-            }
+            } }
         }
         }
         // asked once the typing pauses (or at once with the keyboard's search key); Prehraj.to only after a longer
@@ -251,8 +255,8 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
         val play = { v: FoundVideo, all: FoundResults -> Playback.playFound(context, v, all.videos, state.downloadedFiles) }
         LazyColumn(
             // the keyboard covers the app's bottom bar, whose room is already taken off
-            Modifier.fillMaxSize().cardsPage(cards).consumeWindowInsets(PaddingValues(bottom = LocalBottomBar.current)).imePadding(), state = listState,
-            contentPadding = PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 24.dp)
+            Modifier.fillMaxSize().seenByGlass(under).cardsPage(cards).consumeWindowInsets(PaddingValues(bottom = LocalBottomBar.current)).imePadding(), state = listState,
+            contentPadding = PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 24.dp + LocalUnderTabs.current)
         ) {
             if (!all && !onYouTube && filter != Filter.PREHRAJ) {
                 when (scope) {
@@ -385,12 +389,15 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             }
         }
         }
+        HeaderBand(under, { headerPx }, { lift.value })
+        CompositionLocalProvider(LocalPageGlass provides under) {
         Column(
             Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }
                 .graphicsLayer { translationY = lift.value; alpha = 1f + lift.value / (size.height / 2f).coerceAtLeast(1f) }
-                .background(MaterialTheme.colorScheme.background)
+                .then(if (Look.glass) Modifier else Modifier.background(MaterialTheme.colorScheme.background))
                 .pointerInput(Unit) { detectTapGestures { } }
         ) { header() }
+        }
     }
 }
 

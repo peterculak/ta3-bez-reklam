@@ -108,16 +108,18 @@ fun showCount(n: Int): String = "$n " + when (n) { 1 -> "relácia"; in 2..4 -> "
 fun LibraryTitle(title: String, grid: Boolean? = null, onGrid: ((Boolean) -> Unit)? = null, onSearch: (() -> Unit)? = null, pages: Dest? = null, onPage: (Dest) -> Unit = {}) {
     val rise = LocalTabRise.current
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().graphicsLayer { translationY = -rise() }.height(48.dp).padding(end = 4.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().graphicsLayer { translationY = -rise() }.height(48.dp).padding(end = if (Look.glass) 12.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             title, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f).padding(start = 16.dp)
         )
+        if (pages != null || onSearch != null || grid != null) HeaderGroup {
         if (pages != null) PageButtons(pages, onPage)
         if (onSearch != null) GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
         if (grid != null && onGrid != null) GridToggle(grid, onGrid)
+        }
     }
 }
 
@@ -176,15 +178,16 @@ fun PictureTile(picture: String?, logo: Any?, modifier: Modifier = Modifier, bad
 @Composable
 fun ChannelsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
     val channels = channelsOf(state)
-    Column(modifier.fillMaxSize()) {
+    HeadedPage(modifier, header = {
         LibraryTitle("Kanály", grid = state.gridView, onGrid = vm::setGridView, onSearch = { vm.goTo(Dest.SEARCH, SearchScope.CHANNELS) }, pages = Dest.CHANNELS, onPage = { vm.goTo(it) })
+    }) { top ->
         val scroll = LocalScroll.current
         KeepPlace(state.gridView, scroll.grid("channels"), scroll.list("channels:list"))
-        GridOrList(state.gridView, Modifier.weight(1f)) { grid -> if (grid) {
+        GridOrList(state.gridView, Modifier.fillMaxSize()) { grid -> if (grid) {
             LazyVerticalGrid(
                 state = LocalScroll.current.grid("channels"),
                 columns = GridCells.Adaptive(160.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 4.dp, bottom = 24.dp + LocalUnderTabs.current),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -196,7 +199,7 @@ fun ChannelsScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modif
                 }
             }
         } else {
-            LazyColumn(state = LocalScroll.current.list("channels:list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(state = LocalScroll.current.list("channels:list"), contentPadding = PaddingValues(top = top, bottom = 24.dp + LocalUnderTabs.current)) {
                 items(channels, key = { it.name }) { tab ->
                     ListRow(
                         picture = null, logo = channelLogo(tab, vm),
@@ -453,12 +456,13 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
         }
     }
     var menu by remember { mutableStateOf(false) }
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize()) {
-        GridOrList(state.gridView, Modifier.fillMaxSize()) { grid -> if (grid) {
+        GridOrList(state.gridView, Modifier.fillMaxSize().seenByGlass(under)) { grid -> if (grid) {
             LazyVerticalGrid(
                 state = asGrid,
                 columns = GridCells.Adaptive(160.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = bar + 8.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = bar + 8.dp, bottom = 24.dp + LocalUnderTabs.current),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "hero", span = { GridItemSpan(maxLineSpan) }) { banner() }
@@ -471,7 +475,7 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
                 }
             }
         } else {
-            LazyColumn(state = asList, contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp)) {
+            LazyColumn(state = asList, contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp + LocalUnderTabs.current)) {
                 item(key = "hero") { Box(Modifier.padding(horizontal = 16.dp)) { banner() } }
                 item(key = "header") { header(16.dp) }
                 items(shows, key = { it.name }) { ref ->
@@ -482,7 +486,7 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
                 }
             }
         } }
-        ChannelTopBar(name, { nameFade }, onBack = { vm.back() }) {
+        ChannelTopBar(under, name, { nameFade }, onBack = { vm.back() }) {
             Box {
                 GlassIcon(Icons.Filled.MoreVert, "Ďalšie možnosti") { menu = true }
                 GlassMenu(menu, { menu = false }, listOfNotNull(
@@ -501,17 +505,23 @@ fun ChannelPage(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifier 
 internal val TOP_BAR = 48.dp
 
 @Composable
-internal fun BoxScope.ChannelTopBar(title: String, nameShown: () -> Float, onBack: () -> Unit, actions: @Composable () -> Unit) {
-    Row(
-        Modifier.align(Alignment.TopStart).fillMaxWidth().background(Yt.Page).statusBarsPadding().height(TOP_BAR).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", onClick = onBack)
-        Text(
-            title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp).graphicsLayer { alpha = nameShown() }
-        )
-        actions()
+internal fun BoxScope.ChannelTopBar(under: Backdrop, title: String, nameShown: () -> Float, onBack: () -> Unit, actions: (@Composable () -> Unit)? = null) {
+    val status = WindowInsets.statusBars.getTop(androidx.compose.ui.platform.LocalDensity.current)
+    val tall = with(androidx.compose.ui.platform.LocalDensity.current) { TOP_BAR.roundToPx() }
+    HeaderBand(under, { status + tall })
+    val side = if (Look.glass) 12.dp else 4.dp
+    CompositionLocalProvider(LocalPageGlass provides under) {
+        Row(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().then(if (Look.glass) Modifier else Modifier.background(Yt.Page)).statusBarsPadding().height(TOP_BAR).padding(horizontal = side),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HeaderGroup { GlassIcon(Icons.AutoMirrored.Filled.ArrowBack, "Späť", size = if (Look.glass) 44.dp else 40.dp, onClick = onBack) }
+            Text(
+                title, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp).graphicsLayer { alpha = nameShown() }
+            )
+            if (actions != null) HeaderGroup { actions() }
+        }
     }
 }
 
@@ -572,9 +582,10 @@ fun ChannelWithBar(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifi
     @OptIn(ExperimentalLayoutApi::class)
     val bar = WindowInsets.statusBarsIgnoringVisibility.getTop(density) + with(density) { 58.dp.roundToPx() }   // [ScrolledTopBar]
     var hero by remember { mutableIntStateOf(0) }
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalHeaderCollapse provides collapse) {
-            Column(Modifier.fillMaxSize().nestedScroll(collapse)) {
+            Column(Modifier.fillMaxSize().seenByGlass(under).nestedScroll(collapse)) {
                 Column(Modifier.collapsibleHeader(collapse, keep = bar)) {
                     Box(Modifier.onSizeChanged { hero = it.height }) { ShowHero(picture, logoFor = if (tab == Tab.PREHRAJ) "prehraj" else "", video = video) }
                     Box(Modifier.padding(horizontal = 16.dp)) { LogoHeading(channelLogo(tab, vm), channelName(tab), channelSubtitle(tab, vm, state), word, trailing = { liveChannelOf(tab)?.let { LiveButton(it) } }) }
@@ -583,9 +594,11 @@ fun ChannelWithBar(tab: Tab, state: UiState, vm: MainViewModel, modifier: Modifi
             }
         }
         val scrolled by remember(bar) { derivedStateOf { hero > 0 && collapse.offset <= bar - hero } }
+        CompositionLocalProvider(LocalPageGlass provides under) {
         BackOnPicture(scrolled, channelName(tab)) { vm.back() }
         // across from the arrow, and as it: on the picture and on the bar that takes its place
         if (tab == Tab.PREHRAJ) SearchOnPicture(scrolled, "Hľadať na Prehraj.to") { vm.goTo(Dest.SEARCH, SearchScope.PREHRAJ) }
+        }
     }
 }
 

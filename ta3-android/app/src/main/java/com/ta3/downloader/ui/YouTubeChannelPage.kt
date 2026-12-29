@@ -42,8 +42,9 @@ fun YouTubeChannelPage(page: YtPage, state: UiState, vm: MainViewModel, modifier
     val nameAt = with(LocalDensity.current) { 72.dp.toPx() }
     val nameShown by remember(list) { derivedStateOf { nameFade(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, nameAt) } }
     val chips = rememberPills()
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().cardsPage(cards), state = list, contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().seenByGlass(under).cardsPage(cards), state = list, contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp + LocalUnderTabs.current)) {
             item(key = "banner") {
                 Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) { ChannelBanner(page.info?.banner, R.drawable.logo_youtube, pending = page.info == null && page.found.error == null) }
             }
@@ -82,7 +83,7 @@ fun YouTubeChannelPage(page: YtPage, state: UiState, vm: MainViewModel, modifier
                 onRetry = { vm.reloadYtPage() }, onMore = { vm.moreYtPage() }
             ) { Playback.playFound(context, it, page.found.videos, state.downloadedFiles) }
         }
-        ChannelTopBar(ref.name, { nameShown }, onBack = { vm.back() }) {}
+        ChannelTopBar(under, ref.name, { nameShown }, onBack = { vm.back() })
     }
 }
 
@@ -139,8 +140,9 @@ fun YouTubeRuleSheet(rule: YouTubeChannel, state: UiState, vm: MainViewModel) {
 
     ModalBottomSheet(
         onDismissRequest = vm::closeYtRule, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Yt.Panel, contentColor = Yt.Light
+        containerColor = windowGround(Yt.Panel), contentColor = Yt.Light, shape = if (Look.glass) RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp) else androidx.compose.material3.BottomSheetDefaults.ExpandedShape
     ) {
+        BlurBehind()
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Column {
                 Text(if (isNew) "Sťahovať z kanála" else "Upraviť sťahovanie", fontSize = 20.sp, fontWeight = FontWeight.Bold)

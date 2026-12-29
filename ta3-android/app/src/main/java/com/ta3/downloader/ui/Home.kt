@@ -330,7 +330,7 @@ private fun HomeList(state: UiState, vm: MainViewModel, channels: List<Tab>, cho
     LazyColumn(
         Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(lift.moves).cardsPage(cards)
             .endsEdit(going),
-        state = list, contentPadding = PaddingValues(top = with(density) { statusTop.toDp() } + HEADER, bottom = 24.dp)
+        state = list, contentPadding = PaddingValues(top = with(density) { statusTop.toDp() } + HEADER, bottom = 24.dp + LocalUnderTabs.current)
     ) {
         if (chosen == ALL) continueRow(inProgress, going, context, appear)
         val feedCard: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Episode) -> Unit = { e ->
@@ -435,9 +435,11 @@ internal fun RowScope.HomeTop(onSearch: () -> Unit, onNazivo: () -> Unit, onChan
     Logo(com.ta3.downloader.R.drawable.logo_ta3, 22.dp)
     Spacer(Modifier.width(8.dp))
     Text("Downloader", fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, color = Yt.Light, maxLines = 1, modifier = Modifier.weight(1f))
+    HeaderGroup {
     PageButtons(com.ta3.downloader.Dest.HOME) { if (it == com.ta3.downloader.Dest.NAZIVO) onNazivo() else onChannels() }
     GlassIcon(YtIcons.Search, "Hľadať", size = 48.dp, onClick = onSearch)
-    Spacer(Modifier.width(4.dp))
+    }
+    Spacer(Modifier.width(if (Look.glass) 12.dp else 4.dp))
 }
 
 /** What Home's header shows: [views] are YouTube's own pills, beside its pill while it is chosen; [alone]: nothing but YouTube is on Home. */
@@ -450,6 +452,16 @@ private class HomeHeaderFace(
 private fun HomeHeader(face: HomeHeaderFace) {
     val at = androidx.compose.foundation.lazy.rememberLazyListState()
     val vm = face.vm
+    // the glass theme's folded bar has these in its middle
+    val shown = LocalScreenShown.current
+    androidx.compose.runtime.SideEffect {
+        if (!shown || !Look.glass) return@SideEffect
+        val other = face.channels.find { it.name == face.chosen } ?: Tab.YOUTUBE.takeIf { it in face.channels } ?: face.channels.firstOrNull()
+        val keys = listOfNotNull(ALL, TV.takeIf { hasTvPill(face.channels) }, other?.name)
+        com.ta3.downloader.ui.glass.Middle.ofHome = if (face.alone) null else com.ta3.downloader.ui.glass.Middle(
+            keys.map { if (it == ALL) "Všetko" else if (it == TV) "Televízie" else channelName(other!!) }, keys.indexOf(face.chosen).coerceAtLeast(0)
+        ) { i -> face.onChoose(keys[i]) }
+    }
     GlassHeader(face.backdrop, face.lift, face.statusTop, at = at, top = {
         HomeTop({ vm.goTo(com.ta3.downloader.Dest.SEARCH) }, { vm.goTo(com.ta3.downloader.Dest.NAZIVO) }, { vm.goTo(com.ta3.downloader.Dest.CHANNELS) })
     }) { row ->

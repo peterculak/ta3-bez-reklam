@@ -238,8 +238,9 @@ private fun TvDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val device = Tv.device
     Dialog(onDismissRequest = onClose) {
+        com.ta3.downloader.ui.BlurBehind()
         Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF1F2327)).padding(vertical = 16.dp)
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(com.ta3.downloader.ui.windowCorners(RoundedCornerShape(16.dp), 28.dp)).background(com.ta3.downloader.ui.windowGround(Color(0xFF1F2327))).padding(vertical = 16.dp)
         ) {
             Text(
                 if (device != null) "Prehráva sa na TV" else "Prehrať na TV", color = Color.White, fontSize = 18.sp, lineHeight = 24.sp,

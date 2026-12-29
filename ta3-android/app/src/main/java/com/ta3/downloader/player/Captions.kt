@@ -154,7 +154,7 @@ private fun Follow(captions: Captions, track: Subtitles.Track?, silent: () -> Bo
 }
 
 /** Cards show the picture smaller than the player, and their subtitles with it. */
-private const val CARD_SCALE = 0.79f   // 11 sp
+private const val CARD_SCALE = 0.79f   // 11.5 sp
 
 /** The subtitles of the card whose video plays in its place, and CC under its speaker ([CardSigns]). */
 @Composable
@@ -178,7 +178,7 @@ internal fun BoxScope.CardCaptions(cards: PageCards, video: CardVideo, url: Stri
 
 /**
  * The words over the lower edge of the picture, as the YouTube app sets them (measured on the phone 2026-12-28): Roboto, 14 sp upright
- * and 15 in full screen, but bold, as the user likes them better; each line on its own black box, all of them one shape with only its outer corners round. Speech stands a
+ * and 15 in full screen, but bold and 5 % bigger, as the user likes them better; each line on its own black box, all of them one shape with only its outer corners round. Speech stands a
  * little lower than what people wrote and its lines begin at the same edge; the others are centred. [up]: how much higher than usual,
  * out of the way of the controls.
  */
@@ -189,7 +189,7 @@ internal fun CaptionText(captions: Captions, large: Boolean, up: Dp, modifier: M
     val speech = captions.auto
     val measurer = rememberTextMeasurer()
     val style = TextStyle(
-        color = Color.White, fontSize = (if (large) 15.sp else 13.9.sp) * scale, lineHeight = 1.355.em, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
+        color = Color.White, fontSize = (if (large) 15.75.sp else 14.6.sp) * scale, lineHeight = 1.355.em, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
         letterSpacing = 0.0105.em, textAlign = if (speech) TextAlign.Left else TextAlign.Center,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)

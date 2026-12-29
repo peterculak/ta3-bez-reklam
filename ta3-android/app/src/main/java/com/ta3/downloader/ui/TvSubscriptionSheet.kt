@@ -140,7 +140,8 @@ internal fun AddShowDialog(onClose: () -> Unit) {
     LaunchedEffect(Unit) { focus.requestFocus() }
     val ready = channel != null && TvSubscriptions.bare(title).isNotEmpty()
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(328.dp).clip(RoundedCornerShape(28.dp)).background(Yt.Menu).padding(vertical = 24.dp)) {
+        BlurBehind()
+        Column(Modifier.width(328.dp).clip(RoundedCornerShape(28.dp)).background(windowGround(Yt.Menu)).padding(vertical = 24.dp)) {
             Text("Pridať reláciu", Modifier.padding(horizontal = 24.dp), fontFamily = com.ta3.downloader.player.TitleFace, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp, color = Yt.Light)
             Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp).fillMaxWidth().border(BorderStroke(2.dp, Yt.Light), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Text("Názov ako v TV programe", fontSize = 12.sp, lineHeight = 16.sp, color = Yt.Light)

@@ -59,8 +59,9 @@ fun FreeSpaceSheet(state: UiState, vm: MainViewModel) {
 
     ModalBottomSheet(
         onDismissRequest = vm::closeFreeSpace, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Yt.Panel, contentColor = Yt.Light
+        containerColor = windowGround(Yt.Panel), contentColor = Yt.Light, shape = if (Look.glass) RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp) else androidx.compose.material3.BottomSheetDefaults.ExpandedShape
     ) {
+        BlurBehind()
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 12.dp)) {
           Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Column {

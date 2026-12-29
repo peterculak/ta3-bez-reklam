@@ -120,7 +120,7 @@ internal fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier =
         enabled = signedIn && feed != null, list = {
         LazyColumn(
             Modifier.fillMaxSize().underGlass(backdrop).nestedScroll(lift.moves).cardsPage(cards).then(if (onHome?.alone == true) Modifier.endsEdit(going) else Modifier), state = list,
-            contentPadding = PaddingValues(top = top, bottom = 24.dp)
+            contentPadding = PaddingValues(top = top, bottom = 24.dp + LocalUnderTabs.current)
         ) {
             if (onHome?.alone == true && view == YtView.HOME) {
                 continueRow(inProgress, going, context, appear)
@@ -156,8 +156,10 @@ internal fun YouTubeHome(state: UiState, vm: MainViewModel, modifier: Modifier =
             Spacer(Modifier.width(7.dp))
             Image(painterResource(R.drawable.logo_youtube), null, contentScale = ContentScale.Fit, modifier = Modifier.height(37.4.dp).aspectRatio(222f / 76f))
             Spacer(Modifier.weight(1f))
+            HeaderGroup(if (Look.glass) Modifier.padding(end = 12.dp) else Modifier) {
             if (signedIn) NoticesBell(state.ytUnseen) { vm.openVyPage(VyPage.NOTICES, from = Dest.CHANNELS) }
             GlassIcon(YtIcons.Search, "Hľadať na YouTube", size = 48.dp) { vm.goTo(Dest.SEARCH, SearchScope.YOUTUBE) }
+            }
         }) { row ->
             items(shown, key = { it.name }) { v ->
                 Pill(v.label, view == v, { if (view == v) scope.launch { list.runToTop() } else own = v }, row, glass = true)

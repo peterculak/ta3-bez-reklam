@@ -66,13 +66,16 @@ fun SettingsTab(
     onToggleItem: (String) -> Unit,
     onToggleLogging: (Boolean) -> Unit,
     onClearLogs: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** How much of it a header covers. */
+    top: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     var showEditDialog by remember { mutableStateOf<YouTubeChannel?>(null) }
     
     val list = remember(state) {
         val items = mutableListOf<SettingsRow>()
         items.add(SettingsRow.Static("app_update"))
+        items.add(SettingsRow.Static("look"))
         items.add(SettingsRow.Static("home_sections"))
         items.add(SettingsRow.Static("system_settings"))
         items.add(SettingsRow.Static("live_progress"))
@@ -185,7 +188,7 @@ fun SettingsTab(
     LazyColumn(
         state = lazyListState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 12.dp + LocalUnderTabs.current),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(list, key = { it.rowKey }) { row ->
@@ -405,7 +408,7 @@ fun SettingsTab(
         var editUrl by remember(channelToEdit) { mutableStateOf(channelToEdit.channelUrl) }
         var editName by remember(channelToEdit) { mutableStateOf(channelToEdit.displayName) }
 
-        AlertDialog(
+        AppAlert(
             onDismissRequest = { showEditDialog = null },
             title = { Text("Upraviť kanál") },
             text = {
@@ -551,6 +554,7 @@ fun RenderStaticSection(
         "app_update" -> UpdateCard()
         "home_sections" -> HomeSections.SettingsCard(channelsOf(state))
         "online_video" -> com.ta3.downloader.player.OnlineVideo.SettingsCard()
+        "look" -> LookCard()
         "live_progress" -> LiveProgressSettings.SettingsCard()
         "cut" -> CutCard()
         "raspberry" -> RaspberryCard()

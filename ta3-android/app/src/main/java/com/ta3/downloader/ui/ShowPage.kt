@@ -114,10 +114,11 @@ fun ShowPage(
     val nameAt = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
     val nameShown by remember(listState) { derivedStateOf { nameFade(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, nameAt) } }
     var searching by rememberSaveable(listKey) { mutableStateOf(query.isNotEmpty()) }
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().cardsPage(cards),
+            modifier = Modifier.fillMaxSize().seenByGlass(under).cardsPage(cards),
             contentPadding = PaddingValues(top = bar + 8.dp, bottom = 120.dp)
         ) {
             item(key = "hero") { Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) { ChannelBanner(picture, logo, pending = loading && episodes.isEmpty()) } }
@@ -158,7 +159,7 @@ fun ShowPage(
                 }
             }
         }
-        ChannelTopBar(title, { nameShown }, onBack) {
+        ChannelTopBar(under, title, { nameShown }, onBack) {
             GlassIcon(if (searching) YtIcons.Close else YtIcons.Search, if (searching) "Zavrieť hľadanie" else "Hľadať epizódy") {
                 if (searching) onQuery(""); searching = !searching
             }
@@ -644,6 +645,12 @@ private fun formatClock(ms: Long): String {
 /** The back arrow of a page with a picture on top: round on the picture, and once that is [scrolled] away in [ScrolledTopBar]. */
 @Composable
 fun BoxScope.BackOnPicture(scrolled: Boolean, title: String, onBack: () -> Unit) {
+    if (Look.glass && LocalPageGlass.current != null) {
+        // the arrow stays where it is; the bar comes in behind it
+        ScrolledTopBar(scrolled, title, onBack)
+        HeaderGroup(Modifier.statusBarsPadding().padding(start = 12.dp, top = 2.dp)) { GlassIcon(Icons.Default.ArrowBack, "Späť", size = 44.dp, onClick = onBack) }
+        return
+    }
     if (!scrolled) IconButton(
         onClick = onBack,
         modifier = Modifier.statusBarsPadding().padding(8.dp).overPagePicture().clip(CircleShape).background(Color(0x99000000))
@@ -653,7 +660,9 @@ fun BoxScope.BackOnPicture(scrolled: Boolean, title: String, onBack: () -> Unit)
 
 /** A search button at the right of such a page, level with [BackOnPicture] and changing as it does. */
 @Composable
-fun BoxScope.SearchOnPicture(scrolled: Boolean, label: String, onClick: () -> Unit) = IconButton(
+fun BoxScope.SearchOnPicture(scrolled: Boolean, label: String, onClick: () -> Unit) = if (Look.glass && LocalPageGlass.current != null) HeaderGroup(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 12.dp, top = 2.dp)) {
+    GlassIcon(YtIcons.Search, label, size = 44.dp, onClick = onClick)
+} else IconButton(
     onClick = onClick,
     modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (scrolled) 6.dp else 8.dp, end = 8.dp).overPagePicture()
         .clip(CircleShape).background(if (scrolled) Color.Transparent else Color(0x99000000))
@@ -666,12 +675,14 @@ fun ScrolledTopBar(visible: Boolean, title: String, onBack: () -> Unit) {
         visible = visible,
         enter = Motion.fadeIn, exit = Motion.fadeOut
     ) {
+        val under = LocalPageGlass.current?.takeIf { Look.glass }
         Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).statusBarsPadding()
+            Modifier.fillMaxWidth().then(if (under != null) Modifier.glassBand(under) else Modifier.background(MaterialTheme.colorScheme.background)).statusBarsPadding()
                 .padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),   // the arrow where LibraryTitle has it
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Späť", tint = MaterialTheme.colorScheme.onBackground) }
+            if (under != null) Spacer(Modifier.size(width = 64.dp, height = 40.dp))
+            else IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Späť", tint = MaterialTheme.colorScheme.onBackground) }
             Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onBackground)
         }

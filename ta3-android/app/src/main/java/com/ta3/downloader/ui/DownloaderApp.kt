@@ -64,6 +64,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.graphics.layer.drawLayer
 import com.ta3.downloader.*
 
 @Composable
@@ -91,6 +92,20 @@ fun DownloaderApp(viewModel: MainViewModel) {
     // rows and buttons that don't choose their own show no tap effect at all (no ripple, no grey ground)
     CompositionLocalProvider(LocalOpenFreeSpace provides viewModel::openFreeSpace, LocalYtSave provides viewModel, LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse, androidx.compose.foundation.LocalIndication provides NoTapEffect) {
     val stage = com.ta3.downloader.player.PlayerStage
+    val backdrop = rememberBackdrop()   // the pages, for the glass theme's tabs
+    val folding = with(LocalDensity.current) { remember(density) { com.ta3.downloader.ui.glass.FoldRule(com.ta3.downloader.ui.glass.FoldAt.toPx(), com.ta3.downloader.ui.glass.UnfoldAt.toPx(), hideAfter = 140.dp.toPx(), backAfter = 24.dp.toPx()) { away ->
+        if (Look.glass && !stage.pageShown && BottomTabs.down.targetValue != (if (away) 1f else 0f)) scope.launch { if (away) BottomTabs.hide() else BottomTabs.show() }
+    } } }
+    val screenNow = screenOf(state)
+    LaunchedEffect(screenNow) { folding.show(screenNow) }
+    val menus = remember { com.ta3.downloader.ui.glass.Menus(scope) }
+    val whole = rememberBackdrop()   // everything, for the menus over it; kept only while one is there
+    CompositionLocalProvider(com.ta3.downloader.ui.glass.LocalMenus provides menus, com.ta3.downloader.ui.glass.LocalGlass provides whole) {
+    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().drawWithContent {
+        if (menus.spot == null) drawContent()
+        else { whole.page.record { this@drawWithContent.drawContent() }; drawLayer(whole.page) }
+    }) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -100,12 +115,12 @@ fun DownloaderApp(viewModel: MainViewModel) {
             Column(
                 Modifier.layout { m, c -> val p = m.measure(c); layout(p.width, p.height) { if (stage.tabsAlpha() > 0f) p.place(0, 0) } }
                     .graphicsLayer { alpha = stage.tabsAlpha(); translationY = size.height * stage.tabsDown() }
-                    .drawWithContent { drawContent(); com.ta3.downloader.player.ShortsPage.run { dotOnTabs() } }
+                    .drawWithContent { drawContent(); if (!Look.glass) com.ta3.downloader.player.ShortsPage.run { dotOnTabs() } }
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
-                BottomNav((state.vyFrom ?: state.dest).let { if (it == Dest.CHANNELS || it == Dest.NAZIVO || it == Dest.GUIDE) Dest.HOME else it }, state.activeDownloads.values) { dest ->
-                    if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
+                BottomNav((state.vyFrom ?: state.dest).let { if (it == Dest.CHANNELS || it == Dest.NAZIVO || it == Dest.GUIDE) Dest.HOME else it }, state.activeDownloads.values, backdrop, folding, onHome = state.dest == Dest.HOME) { dest ->
+                    if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) { folding.atTop(); return@BottomNav }
                     viewModel.goTo(dest)
                 }
             }
@@ -113,7 +128,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
     ) { innerPadding ->
         val scope = rememberCoroutineScope()
         val flick = with(androidx.compose.ui.platform.LocalDensity.current) { BottomTabs.FLICK.toPx() }
-        val flicks = remember(flick) { FlickHidesTabs(scope, flick) { !stage.pageShown } }
+        val flicks = remember(flick) { FlickHidesTabs(scope, flick) { !stage.pageShown && !Look.glass } }   // glass: FoldRule
         // another page, or a player's, starts with the tabs there
         LaunchedEffect(screenOf(state), stage.pageShown) { BottomTabs.show() }
         // the page goes on under the tabs while they are away (read in layout, so sliding recomposes nothing)
@@ -124,18 +139,22 @@ fun DownloaderApp(viewModel: MainViewModel) {
                 val top = size.height - innerPadding.calculateBottomPadding().toPx()
                 if (BottomTabs.down.value > 0.5f && !stage.pageShown && down.position.y in top..(top + BottomTabs.HEIGHT.toPx())) {
                     val up = waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    if (up != null) { up.consume(); scope.launch { BottomTabs.show() } }
+                    if (up != null) { up.consume(); folding.stay(); scope.launch { BottomTabs.show() } }
                 }
             }
         }
-        val pad = Modifier.nestedScroll(flicks).then(reveal).layout { m, c ->
-            val below = (innerPadding.calculateBottomPadding() - if (BottomTabs.roomy) BottomTabs.HEIGHT else 0.dp).roundToPx()
+        val pad = Modifier.nestedScroll(flicks).nestedScroll(folding).then(reveal).layout { m, c ->
+            val below = if (Look.glass) 0 else (innerPadding.calculateBottomPadding() - if (BottomTabs.roomy) BottomTabs.HEIGHT else 0.dp).roundToPx()
             val h = (c.maxHeight - below).coerceAtLeast(0)
             val page = m.measure(c.copy(minHeight = minOf(c.minHeight, h), maxHeight = h))
             layout(page.width, c.maxHeight) { page.place(0, 0) }
         }
+        // all that can be under the tabs, for their glass
+        Box(Modifier.fillMaxSize().seenByGlass(backdrop)) {
         CompositionLocalProvider(LocalBottomBar provides innerPadding.calculateBottomPadding()) {
-            Screens(state, viewModel, pad)
+            CompositionLocalProvider(LocalUnderTabs provides if (Look.glass) innerPadding.calculateBottomPadding() else 0.dp) {
+                Screens(state, viewModel, pad)
+            }
             // under the players' pages, which cover it as they open
             Notices(
                 allowed = !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null &&
@@ -157,6 +176,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             com.ta3.downloader.player.ScrollWatcher()
             com.ta3.downloader.player.ShortsHost(state, viewModel, LocalBottomBar.current)
         }
+        }
 
         FilmMenuHost()
         state.ytRule?.let { YouTubeRuleSheet(it, state, viewModel) }
@@ -166,7 +186,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
 
         // Shared YouTube Video Prompt
         state.pendingShareUrl?.let { url ->
-            AlertDialog(
+            AppAlert(
                 onDismissRequest = { viewModel.dismissSharedShare() },
                 title = { Text("Stiahnuť zdieľané video") },
                 text = { Text("V akom formáte chcete stiahnuť toto YouTube video?") },
@@ -200,7 +220,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             var editUrl by remember(url) { mutableStateOf(url) }
             var editName by remember(name) { mutableStateOf(name) }
             var selectedMinDuration by remember { mutableStateOf(0) }
-            AlertDialog(
+            AppAlert(
                 onDismissRequest = { viewModel.dismissSharedChannel() },
                 title = { Text("Pridať zdieľaný kanál") },
                 text = {
@@ -277,6 +297,10 @@ fun DownloaderApp(viewModel: MainViewModel) {
         // a failed one is marked on the tab until Stiahnuté shows it
         val unseen = state.activeDownloads.values.any { it.status == DownloadStatus.FAILED && !it.failureSeen }
         LaunchedEffect(state.dest, unseen) { if (unseen && state.dest == Dest.DOWNLOADED) DownloadStateTracker.failuresSeen() }
+    }
+    }
+    com.ta3.downloader.ui.glass.MenuLayer(menus)
+    }
     }
     }
 }
@@ -558,7 +582,8 @@ private fun Screens(state: UiState, viewModel: MainViewModel, pad: Modifier) {
                     saveable.SaveableStateProvider(layer.screen.toString()) { TabScreen(layer.frame, pad) }
                 }
                 // dark band behind the status bar so scrolled content never runs under the clock (channels' and shows' pages have a picture there)
-                if (layer.screen.channel == null && layer.screen.dest != Dest.HOME && !(layer.screen.dest == Dest.VY && layer.screen.page == null)) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
+                // (glass has its own there)
+                if (!Look.glass && layer.screen.channel == null && layer.screen.dest != Dest.HOME && !(layer.screen.dest == Dest.VY && layer.screen.page == null)) Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(bg.copy(alpha = 0.92f)))
             }
             layer.flight?.let { f -> key(f) { FlightHost(f, Modifier.zIndex(layer.z + 0.5f), way = { layer.shown }, fade = { layer.alpha }) } }
         }
@@ -630,9 +655,9 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
         Dest.SHORTS -> com.ta3.downloader.player.ShortsTab(state, viewModel)
         Dest.VY -> VyScreen(state, viewModel, pad)
         Dest.SEARCH -> SearchScreen(state, viewModel, pad, scope = state.searchScope)
-        Dest.SETTINGS -> Column(pad) {
-            LibraryTitle("Nastavenia")
+        Dest.SETTINGS -> HeadedPage(pad, header = { LibraryTitle("Nastavenia") }) { top ->
             SettingsTab(
+            top = top,
             state = state,
             onIntervalChange = { viewModel.setSyncInterval(it) },
             onAutoDownloadToggle = { viewModel.setAutoDownloadEnabled(it) },
@@ -678,7 +703,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
 
 /** YouTube's bottom bar: 48 dp of icons alone, the current one filled. Hľadať is on top of Home. */
 @Composable
-private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (Dest) -> Unit) {
+private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, backdrop: Backdrop, folding: com.ta3.downloader.ui.glass.FoldRule, onHome: Boolean, onGo: (Dest) -> Unit) {
     val items = listOf(
         Triple(Dest.HOME, "Domov", YtIcons.Home to YtIcons.HomeOn),
         Triple(Dest.SHORTS, "Shorts", YtIcons.Shorts to YtIcons.ShortsOn),
@@ -687,6 +712,44 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
     )
     val signedIn by YouTubeAccount.isSignedIn.collectAsState()
     val profile by YouTubeAccount.profile.collectAsState()
+    val face = @Composable { i: Int ->
+        val (dest, _, icons) = items[i]
+        val selected = dest == current
+        val picture = if (dest == Dest.VY) profile?.picture?.takeIf { signedIn }?.let { android.net.Uri.fromFile(it).toString() } else null
+        val icon = @Composable { m: Modifier ->
+            if (picture != null) AvatarTab(picture, selected, m)
+            else androidx.compose.animation.Crossfade(selected, animationSpec = Motion.change(), label = "tab") { on -> Icon(if (on) icons.second else icons.first, null, tint = if (on || Look.glass) Yt.Light else Yt.Grey, modifier = m.size(27.dp)) }
+        }
+        if (dest == Dest.DOWNLOADED) DownloadsTabIcon(active, icon) else icon(Modifier)
+    }
+    if (Look.glass) {
+        val tabs = items.map { (dest, label, icons) ->
+            val picture = if (dest == Dest.VY) profile?.picture?.takeIf { signedIn }?.let { android.net.Uri.fromFile(it).toString() } else null
+            com.ta3.downloader.ui.glass.GlassTab(
+                label, icons.second, picture?.let { p -> { AvatarTab(p, dest == current) } },
+                if (dest == Dest.DOWNLOADED) { icon -> DownloadsTabIcon(active, icon) } else null,
+                lift = if (dest == Dest.HOME) 1.dp else 0.dp   // the house is heavier at the bottom
+            )
+        }
+        // a page of none of them (Nastavenia) leaves the last one lit
+        var last by remember { mutableIntStateOf(0) }
+        val at = items.indexOfFirst { it.first == current }.let { if (it >= 0) it else last }
+        SideEffect { last = at }
+        val middle = com.ta3.downloader.ui.glass.Middle.ofHome.takeIf { onHome }
+        val line = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        CompositionLocalProvider(com.ta3.downloader.ui.glass.LocalGlass provides backdrop) {
+            val room = com.ta3.downloader.ui.glass.BarHeight + (line + 4.dp).coerceAtLeast(BarGap)
+            // scrolling on takes it all the way out (moved by placing it, so that the glass keeps to what is behind it)
+            Box(Modifier.fillMaxWidth().height(room).offset { androidx.compose.ui.unit.IntOffset(0, (room.toPx() * BottomTabs.down.value).toInt()) }) {
+                com.ta3.downloader.ui.glass.GlassBar(
+                    tabs, at, middle?.labels.orEmpty(), middle?.chosen ?: 0, folding.folded, { folding.tight },
+                    onTab = { if (folding.folded) folding.keepOpen() else onGo(items[it].first) },
+                    onSpan = { middle?.onChoose?.invoke(it) }
+                )
+            }
+        }
+        return
+    }
     val ground = MaterialTheme.colorScheme.background
     // one source per tab, shared by what is tapped (over the whole bar) and the pill behind the icon that shows it
     val sources = remember { items.map { androidx.compose.foundation.interaction.MutableInteractionSource() } }
@@ -707,18 +770,13 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, onGo: (
                     Modifier.weight(1f).fillMaxHeight(),
                     contentAlignment = Alignment.Center
                 ) {
-                    val picture = if (dest == Dest.VY) profile?.picture?.takeIf { signedIn }?.let { android.net.Uri.fromFile(it).toString() } else null
-                    val icon = @Composable { m: Modifier ->
-                        if (picture != null) AvatarTab(picture, selected, m)
-                        else androidx.compose.animation.Crossfade(selected, animationSpec = Motion.change(), label = "tab") { on -> Icon(if (on) icons.second else icons.first, null, tint = if (on) Yt.Light else Yt.Grey, modifier = m.size(27.dp)) }
-                    }
                     // measured on YouTube's: icons 27 dp, their centre 31.6 dp under the bar's top line (not 24)
                     // as the bar goes down they go half as far, so they stay in the middle of what is left of it, and shrink
                     Box(Modifier.offset(y = 7.8.dp).graphicsLayer {
                         translationY = -BottomTabs.HEIGHT.toPx() * BottomTabs.down.value / 2
                         val s = grow * BottomTabs.iconScale(); scaleX = s; scaleY = s
                     }, contentAlignment = Alignment.Center) {
-                        if (dest == Dest.DOWNLOADED) DownloadsTabIcon(active, icon) else icon(Modifier)
+                        face(i)
                     }
                 }
             }
@@ -985,7 +1043,7 @@ fun DownloadsTab(
     }
 
     if (showClearConfirm) {
-        AlertDialog(
+        AppAlert(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("Vymazať všetky stiahnuté") },
             text = { Text("Vymazať všetkých ${state.downloadedFiles.size} stiahnutých súborov zo zariadenia? Táto akcia je nevratná.") },
@@ -1040,10 +1098,10 @@ fun DownloadsTab(
     val chips: @Composable () -> Unit = {
         val pills = rememberPills()
         // Home's pills: the same row, the same glass
-        if (channels.size > 1 || cachedSorted.isNotEmpty() || hasPi) LazyRow(Modifier.fillMaxWidth().height(48.dp), contentPadding = PaddingValues(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (channels.size > 1 || cachedSorted.isNotEmpty() || hasPi) PillStrip { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
             item { Pill("Všetko", channel == null, { onChannel(null) }, pills, glass = true) }
             items(channels) { c -> Pill(c, channel == c, { onChannel(c) }, pills, glass = true) }
-        }
+        } }
     }
     // the row swiped open, shared by the list; leaving the page or changing the pill closes it
     var openRow by remember(shown, channel) { mutableStateOf<String?>(null) }
@@ -1071,7 +1129,9 @@ fun DownloadsTab(
     }
     LaunchedEffect(channel) { lift.animateTo(0f, Motion.move()) }
     TabRunsToTop(Dest.DOWNLOADED, listState, { lift.animateTo(0f, Motion.move()) })
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize().nestedScroll(headerMoves)) {
+        Box(Modifier.fillMaxSize().seenByGlass(under)) {
         if (channel == RASPBERRY_LABEL) PiFilmsList(LocalScroll.current.list("downloads:raspberry"), PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 32.dp))
         else DownloadsList(rows, nowPlaying?.id?.takeIf { it in inList }, sortedDownloads.size, channel, look.count, listState,
             PaddingValues(top = with(density) { headerPx.toDp() } + 4.dp, bottom = 32.dp),
@@ -1083,14 +1143,18 @@ fun DownloadsTab(
             },
             onPlay = { f, at -> com.ta3.downloader.player.Playback.playFiles(context, sortedDownloads, from = f, open = true, at = at) },
             onDelete = onDelete, onCancel = onCancel, onRetry = onRetry, onClearAll = { showClearConfirm = true }, storageGranted = storageGranted)
+        }
+        HeaderBand(under, { headerPx }, { lift.value })
+        CompositionLocalProvider(LocalPageGlass provides under) {
         Column(
             Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height }
                 .graphicsLayer { translationY = lift.value; alpha = 1f + lift.value / (size.height / 2f).coerceAtLeast(1f) }
-                .background(MaterialTheme.colorScheme.background)
+                .then(if (Look.glass) Modifier else Modifier.background(MaterialTheme.colorScheme.background))
                 .pointerInput(Unit) { detectTapGestures { } }
         ) {
             LibraryTitle("Stiahnuté", onSearch = onSearch, pages = Dest.DOWNLOADED, onPage = onPage)
             chips()
+        }
         }
     }
 }
@@ -1111,7 +1175,7 @@ private fun DownloadsList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().cardsPage(cards),
-        contentPadding = padding
+        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + LocalUnderTabs.current)
     ) {
         if (!storageGranted) {
             item(key = "storage-access") {

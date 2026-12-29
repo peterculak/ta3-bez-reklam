@@ -112,9 +112,10 @@ fun NazivoScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     val stills = remember { androidx.compose.runtime.mutableStateMapOf<String, String>().apply { LIVE_CHANNELS.forEach { c -> LiveStills.of(context, c)?.let { put(c.key, it) } } } }
     // the channels that are not playing in a card get their frames from one muted player that goes round them
     if (shown) LiveSnapshots(stills) { key, address -> stills[key] = address }
-    Column(pad) {
+    HeadedPage(pad, header = {
         LibraryTitle("Naživo", grid = state.gridView, onGrid = vm::setGridView, onSearch = { vm.goTo(Dest.SEARCH, SearchScope.LIVE) }, pages = Dest.NAZIVO, onPage = { vm.goTo(it) })
-        LazyColumn(Modifier.fillMaxSize().cardsPage(cards), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+    }) { top ->
+        LazyColumn(Modifier.fillMaxSize().cardsPage(cards), state = list, contentPadding = PaddingValues(top = top, bottom = 24.dp + LocalUnderTabs.current)) {
             val onStill = { key: String, address: String -> stills[key] = address }
             item(key = "guide") { MoreRow(YtIcons.Calendar, "TV program") { vm.goTo(Dest.GUIDE) } }
             if (state.gridView) items(onAir.chunked(2), key = { row -> row.first().channel.key }) { row ->

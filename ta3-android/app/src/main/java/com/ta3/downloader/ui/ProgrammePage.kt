@@ -129,8 +129,9 @@ internal fun ProgrammePage(open: OpenProgramme, state: UiState, vm: MainViewMode
     val recordings by Recordings.active.collectAsState()
     val list = rememberLazyListState()
     val scrolled by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val under = rememberBackdrop()
     Box(pad.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().seenByGlass(under), state = list, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderTabs.current)) {
             item(key = "hero") {
                 // under the clock, not behind it: these pictures have faces at their top
                 Box(Modifier.statusBarsPadding()) {
@@ -186,7 +187,7 @@ internal fun ProgrammePage(open: OpenProgramme, state: UiState, vm: MainViewMode
                 }
             }
         }
-        BackOnPicture(scrolled, p.title) { vm.back() }
+        androidx.compose.runtime.CompositionLocalProvider(LocalPageGlass provides under) { BackOnPicture(scrolled, p.title) { vm.back() } }
     }
 }
 

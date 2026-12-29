@@ -159,6 +159,7 @@ class MenuAction(val icon: ImageVector, val label: String, val onClick: () -> Un
 /** YouTube's ⋯ menu: 48 dp rows on a dark rounded card, over the page without dimming it. */
 @Composable
 fun GlassMenu(open: Boolean, onClose: () -> Unit, actions: List<MenuAction>) {
+    if (FlowingMenu(open, onClose, actions)) return
     DropdownMenu(open, onClose, containerColor = Yt.Menu, shape = RoundedCornerShape(12.dp)) {
         // as Material's rows, without their 280 dp cap: YouTube's menu is as wide as its longest line ("Uložiť do Pozrieť neskôr")
         for (a in actions) androidx.compose.foundation.layout.Row(

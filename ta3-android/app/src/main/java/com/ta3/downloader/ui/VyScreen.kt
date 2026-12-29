@@ -125,7 +125,9 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
     // how far the list has gone up, px; the glow goes with it and the top row gets its ground
     val up by remember(list) { derivedStateOf { if (list.firstVisibleItemIndex > 0) 100_000f else list.firstVisibleItemScrollOffset.toFloat() } }
     val barPx = with(density) { 56.dp.toPx() }
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().seenByGlass(under)) {
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = -up }.drawBehind {
             // an ellipse: across 400 dp, down 520 dp, fading evenly to the page's colour
             val across = 400.dp.toPx(); val down = 520.dp.toPx()
@@ -134,7 +136,7 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
             }
         })
         RefreshBox(refreshing, { vm.loadYtHistory(true); vm.loadYtPlaylists(true); vm.loadYtSubscriptions(true) }, statusTop + 56.dp, Modifier.fillMaxSize(), enabled = signedIn, list = {
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = statusTop + 56.dp, bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = statusTop + 56.dp, bottom = 24.dp + LocalUnderTabs.current)) {
                 if (!signedIn) item(key = "signin") { SignInCard { context.startActivity(android.content.Intent(context, YouTubeLoginActivity::class.java)) } }
                 else item(key = "me") {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -206,28 +208,35 @@ private fun VyMain(state: UiState, vm: MainViewModel, modifier: Modifier) {
                 }
             }
         }) {}
+        }
+        val statusPx = WindowInsets.statusBars.getTop(density)
+        HeaderBand(under, { statusPx + with(density) { 48.dp.roundToPx() } }, alpha = { (up / (barPx / 2)).coerceIn(0f, 1f) })
+        CompositionLocalProvider(LocalPageGlass provides under) {
         // the top row stays; its ground comes in as the page goes up under it
         Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().graphicsLayer { translationY = -tabRise() }.drawBehind { drawRect(Yt.Page.copy(alpha = (up / (barPx / 2)).coerceIn(0f, 1f))) }
-                .statusBarsPadding().height(48.dp).padding(start = 12.dp, end = 4.dp),
+            Modifier.align(Alignment.TopStart).fillMaxWidth().graphicsLayer { translationY = -tabRise() }.drawBehind { if (!Look.glass) drawRect(Yt.Page.copy(alpha = (up / (barPx / 2)).coerceIn(0f, 1f))) }
+                .statusBarsPadding().height(48.dp).padding(start = 12.dp, end = if (Look.glass) 12.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (signedIn) Box {
+            if (signedIn) HeaderGroup { Box {
                 var menu by remember { mutableStateOf(false) }
                 Row(
-                    Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.1f)).clickable { menu = true }.padding(start = 16.dp, end = 10.dp),
+                    Modifier.height(if (Look.glass) 44.dp else 40.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = if (Look.glass) 0f else 0.1f)).clickable { menu = true }.padding(start = 16.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Účet", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Yt.Light)
                     Icon(YtIcons.Down, null, tint = Yt.Light, modifier = Modifier.padding(start = 6.dp).size(22.dp))
                 }
                 GlassMenu(menu, { menu = false }, listOf(MenuAction(Icons.AutoMirrored.Outlined.Logout, "Odhlásiť sa z YouTube") { vm.signOutOfYouTube() }))
-            } else Text("Vy", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(start = 4.dp))
+            } } else Text("Vy", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Yt.Light, modifier = Modifier.padding(start = 4.dp))
             Spacer(Modifier.weight(1f))
+            HeaderGroup {
             PageButtons(Dest.VY) { vm.goTo(it) }
             if (signedIn) NoticesBell(state.ytUnseen) { vm.openVyPage(VyPage.NOTICES) }
             GlassIcon(YtIcons.Search, "Hľadať v histórii a playlistoch", size = 48.dp) { vm.goTo(Dest.SEARCH, SearchScope.VY) }
             GlassIcon(YtIcons.Settings, "Nastavenia", size = 48.dp) { vm.openSettings() }
+            }
+        }
         }
     }
 }
@@ -309,7 +318,7 @@ private fun LibraryChip(label: String, chosen: Boolean, chevron: Boolean = false
     val ground by animateColorAsState(if (chosen) Yt.Light else Yt.Glass, Motion.change(), label = "chip")
     val ink by animateColorAsState(if (chosen) Yt.Page else Yt.Light, Motion.change(), label = "chip ink")
     Row(
-        Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).background(ground).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.height(32.dp).clip(RoundedCornerShape(if (Look.glass) 16.dp else 8.dp)).background(ground).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
@@ -334,16 +343,17 @@ private fun VyPageOf(
     val list = LocalScroll.current.list("vy:$key")
     TabRunsToTop(Dest.VY, list) {}
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR
+    val under = rememberBackdrop()
     Box(modifier.fillMaxSize()) {
         val column: @Composable () -> Unit = {
             LazyColumn(
-                Modifier.fillMaxSize().then(if (cards != null) Modifier.cardsPage(cards) else Modifier), state = list,
-                contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp), content = content
+                Modifier.fillMaxSize().seenByGlass(under).then(if (cards != null) Modifier.cardsPage(cards) else Modifier), state = list,
+                contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp + LocalUnderTabs.current), content = content
             )
         }
         if (onRefresh != null) RefreshBox(refreshing, onRefresh, bar, Modifier.fillMaxSize(), list = column) {} else column()
         val named by remember(list) { derivedStateOf { if (!bigTitle || list.firstVisibleItemIndex > 0) 1f else 0f } }
-        ChannelTopBar(title, { named }, onBack = { vm.back() }) {}
+        ChannelTopBar(under, title, { named }, onBack = { vm.back() })
     }
 }
 

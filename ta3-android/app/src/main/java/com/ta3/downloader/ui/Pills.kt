@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
@@ -67,7 +68,7 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
     }
     LaunchedEffect(slide) { slide.way.animateTo(1f, Motion.move()) }
     val text = animateColorAsState(if (selected && !glass) MaterialTheme.colorScheme.background else light, Motion.change(), label = "pill")
-    val round = if (glass) 18.dp else 8.dp
+    val round = if (glass) 18.dp else if (Look.glass) 16.dp else 8.dp
     Text(
         label, fontSize = if (glass) 16.sp else 14.sp, lineHeight = if (glass) 20.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         fontWeight = FontWeight.Medium,   // one weight, so that choosing it doesn't make it wider
@@ -78,11 +79,12 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
             .heightIn(min = if (glass) 36.dp else 32.dp)
             .drawBehind {
                 val corner = CornerRadius(round.toPx())
-                if (!glass) drawRoundRect(Yt.Glass, cornerRadius = corner)
+                if (!glass) { if (Look.glass) drawRoundRect(Color.White, cornerRadius = corner, alpha = 0.12f) else drawRoundRect(Yt.Glass, cornerRadius = corner) }
                 if (!selected) return@drawBehind
                 val r = slide.now(Rect(Offset.Zero, size))
                 val there = if (slide.from == null) slide.way.value else 1f
                 if (!glass) { drawRoundRect(light, r.topLeft, r.size, corner, alpha = there); return@drawBehind }
+                if (Look.glass) { drawRoundRect(Color.White, r.topLeft, r.size, corner, alpha = 0.2f * there); return@drawBehind }
                 drawRoundRect(Brush.horizontalGradient(0f to Yt.PillGlow, 0.35f to Yt.Glass, startX = r.left, endX = r.right), r.topLeft, r.size, corner, alpha = there)
                 val w = 1.dp.toPx()
                 drawRoundRect(
