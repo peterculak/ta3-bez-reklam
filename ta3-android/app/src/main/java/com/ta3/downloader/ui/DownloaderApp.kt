@@ -93,11 +93,6 @@ fun DownloaderApp(viewModel: MainViewModel) {
     CompositionLocalProvider(LocalOpenFreeSpace provides viewModel::openFreeSpace, LocalYtSave provides viewModel, LocalScroll provides viewModel.browseScroll, LocalHeaderCollapse provides headerCollapse, androidx.compose.foundation.LocalIndication provides NoTapEffect) {
     val stage = com.ta3.downloader.player.PlayerStage
     val backdrop = rememberBackdrop()   // the pages, for the glass theme's tabs
-    val folding = with(LocalDensity.current) { remember(density) { com.ta3.downloader.ui.glass.FoldRule(com.ta3.downloader.ui.glass.FoldAt.toPx(), com.ta3.downloader.ui.glass.UnfoldAt.toPx(), hideAfter = 140.dp.toPx(), backAfter = 24.dp.toPx()) { away ->
-        if (Look.glass && !stage.pageShown && BottomTabs.down.targetValue != (if (away) 1f else 0f)) scope.launch { if (away) BottomTabs.hide() else BottomTabs.show() }
-    } } }
-    val screenNow = screenOf(state)
-    LaunchedEffect(screenNow) { folding.show(screenNow) }
     val menus = remember { com.ta3.downloader.ui.glass.Menus(scope) }
     val whole = rememberBackdrop()   // everything, for the menus over it; kept only while one is there
     CompositionLocalProvider(com.ta3.downloader.ui.glass.LocalMenus provides menus, com.ta3.downloader.ui.glass.LocalGlass provides whole) {
@@ -119,8 +114,8 @@ fun DownloaderApp(viewModel: MainViewModel) {
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
                 if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
-                BottomNav((state.vyFrom ?: state.dest).let { if (it == Dest.CHANNELS || it == Dest.NAZIVO || it == Dest.GUIDE) Dest.HOME else it }, state.activeDownloads.values, backdrop, folding, onHome = state.dest == Dest.HOME) { dest ->
-                    if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) { folding.atTop(); return@BottomNav }
+                BottomNav((state.vyFrom ?: state.dest).let { if (it == Dest.CHANNELS || it == Dest.NAZIVO || it == Dest.GUIDE) Dest.HOME else it }, state.activeDownloads.values, backdrop) { dest ->
+                    if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
                     viewModel.goTo(dest)
                 }
             }
@@ -128,7 +123,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
     ) { innerPadding ->
         val scope = rememberCoroutineScope()
         val flick = with(androidx.compose.ui.platform.LocalDensity.current) { BottomTabs.FLICK.toPx() }
-        val flicks = remember(flick) { FlickHidesTabs(scope, flick) { !stage.pageShown && !Look.glass } }   // glass: FoldRule
+        val flicks = remember(flick) { FlickHidesTabs(scope, flick) { !stage.pageShown } }
         // another page, or a player's, starts with the tabs there
         LaunchedEffect(screenOf(state), stage.pageShown) { BottomTabs.show() }
         // the page goes on under the tabs while they are away (read in layout, so sliding recomposes nothing)
@@ -139,11 +134,11 @@ fun DownloaderApp(viewModel: MainViewModel) {
                 val top = size.height - innerPadding.calculateBottomPadding().toPx()
                 if (BottomTabs.down.value > 0.5f && !stage.pageShown && down.position.y in top..(top + BottomTabs.HEIGHT.toPx())) {
                     val up = waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    if (up != null) { up.consume(); folding.stay(); scope.launch { BottomTabs.show() } }
+                    if (up != null) { up.consume(); scope.launch { BottomTabs.show() } }
                 }
             }
         }
-        val pad = Modifier.nestedScroll(flicks).nestedScroll(folding).then(reveal).layout { m, c ->
+        val pad = Modifier.nestedScroll(flicks).then(reveal).layout { m, c ->
             val below = if (Look.glass) 0 else (innerPadding.calculateBottomPadding() - if (BottomTabs.roomy) BottomTabs.HEIGHT else 0.dp).roundToPx()
             val h = (c.maxHeight - below).coerceAtLeast(0)
             val page = m.measure(c.copy(minHeight = minOf(c.minHeight, h), maxHeight = h))
@@ -708,7 +703,7 @@ private fun ScreenContent(state: UiState, viewModel: MainViewModel, pad: Modifie
 
 /** YouTube's bottom bar: 48 dp of icons alone, the current one filled. Hľadať is on top of Home. */
 @Composable
-private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, backdrop: Backdrop, folding: com.ta3.downloader.ui.glass.FoldRule, onHome: Boolean, onGo: (Dest) -> Unit) {
+private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, backdrop: Backdrop, onGo: (Dest) -> Unit) {
     val items = listOf(
         Triple(Dest.HOME, "Domov", YtIcons.Home to YtIcons.HomeOn),
         Triple(Dest.SHORTS, "Shorts", YtIcons.Shorts to YtIcons.ShortsOn),
@@ -732,25 +727,19 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, backdro
             val picture = if (dest == Dest.VY) profile?.picture?.takeIf { signedIn }?.let { android.net.Uri.fromFile(it).toString() } else null
             com.ta3.downloader.ui.glass.GlassTab(
                 label, icons.second, picture?.let { p -> { AvatarTab(p, dest == current) } },
-                if (dest == Dest.DOWNLOADED) { icon -> DownloadsTabIcon(active, icon) } else null,
-                lift = if (dest == Dest.HOME) 1.dp else 0.dp   // the house is heavier at the bottom
+                if (dest == Dest.DOWNLOADED) { icon -> DownloadsTabIcon(active, icon) } else null
             )
         }
         // a page of none of them (Nastavenia) leaves the last one lit
         var last by remember { mutableIntStateOf(0) }
         val at = items.indexOfFirst { it.first == current }.let { if (it >= 0) it else last }
         SideEffect { last = at }
-        val middle = com.ta3.downloader.ui.glass.Middle.ofHome.takeIf { onHome }
         val line = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
         CompositionLocalProvider(com.ta3.downloader.ui.glass.LocalGlass provides backdrop) {
             val room = com.ta3.downloader.ui.glass.BarHeight + (line + 4.dp).coerceAtLeast(BarGap)
-            // scrolling on takes it all the way out (moved by placing it, so that the glass keeps to what is behind it)
+            // a flick takes it all the way out, as the classic one (moved by placing it, so that the glass keeps to what is behind it)
             Box(Modifier.fillMaxWidth().height(room).offset { androidx.compose.ui.unit.IntOffset(0, (room.toPx() * BottomTabs.down.value).toInt()) }) {
-                com.ta3.downloader.ui.glass.GlassBar(
-                    tabs, at, middle?.labels.orEmpty(), middle?.chosen ?: 0, folding.folded, { folding.tight },
-                    onTab = { if (folding.folded) folding.keepOpen() else onGo(items[it].first) },
-                    onSpan = { middle?.onChoose?.invoke(it) }
-                )
+                com.ta3.downloader.ui.glass.GlassBar(tabs, at, onTab = { onGo(items[it].first) })
             }
         }
         return

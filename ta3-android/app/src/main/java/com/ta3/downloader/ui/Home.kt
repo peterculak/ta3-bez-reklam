@@ -452,16 +452,6 @@ private class HomeHeaderFace(
 private fun HomeHeader(face: HomeHeaderFace) {
     val at = androidx.compose.foundation.lazy.rememberLazyListState()
     val vm = face.vm
-    // the glass theme's folded bar has these in its middle
-    val shown = LocalScreenShown.current
-    androidx.compose.runtime.SideEffect {
-        if (!shown || !Look.glass) return@SideEffect
-        val other = face.channels.find { it.name == face.chosen } ?: Tab.YOUTUBE.takeIf { it in face.channels } ?: face.channels.firstOrNull()
-        val keys = listOfNotNull(ALL, TV.takeIf { hasTvPill(face.channels) }, other?.name)
-        com.ta3.downloader.ui.glass.Middle.ofHome = if (face.alone) null else com.ta3.downloader.ui.glass.Middle(
-            keys.map { if (it == ALL) "Všetko" else if (it == TV) "Televízie" else channelName(other!!) }, keys.indexOf(face.chosen).coerceAtLeast(0)
-        ) { i -> face.onChoose(keys[i]) }
-    }
     GlassHeader(face.backdrop, face.lift, face.statusTop, at = at, top = {
         HomeTop({ vm.goTo(com.ta3.downloader.Dest.SEARCH) }, { vm.goTo(com.ta3.downloader.Dest.NAZIVO) }, { vm.goTo(com.ta3.downloader.Dest.CHANNELS) })
     }) { row ->

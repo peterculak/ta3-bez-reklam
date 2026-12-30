@@ -6,11 +6,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -20,18 +16,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,25 +44,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -93,24 +81,15 @@ import kotlinx.coroutines.launch
 
 /*
  * Fotky's bottom menu (my-cloud/fotky-android, GlassBar.kt), kept as close to it as it can be so that the two can be compared.
- * Different here: no search button, four tabs, of which the open one stays when it folds; icons that are pictures or have a ring; the page
- * behind comes from [pageBehind] instead of Haze. Every size, spring and curve here was measured frame by frame from a 60 fps recording:
- * open it is a labelled pill; scrolling tightens it with the finger, and past
- * [FoldAt] it springs into icon, Home's choices.
+ * Different here: no search button, four tabs; it never folds, but goes and comes back as the classic bar does ([BottomTabs]), so that every tab is
+ * one tap away; icons that are pictures or have a ring; the page behind comes from [pageBehind] instead of Haze. Every size, spring and curve
+ * here was measured frame by frame from a 60 fps recording.
  */
 val BarHeight = 62.dp
-val FoldAt = 62.dp
-val UnfoldAt = 8.dp
 
-private val FoldedHeight = 48.dp
-private val OpenMargin = 21.dp
-private val FoldedMargin = 28.dp
-private val FoldedGap = 14.dp
+private val Margin = 21.dp
 private val Inset = 4.dp
 
-private val Folding = spring<Float>(dampingRatio = .836f, stiffness = 418f, visibilityThreshold = .0005f)
-private val Unfolding = spring<Float>(dampingRatio = .812f, stiffness = 475f, visibilityThreshold = .0005f)
-private val Fading = tween<Float>(291, easing = CubicBezierEasing(.418f, .123f, .519f, .86f))
 // The highlight as a lens: how it travels, how it lifts off and how it sinks back.
 private val Travel = spring<Float>(dampingRatio = .9f, stiffness = 419f, visibilityThreshold = .0005f)
 private val Lifting = spring<Float>(dampingRatio = .9f, stiffness = 680f, visibilityThreshold = .001f)
@@ -121,67 +100,25 @@ internal val PillSwell = spring<Float>(dampingRatio = .69f, stiffness = 380f, vi
 private val Swell = 16.dp
 private val LensRoom = 34.dp
 
-private val Flash = keyframes<Float> { durationMillis = 150; 1f at 50; 1f at 75 }
-
-/** [picture]: drawn as it is instead of the icon; [around]: what goes round the icon; [lift]: how much higher the icon sits in the folded circle, for one that is heavier at the bottom. */
-class GlassTab(val label: String, val icon: ImageVector, val picture: (@Composable () -> Unit)? = null, val around: (@Composable (@Composable (Modifier) -> Unit) -> Unit)? = null, val lift: androidx.compose.ui.unit.Dp = 0.dp)
+/** [picture]: drawn as it is instead of the icon; [around]: what goes round the icon */
+class GlassTab(val label: String, val icon: ImageVector, val picture: (@Composable () -> Unit)? = null, val around: (@Composable (@Composable (Modifier) -> Unit) -> Unit)? = null)
 
 internal class Inks(val dark: Boolean) {
     val plain = if (dark) Color.White else Color(0xFF15181B)
     // On dark glass the blue is added to what is behind it, so it brightens over bright photos.
     val accent = if (dark) Color(0xFF0285FF) else Color(0xFF0088FF)
     val lensed = if (dark) Color(0xFF058EFF) else accent
-    val flash = if (dark) Color(0xFF3CD7FF) else Color(0xFF35C4FF)
     val blend = if (dark) BlendMode.Plus else BlendMode.SrcOver
 }
 
-/** The open [tab] is the one that stays when [folded]. [tight] is how far, 0 to 1, scrolling has squeezed the open bar. */
 @Composable
-fun GlassBar(
-    tabs: List<GlassTab>, tab: Int, spans: List<String>, span: Int, folded: Boolean, tight: () -> Float,
-    onTab: (Int) -> Unit, onSpan: (Int) -> Unit, modifier: Modifier = Modifier,
-) {
-    val goal = if (folded) 1f else 0f
-    val fold = remember { Animatable(goal) }
-    val veil = remember { Animatable(goal) }
-    val flash = remember { Animatable(0f) }
-    LaunchedEffect(folded) {
-        if (fold.value == goal && !fold.isRunning) return@LaunchedEffect
-        launch { fold.animateTo(goal, if (folded) Folding else Unfolding) }
-        launch { veil.animateTo(goal, Fading) }
-        flash.snapTo(0f)
-        flash.animateTo(0f, Flash)
-    }
-    val spansShown by remember { derivedStateOf { veil.value > 0f } }
+fun GlassBar(tabs: List<GlassTab>, tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
     val dark = MaterialTheme.colorScheme.background.luminance() < .5f
     val inks = remember(dark) { Inks(dark) }
 
     // The bar keeps its proportions whatever the text size, as its icons carry the meaning.
     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
-        Layout({
-            Box(Modifier.fillMaxSize()) {
-                if (spansShown && spans.size > 1) Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil.value }) { Spans(spans, span, folded, inks, onSpan) }
-            }
-            Tabs(tabs, tab, folded, { fold.value }, { flash.value }, inks, onTab)
-        }, modifier.fillMaxWidth()) { (spansBox, tabsBox), constraints ->
-            val f = fold.value
-            val t = tight().coerceIn(0f, 1f)
-            val width = constraints.maxWidth
-            val openWide = width - 2 * OpenMargin.toPx()
-            val margin = lerp(lerp(OpenMargin.toPx(), FoldedMargin.toPx(), t), FoldedMargin.toPx(), f)
-            val tall = lerp(lerp(BarHeight.toPx(), 57.dp.toPx(), t), FoldedHeight.toPx(), f).toInt()
-            val wide = lerp(lerp(openWide, openWide - 7.dp.toPx(), t), FoldedHeight.toPx(), f).toInt().coerceAtLeast(1)
-            // Home's choices never move: they fade in place, from where the circle comes to rest to the other margin.
-            val from = (FoldedMargin + FoldedHeight + FoldedGap).roundToPx()
-            val room = width - from - FoldedMargin.roundToPx()
-            val middle = spansBox.measure(Constraints.fixed(room.coerceAtLeast(0), FoldedHeight.roundToPx()))
-            val left = tabsBox.measure(Constraints.fixed(wide, tall))
-            val height = BarHeight.roundToPx()
-            layout(width, height) {
-                middle.place(from, (height - middle.height) / 2)
-                left.place(margin.toInt(), (height - tall) / 2)
-            }
-        }
+        Box(modifier.fillMaxWidth().padding(horizontal = Margin).height(BarHeight)) { Tabs(tabs, tab, inks, onTab) }
     }
 }
 
@@ -212,7 +149,7 @@ internal fun rememberTouch(spec: AnimationSpec<Float>): Touch { val scope = reme
  * The highlight within a row of [count] choices: where it is, and how far it has lifted off as a lens.
  * Touches drive it directly rather than through recomposition, so it answers in the very next frame.
  */
-internal class Highlight(private val scope: CoroutineScope, private val count: Int, start: Int, private val wider: Float, private val taller: Float, private val broad: Boolean) {
+internal class Highlight(private val scope: CoroutineScope, private val count: Int, start: Int, private val wider: Float, private val taller: Float) {
     val spot = Animatable(start.toFloat())
     val lift = Animatable(0f)
     private var goal by mutableFloatStateOf(start.toFloat())
@@ -234,7 +171,7 @@ internal class Highlight(private val scope: CoroutineScope, private val count: I
     /** Its resting shape at the current spot. */
     fun rest(size: Size, density: Float): Rect {
         val inset = Inset.value * density
-        val first = if (count == 2) size.width * .5f - inset / 8f else if (broad) size.width / count + inset else size.width / count - 2 * inset
+        val first = size.width / count + inset
         val x = inset + spot.value / (count - 1) * (size.width - 2 * inset - first)
         return Rect(x, inset, x + first, size.height - inset)
     }
@@ -258,9 +195,9 @@ internal class Highlight(private val scope: CoroutineScope, private val count: I
 }
 
 @Composable
-private fun rememberHighlight(chosen: Int, count: Int, wider: Float, taller: Float, broad: Boolean = false): Highlight {
+private fun rememberHighlight(chosen: Int, count: Int, wider: Float, taller: Float): Highlight {
     val scope = rememberCoroutineScope()
-    val highlight = remember(count) { Highlight(scope, count, chosen, wider, taller, broad) }
+    val highlight = remember(count) { Highlight(scope, count, chosen, wider, taller) }
     LaunchedEffect(chosen) { if (!highlight.held) highlight.head(chosen.toFloat()) }
     LaunchedEffect(highlight) {
         snapshotFlow { highlight.airborne }.collectLatest { up -> highlight.lift.animateTo(if (up) 1f else 0f, if (up) Lifting else Sinking) }
@@ -269,22 +206,19 @@ private fun rememberHighlight(chosen: Int, count: Int, wider: Float, taller: Flo
 }
 
 /**
- * Taps and drags along a row. With [leads] the highlight heads for the finger at once; otherwise only when it was
- * the highlight itself that was picked up. The choice is made on letting go.
+ * Taps and drags along a row. The highlight heads for the finger at once; the choice is made on letting go.
  */
-internal fun Modifier.choosing(count: Int, enabled: Boolean, leads: Boolean, chosen: () -> Int, touch: Touch, highlight: Highlight?, onHover: (Int?) -> Unit, onChoose: (Int) -> Unit) =
-    if (!enabled) this else pointerInput(count, leads) {
+internal fun Modifier.choosing(count: Int, chosen: () -> Int, touch: Touch, highlight: Highlight, onChoose: (Int) -> Unit) =
+    pointerInput(count) {
         awaitEachGesture {
             val start = awaitFirstDown()
             fun index(p: Offset) = (p.x / size.width * count).toInt().coerceIn(0, count - 1)
             fun along(p: Offset) = (p.x / size.width * count - .5f).coerceIn(0f, count - 1f)
             start.consume()
             touch.press(start.position)
-            val carrying = leads || index(start.position) == chosen()
             var dragging = false
             var last = start.position
-            onHover(index(last))
-            if (carrying) highlight?.pickUp(index(last).toFloat())
+            highlight.pickUp(index(last).toFloat())
             var landed = chosen()
             try {
                 while (true) {
@@ -294,12 +228,11 @@ internal fun Modifier.choosing(count: Int, enabled: Boolean, leads: Boolean, cho
                     change.consume()
                     if (!change.pressed) break
                     if (abs(last.x - start.position.x) > viewConfiguration.touchSlop) dragging = true
-                    if (dragging && carrying) highlight?.head(along(last))
-                    onHover(index(last))
+                    if (dragging) highlight.head(along(last))
                 }
                 if (last.y in -size.height.toFloat()..size.height * 2f) { landed = index(last); onChoose(landed) }
             } finally {
-                touch.release(); onHover(null); highlight?.letGo(landed.toFloat())
+                touch.release(); highlight.letGo(landed.toFloat())
             }
         }
     }
@@ -310,17 +243,16 @@ internal fun Modifier.choosing(count: Int, enabled: Boolean, leads: Boolean, cho
  * once out of sight, so that nothing has to be prepared when a finger lands.
  */
 @Composable
-private fun Pane(highlight: Highlight, touch: Touch, glow: () -> Float, spread: Float, chip: () -> Float, row: @Composable (through: Boolean, lensed: () -> Boolean) -> Unit) {
-    val open by remember(highlight) { derivedStateOf { chip() > .98f } }
+private fun Pane(highlight: Highlight, touch: Touch, glow: () -> Float, spread: Float, row: @Composable (through: Boolean, lensed: () -> Boolean) -> Unit) {
     val paper = MaterialTheme.colorScheme.background
     val dark = paper.luminance() < .5f
-    val shade = { chip() * (1f - highlight.lift.value.coerceIn(0f, 1f)) }
+    val shade = { 1f - highlight.lift.value.coerceIn(0f, 1f) }
     val able = Build.VERSION.SDK_INT >= 33
-    val lensed = { able && open && highlight.lift.value > .002f }
+    val lensed = { able && highlight.lift.value > .002f }
     Box(Modifier.fillMaxSize()) {
-        Glass(highlight, if (able) shade else chip, glow, spread, { touch.at })
+        Glass(highlight, if (able) shade else { { 1f } }, glow, spread, { touch.at })
         row(false, lensed)
-        if (Build.VERSION.SDK_INT >= 33 && open) {
+        if (Build.VERSION.SDK_INT >= 33) {
             val behind = remember { Lens(BEHIND) }
             val within = remember { Lens(WITHIN) }
             var warming by remember { mutableStateOf(true) }
@@ -350,28 +282,28 @@ private fun Modifier.roomy() = layout { measurable, c ->
 }
 
 @Composable
-private fun Tabs(tabs: List<GlassTab>, chosen: Int, folded: Boolean, fold: () -> Float, flash: () -> Float, inks: Inks, onTab: (Int) -> Unit) {
+private fun Tabs(tabs: List<GlassTab>, chosen: Int, inks: Inks, onTab: (Int) -> Unit) {
     val touch = rememberTouch(PillSwell)
-    val highlight = rememberHighlight(chosen, tabs.size, 1.178f, 1.292f, broad = true)
+    val highlight = rememberHighlight(chosen, tabs.size, 1.178f, 1.292f)
     val current by rememberUpdatedState(chosen)
     val choose by rememberUpdatedState(onTab)
     val density = LocalDensity.current.density
     Box(
         Modifier.fillMaxSize().graphicsLayer { touch.grow(this) }
-            .choosing(if (folded) 1 else tabs.size, true, !folded, { current }, touch, highlight.takeIf { !folded }, {}) { choose(it) }
+            .choosing(tabs.size, { current }, touch, highlight) { choose(it) }
     ) {
-        // Folded down to a circle it lights up like the search button; open, it brightens a little all over.
-        Pane(highlight, touch, { touch.swell * lerp(.06f, .5f, fold().coerceIn(0f, 1f)) }, 600f, { if (fold() < .004f) 1f else (1f - fold() / .75f).coerceIn(0f, 1f) }) { through, lensed ->
+        // Touched, it brightens a little all over.
+        Pane(highlight, touch, { touch.swell * .06f }, 600f) { through, lensed ->
             Box(Modifier.fillMaxSize().then(if (through) Modifier else Modifier.clip(CircleShape))) {
                 tabs.forEachIndexed { i, tab ->
                     val near = { if (through) 1f else if (lensed()) 0f else (1f - abs(highlight.spot.value - i)).coerceIn(0f, 1f) }
-                    TabFace(tab, i, chosen, { size -> highlight.at(i, size, density) }, near, { if (through) 1f + .17f * highlight.lift.value else 1f }, through, fold, flash, inks)
+                    TabFace(tab, { size -> highlight.at(i, size, density) }, near, { if (through) 1f + .17f * highlight.lift.value else 1f }, through, inks)
                 }
             }
         }
         Row(Modifier.fillMaxSize()) {
             tabs.forEachIndexed { i, tab ->
-                if (!folded || i == chosen) Box(Modifier.weight(1f).fillMaxHeight().semantics {
+                Box(Modifier.weight(1f).fillMaxHeight().semantics {
                     role = Role.Tab; selected = i == chosen; contentDescription = tab.label; onClick { choose(i); true }
                 })
             }
@@ -380,33 +312,23 @@ private fun Tabs(tabs: List<GlassTab>, chosen: Int, folded: Boolean, fold: () ->
 }
 
 @Composable
-private fun TabFace(tab: GlassTab, i: Int, stays: Int, middle: (Size) -> Float, near: () -> Float, grown: () -> Float, through: Boolean, fold: () -> Float, flash: () -> Float, inks: Inks) {
+private fun TabFace(tab: GlassTab, middle: (Size) -> Float, near: () -> Float, grown: () -> Float, through: Boolean, inks: Inks) {
     val blend = if (through) BlendMode.SrcOver else inks.blend
-    val ink = { lerp(lerp(inks.plain, if (through) inks.lensed else inks.accent, near()), inks.flash, flash() * near()) }
-    // Position within the pill: the open tab ends up centred, the rest ride out with the right edge.
-    fun GraphicsLayerScope.across() {
-        val open = middle(size)
-        translationX = size.width * ((if (i == stays) lerp(open, .5f, fold()) else open) - .5f)
+    val ink = { lerp(inks.plain, if (through) inks.lensed else inks.accent, near()) }
+    fun GraphicsLayerScope.put(y: Float) {
+        translationX = size.width * (middle(size) - .5f)
+        translationY = y * grown()
+        scaleX = grown(); scaleY = grown()
     }
-    fun GraphicsLayerScope.placeIcon() {
-        across()
-        translationY = lerp(-7.dp.toPx(), -tab.lift.toPx(), fold()) * grown()
-        if (i != stays) leaving(fold(), .7f)
-        scaleX *= grown(); scaleY *= grown()
-    }
+    fun GraphicsLayerScope.placeIcon() = put(-7.dp.toPx())
     // A little shade first, so the added blue stays blue over bright photos.
-    if (inks.dark && !through && tab.picture == null && tab.around == null) Box(Modifier.fillMaxSize().graphicsLayer { placeIcon(); alpha *= .45f * near() }, Alignment.Center) { Inked(tab.icon) { Color.Black } }
+    if (inks.dark && !through && tab.picture == null && tab.around == null) Box(Modifier.fillMaxSize().graphicsLayer { placeIcon(); alpha = .45f * near() }, Alignment.Center) { Inked(tab.icon) { Color.Black } }
     Box(Modifier.fillMaxSize().blended(if (tab.picture == null) blend else BlendMode.SrcOver).graphicsLayer { placeIcon() }, Alignment.Center) {
         if (tab.picture != null) tab.picture.invoke()
         else if (tab.around != null) tab.around.invoke { m -> Box(m) { Inked(tab.icon, ink) } }
         else Inked(tab.icon, ink)
     }
-    Box(Modifier.fillMaxSize().blended(blend).graphicsLayer {
-        across()
-        translationY = 14.dp.toPx() * grown()
-        leaving(fold(), .7f)
-        scaleX *= grown(); scaleY *= grown()
-    }, Alignment.Center) {
+    Box(Modifier.fillMaxSize().blended(blend).graphicsLayer { put(14.dp.toPx()) }, Alignment.Center) {
         BasicText(
             tab.label, Modifier.wrapContentSize(unbounded = true).clearAndSetSemantics { }, TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium),
             maxLines = 1, softWrap = false, color = { ink() },
@@ -426,51 +348,11 @@ private fun Modifier.blended(mode: BlendMode): Modifier {
     }
 }
 
-/** What goes away as the bar folds: it blurs, fades and shrinks a little, and comes back the same way. */
-private fun GraphicsLayerScope.leaving(fold: Float, shrink: Float) {
-    val f = fold.coerceIn(0f, 1f)
-    alpha = (1f - f / .75f).coerceIn(0f, 1f)
-    scaleX = 1f - shrink * f * f
-    scaleY = scaleX
-    val blur = 9.dp.toPx() * f
-    renderEffect = if (blur > .5f && Build.VERSION.SDK_INT >= 31) BlurEffect(blur, blur, TileMode.Decal) else null
-}
-
 @Composable
 private fun Inked(icon: ImageVector, ink: () -> Color) {
     // Coloured while drawing, so it changes in the same frame as the lens above it.
     val painter = rememberVectorPainter(icon)
     Box(Modifier.size(icon.defaultWidth, icon.defaultHeight).drawBehind { with(painter) { draw(size, colorFilter = ColorFilter.tint(ink())) } })
-}
-
-@Composable
-private fun Spans(spans: List<String>, chosen: Int, enabled: Boolean, inks: Inks, onSpan: (Int) -> Unit) {
-    val touch = rememberTouch(PillSwell)
-    var hover by remember { mutableStateOf<Int?>(null) }
-    val highlight = rememberHighlight(chosen, spans.size, 1.15f, 1.21f)
-    val current by rememberUpdatedState(chosen)
-    val choose by rememberUpdatedState(onSpan)
-    Box(
-        Modifier.fillMaxSize().graphicsLayer { touch.grow(this) }
-            .choosing(spans.size, enabled, false, { current }, touch, highlight, { hover = it }) { choose(it) }
-    ) {
-        Pane(highlight, touch, { touch.swell * .16f }, 75f, { 1f }) { through, _ ->
-            Row(Modifier.fillMaxSize()) {
-                spans.forEachIndexed { i, label ->
-                    // A label held for a moment dims under the finger.
-                    val strength = animateFloatAsState(if (hover == i) .65f else 1f, if (hover == i) tween(250, 130) else tween(150), label = "held")
-                    Box(Modifier.weight(1f).fillMaxHeight().graphicsLayer { alpha = strength.value; if (through) { scaleX = 1f + .04f * highlight.lift.value; scaleY = scaleX } }, Alignment.Center) {
-                        Text(label, Modifier.clearAndSetSemantics { }, inks.plain, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
-                    }
-                }
-            }
-        }
-        if (enabled) Row(Modifier.fillMaxSize()) {
-            spans.forEachIndexed { i, label ->
-                Box(Modifier.weight(1f).fillMaxHeight().semantics { role = Role.Tab; selected = i == chosen; contentDescription = label; onClick { choose(i); true } })
-            }
-        }
-    }
 }
 
 /**

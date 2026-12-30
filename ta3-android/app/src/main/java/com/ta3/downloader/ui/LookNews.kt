@@ -77,7 +77,7 @@ internal fun LookNewsHost(allowed: Boolean) {
         SheetTitle("Novinka: vzhľad Sklo")
         GlassPiece(Modifier.fillMaxWidth().padding(horizontal = 17.dp).height(190.dp))
         Text(
-            "Lišty, tlačidlá a ponuky sú zo skla a obsah pod nimi presvitá. Spodná lišta sa pri posúvaní zbalí a potom schová, aby bolo viac miesta na videá.",
+            "Lišty, tlačidlá a ponuky sú zo skla a obsah pod nimi presvitá. Spodná lišta sa pri rýchlom posunutí schová, aby bolo viac miesta na videá.",
             fontSize = 15.sp, lineHeight = 21.sp, color = Yt.Light, modifier = Modifier.padding(start = 17.dp, end = 17.dp, top = 16.dp)
         )
         Text("Vzhľad si kedykoľvek prepnete tu: Vy → ozubené koliesko hore → Vzhľad.", fontSize = 13.sp, lineHeight = 18.sp, color = Yt.Grey, modifier = Modifier.padding(start = 17.dp, end = 17.dp, top = 8.dp, bottom = 16.dp))
