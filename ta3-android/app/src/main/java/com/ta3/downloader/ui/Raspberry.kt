@@ -12,16 +12,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.widget.Toast
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Delete
@@ -44,7 +39,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -79,18 +72,12 @@ import com.ta3.downloader.PiLink
 import com.ta3.downloader.PrehrajScraper
 import com.ta3.downloader.TmdbItem
 import com.ta3.downloader.player.CardPicture
-import com.ta3.downloader.player.CardSigns
 import com.ta3.downloader.player.CardVideo
-import com.ta3.downloader.player.CardVideoView
 import com.ta3.downloader.player.PageCards
 import com.ta3.downloader.player.Playback
-import com.ta3.downloader.player.cardPicture
 import com.ta3.downloader.player.cardsPage
 import com.ta3.downloader.player.openCard
-import com.ta3.downloader.player.rememberCardVideo
 import com.ta3.downloader.player.rememberPageCards
-import com.ta3.downloader.player.underFinger
-import com.ta3.downloader.player.PlaybackPositions
 import com.ta3.downloader.player.PrehrajHistory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -232,16 +219,19 @@ internal fun PiFilmsList(listState: LazyListState, padding: PaddingValues) {
     }
     val cards = rememberPageCards(listState)
     cards.counts = false   // watching it doesn't download it to the phone
-    fun play(f: PiLink.Film, video: CardVideo) {
+    fun start(f: PiLink.Film, url: String, at: Long? = null) =
+        Playback.playStream(context, id = filmPlayId(f), title = filmTitle(f), url = url, artworkUrl = f.item?.heroUrl, at = at)
+    fun record(f: PiLink.Film) {
+        if (f.item != null && !f.item.isTv) PrehrajHistory.record(context, PrehrajHistory.Entry(f.item.title, f.item.heroUrl, f.pageUrl, posterUrl = f.item.posterUrl, item = f.item))
+    }
+    fun play(f: PiLink.Film, video: CardVideo, picture: CardPicture) {
         if (f.state == "error") { run { PiLink.add(context, f.pageUrl, f.title, null, null, null) }; return }
         if (!f.plays) { toast(context, "Ešte sa nedá prehrať, počkajte chvíľu"); return }
         run {
             val url = PiLink.address(context, f.id)
-            if (f.item != null && !f.item.isTv) PrehrajHistory.record(context, PrehrajHistory.Entry(f.item.title, f.item.heroUrl, f.pageUrl, posterUrl = f.item.posterUrl, item = f.item))
+            record(f)
             if (!PiLink.isDirect(url)) toast(context, "Cez Tailscale je Raspberry pomalé, film sa môže zasekávať")
-            openCard(context, video, filmEpisode(f), null, CardPicture(filmPicture(f), null, false)) { at, _ ->
-                Playback.playStream(context, id = filmPlayId(f), title = filmTitle(f), url = url, artworkUrl = f.item?.heroUrl, at = at)
-            }
+            openCard(context, video, filmEpisode(f), null, picture) { at, _ -> start(f, url, at) }
         }
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize().cardsPage(cards), contentPadding = padding) {
@@ -249,7 +239,7 @@ internal fun PiFilmsList(listState: LazyListState, padding: PaddingValues) {
             Text(problem ?: disk?.let { filmsCount(it) } ?: "Zisťujem…", Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         }
-        items(disk?.films.orEmpty(), key = { it.id }) { f -> PiFilmCard(f, cards, Modifier.animateItem(), onPlay = { play(f, it) }, onRemove = { remove = f }) }
+        items(disk?.films.orEmpty(), key = { it.id }) { f -> PiFilmCard(f, cards, Modifier.animateItem(), onPlay = { video, picture -> play(f, video, picture) }, onTv = { send -> run { val url = PiLink.homeAddress(context, f.id); record(f); send { start(f, url) } } }, onRemove = { remove = f }) }
     }
     remove?.let { f ->
         val stops = f.running
@@ -267,59 +257,30 @@ internal fun PiFilmsList(listState: LazyListState, padding: PaddingValues) {
 private fun filmPicture(f: PiLink.Film): String? = f.item?.heroUrl ?: f.item?.posterUrl
 private fun filmEpisode(f: PiLink.Film) = Episode(filmTitle(f), "", url = filmPlayId(f), showName = "prehraj", thumbnailUrl = filmPicture(f))
 
-/** A film on the Pi, looking and playing silently as [FeedCard], from the Pi; not through Tailscale, too slow for it. */
-@OptIn(ExperimentalFoundationApi::class)
+/** A film on the Pi as a [FeedCard] that plays from the Pi; in the card not through Tailscale, too slow for it. */
 @Composable
-private fun PiFilmCard(f: PiLink.Film, cards: PageCards, modifier: Modifier, onPlay: (CardVideo) -> Unit, onRemove: () -> Unit) {
+private fun PiFilmCard(f: PiLink.Film, cards: PageCards, modifier: Modifier, onPlay: (CardVideo, CardPicture) -> Unit, onTv: ((() -> Unit) -> Unit) -> Unit, onRemove: () -> Unit) {
     val context = LocalContext.current
-    val id = filmPlayId(f)
-    val picture = filmPicture(f)
-    val episode = remember(id, picture) { filmEpisode(f) }
-    val video = rememberCardVideo(cards, episode, null, enabled = f.plays, onPi = {
-        PiLink.address(context, f.id).also { if (!PiLink.isDirect(it)) throw java.io.IOException("only through Tailscale") }
-    })
-    val tap = { onPlay(video) }
-    val changes by PlaybackPositions.changes.collectAsState()
-    val playing = Playback.nowPlaying.collectAsState().value?.id == id
-    val watched = remember(changes, id) {
-        val total = PlaybackPositions.lengthOf(context, id)
-        if (PlaybackPositions.isFinished(context, id)) 1f else if (total > 0) (PlaybackPositions.resumeAt(context, id).toFloat() / total).coerceIn(0f, 1f) else 0f
-    }
+    val episode = remember(filmPlayId(f), filmTitle(f), filmPicture(f)) { filmEpisode(f) }
     val active = remember(f) {
         if (f.state == "done") null else ActiveDownload(
             Episode(f.title, "", url = f.pageUrl, showName = "prehraj"), "manual", null, video = true, progress = f.progress,
             status = when { f.state == "error" -> DownloadStatus.FAILED; f.state == "downloading" && f.size > 0 -> DownloadStatus.DOWNLOADING; else -> DownloadStatus.RESOLVING })
     }
-    var menu by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth().padding(bottom = FEED_GAP).combinedClickable(onLongClick = { menu = true }, onClick = tap).underFinger(cards, id)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, listOf(id)).background(Yt.Panel)) {
-            if (picture != null) Picture(picture, Modifier.fillMaxSize())
-            else Icon(Icons.Outlined.Tv, null, Modifier.align(Alignment.Center).size(48.dp), tint = Yt.Grey)
-            CardVideoView(video)
-            CardSigns(cards, video)
-            if (watched > 0f) LinearProgressIndicator(progress = { watched }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                color = Color.Red, trackColor = Color.White.copy(alpha = 0.3f), gapSize = 0.dp, drawStopIndicator = {})
-        }
-        Column(Modifier.fillMaxWidth().feedPanel(picture).padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = 15.3.dp)) {
-            Text(filmTitle(f), fontSize = 18.sp, lineHeight = 19.8.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
-            Spacer(Modifier.height(6.2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ChannelCircle(ChannelLogos.fixedLogo("prehraj"), "Prehraj.to", null)
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                    MetaLine(if (playing) "Prehráva sa" else if (f.ready) "Dá sa už pozerať" else "Prehraj.to", if (playing) Yt.Light else Yt.Grey)
-                    MetaLine(filmText(f), if (f.state == "error") MaterialTheme.colorScheme.error else Yt.Grey)
-                }
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { DownloadState(f.state == "done", active, tap, onRemove, glyph = 20.dp) }
-                Box {
-                    GlassIcon(Icons.Filled.MoreHoriz, "Ďalšie možnosti", glyph = 20.dp) { menu = true }
-                    if (menu) GlassMenu(true, { menu = false }, listOfNotNull(
-                        if (f.plays) MenuAction(Icons.Filled.PlayArrow, "Prehrať", tap) else if (f.state == "error") MenuAction(Icons.Filled.Refresh, "Skúsiť znova", tap) else null,
-                        MenuAction(Icons.Outlined.Delete, if (f.running) "Zrušiť sťahovanie" else "Vymazať z Raspberry", onRemove)
-                    ))
-                }
-            }
-        }
-    }
+    val tap = { onPlay(cards.video(episode.url), CardPicture(episode.thumbnailUrl, null, false)) }
+    FeedCard(
+        episode, filmTitle(f), if (f.ready) "Dá sa už pozerať" else "Prehraj.to", ChannelLogos.fixedLogo("prehraj"), null, active, cards,
+        FeedActions(onDownload = { tap() }, onCancel = { onRemove() }, onShare = {}, onShow = null, onChannel = null), modifier, meta = filmText(f),
+        own = OwnSource(
+            plays = f.plays, stored = f.state == "done", failed = f.state == "error",
+            address = { PiLink.address(context, f.id).also { if (!PiLink.isDirect(it)) throw java.io.IOException("only through Tailscale") } },
+            menu = listOfNotNull(
+                if (f.plays) MenuAction(Icons.Filled.PlayArrow, "Prehrať", tap) else if (f.state == "error") MenuAction(Icons.Filled.Refresh, "Skúsiť znova", tap) else null,
+                MenuAction(Icons.Outlined.Delete, if (f.running) "Zrušiť sťahovanie" else "Vymazať z Raspberry", onRemove)
+            ),
+            onTap = onPlay, toTv = onTv
+        ), onLift = null
+    ) { _, _ -> tap() }
 }
 
 /** Paired: felt, as one looks at the TV. */

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,9 +24,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -135,6 +139,18 @@ class FeedActions(
     val more: (Episode) -> List<MenuAction> = { emptyList() }
 )
 
+/** What a [FeedCard] has of its own when its video is neither an episode from the net nor a file here: a film on the Raspberry Pi. */
+internal class OwnSource(
+    /** It can be played by now. */
+    val plays: Boolean, val stored: Boolean, val failed: Boolean,
+    /** Where it plays from in the card. */
+    val address: suspend () -> String,
+    val menu: List<MenuAction>,
+    val onTap: (com.ta3.downloader.player.CardVideo, com.ta3.downloader.player.CardPicture) -> Unit,
+    /** As [com.ta3.downloader.player.rememberCardTv]'s. */
+    val toTv: (send: (begin: () -> Unit) -> Unit) -> Unit
+)
+
 /** A channel's own round picture on YouTube: it fills its circle, where a logo is drawn smaller inside it. */
 data class Avatar(val address: String)
 
@@ -164,6 +180,9 @@ internal fun FeedCard(
     cards: PageCards, actions: FeedActions, modifier: Modifier = Modifier, meta: String? = null,
     /** As in the list under a playing video: no panel, the channel's circle beside the title; a tap only says so. */
     plain: Boolean = false,
+    /** False where a tap wouldn't play it (still downloading in Stiahnuté). */
+    casts: Boolean = true,
+    own: OwnSource? = null,
     onLift: ((at: Long, address: String, sound: Boolean) -> Unit)?, onPlay: (at: Long?, address: String?) -> Unit
 ) {
     val context = LocalContext.current
@@ -179,9 +198,12 @@ internal fun FeedCard(
             else -> 0f
         }
     }
-    val video = rememberCardVideo(cards, episode, file)
-    val picture = rememberCardPicture(cards, episode, file, again = false)
+    val video = rememberCardVideo(cards, episode, file, onPi = own?.address, enabled = own?.plays != false)
+    val picture = if (own == null) rememberCardPicture(cards, episode, file, again = false)
+        else remember(episode.thumbnailUrl) { com.ta3.downloader.player.CardPicture(episode.thumbnailUrl, null, false) }
     val haptics = LocalHapticFeedback.current
+    val tv = com.ta3.downloader.player.rememberCardTv(ids, own?.toTv ?: { send -> send { onPlay(null, null) } })
+    val toTv = casts && own?.plays != false
     var menu by remember { mutableStateOf(false) }
     // [onLift] null: this page's cards don't rise into the large card (only Home's do)
     if (onLift != null) com.ta3.downloader.player.LiftsAfterAWhile(cards, video, episode, file, held = menu, onLift)
@@ -190,13 +212,14 @@ internal fun FeedCard(
             .combinedClickable(
                 remember { MutableInteractionSource() }, null,   // the panel answers the finger
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
-                onClick = { if (plain) onPlay(null, null) else openCard(context, video, episode, file, picture, onPlay) }
+                onClick = { if (own != null) own.onTap(video, picture) else if (plain) onPlay(null, null) else openCard(context, video, episode, file, picture, onPlay) }
             )
             .underFinger(cards, episode.url)
     ) {
         // over the panel: the dot of its line hangs over the picture's edge
         Box(Modifier.zIndex(1f).fillMaxWidth().aspectRatio(16f / 9f).cardPicture(cards, video, ids).background(Yt.Panel)) {
             Picture(picture.address, Modifier.fillMaxSize(), standIn = picture.before)
+            if (own != null && picture.address == null) Icon(Icons.Outlined.Tv, null, Modifier.align(Alignment.Center).size(48.dp), tint = Yt.Grey)
             CardVideoView(video)
             CardLine(cards, video, episode, file, ids, watched)
             CardCaptions(cards, video, episode.url)
@@ -207,13 +230,15 @@ internal fun FeedCard(
         val whenSaid = if (playing) "Prehráva sa" else waits ?: meta ?: formatWhen(episode.date, episode.time)
         val download = @Composable { glyph: androidx.compose.ui.unit.Dp ->
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                DownloadState(file != null && !file.isCached(), active, { actions.onDownload(episode) }, { actions.onCancel(episode) }, glyph = glyph)
+                DownloadState(own?.stored ?: (file != null && !file.isCached()), active, { actions.onDownload(episode) }, { actions.onCancel(episode) }, glyph = glyph)
             }
         }
         val more = @Composable { glyph: androidx.compose.ui.unit.Dp ->
             Box {
                 GlassIcon(Icons.Filled.MoreHoriz, "Ďalšie možnosti", glyph = glyph) { menu = true }
-                if (menu) GlassMenu(true, { menu = false }, menuOf(episode, file, active, actions))
+                // the small cards have no room for the button: there it is in the menu
+                val inMenu = if (plain && toTv && tv.there) listOf(MenuAction(Icons.Outlined.Cast, "Prehrať na TV", tv.act)) else emptyList()
+                if (menu) GlassMenu(true, { menu = false }, inMenu + (own?.menu ?: menuOf(episode, file, active, actions)))
             }
         }
         // to the pixel as YouTube's two cards of a video (the same one measured in both apps, 2026-12-20)
@@ -226,19 +251,34 @@ internal fun FeedCard(
             }
             // side by side, level with the title's first line whether it has one or two
             Row(Modifier.offset(y = with(density) { 17.7.sp.toDp() } / 2 - 19.6.dp)) { download(24.dp); more(24.dp) }
-        } else Column(Modifier.fillMaxWidth().feedPanel(episode.thumbnailUrl ?: picture.address).padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = 15.3.dp)) {
-            Text(title, fontSize = 18.sp, lineHeight = 19.8.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
-            Spacer(Modifier.height(6.2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ChannelCircle(logo, channel, actions.onChannel?.let { { it(episode) } })
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                    MetaLine(channel)
-                    MetaLine(whenSaid, if (playing) Yt.Light else Yt.Grey)
-                }
-                download(20.dp)
-                more(20.dp)
-            }
+        } else CardText(
+            title, logo, channel, actions.onChannel?.let { { it(episode) } }, channel, whenSaid, Modifier.feedPanel(episode.thumbnailUrl ?: picture.address),
+            secondColor = if (playing) Yt.Light else if (own?.failed == true) MaterialTheme.colorScheme.error else Yt.Grey
+        ) {
+            if (toTv) com.ta3.downloader.player.CardCastButton(tv)
+            download(20.dp)
+            more(20.dp)
         }
+    }
+}
+
+internal val CARD_FOOT = 15.3.dp
+
+/** What a card says under its picture: the title, the channel's circle with two lines beside it, and the card's [buttons]. One for videos, live TV and films on the Pi. */
+@Composable
+internal fun CardText(
+    title: String, logo: Any?, channel: String, onChannel: (() -> Unit)?, first: String, second: String?, modifier: Modifier = Modifier,
+    secondColor: Color = Yt.Grey, foot: androidx.compose.ui.unit.Dp = CARD_FOOT, buttons: @Composable RowScope.() -> Unit
+) = Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = foot)) {
+    Text(title, fontSize = 18.sp, lineHeight = 19.8.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
+    Spacer(Modifier.height(6.2.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ChannelCircle(logo, channel, onChannel)
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            MetaLine(first)
+            if (second != null) MetaLine(second, secondColor)
+        }
+        buttons()
     }
 }
 

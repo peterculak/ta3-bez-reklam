@@ -113,7 +113,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
                     .drawWithContent { drawContent(); if (!Look.glass) com.ta3.downloader.player.ShortsPage.run { dotOnTabs() } }
             ) {
                 // on the phone what plays floats in the corner instead (PlayerStage)
-                if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = BottomTabs.HEIGHT.toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
+                if (!stage.pageShown && com.ta3.downloader.player.Tv.device != null) Box(Modifier.graphicsLayer { translationY = (if (Look.glass) com.ta3.downloader.ui.glass.BarHeight else BottomTabs.HEIGHT).toPx() * BottomTabs.down.value }) { MiniPlayer(viewModel::openPlayer) }
                 BottomNav((state.vyFrom ?: state.dest).let { if (it == Dest.CHANNELS || it == Dest.NAZIVO || it == Dest.GUIDE) Dest.HOME else it }, state.activeDownloads.values, backdrop) { dest ->
                     if (dest == state.dest && !stage.pageShown && !com.ta3.downloader.player.PlayerPage.covers && state.movieDetail == null && TabAgain.press(dest)) return@BottomNav
                     viewModel.goTo(dest)
@@ -121,6 +121,7 @@ fun DownloaderApp(viewModel: MainViewModel) {
             }
         }
     ) { innerPadding ->
+        com.ta3.downloader.player.TvDiscovery()   // for the cards' cast buttons
         val scope = rememberCoroutineScope()
         val flick = with(androidx.compose.ui.platform.LocalDensity.current) { BottomTabs.FLICK.toPx() }
         val flicks = remember(flick) { FlickHidesTabs(scope, flick) { !stage.pageShown } }
@@ -726,7 +727,7 @@ private fun BottomNav(current: Dest, active: Collection<ActiveDownload>, backdro
         val tabs = items.map { (dest, label, icons) ->
             val picture = if (dest == Dest.VY) profile?.picture?.takeIf { signedIn }?.let { android.net.Uri.fromFile(it).toString() } else null
             com.ta3.downloader.ui.glass.GlassTab(
-                label, icons.second, picture?.let { p -> { AvatarTab(p, dest == current) } },
+                label, icons.first, icons.second, picture?.let { p -> { AvatarTab(p, dest == current) } },
                 if (dest == Dest.DOWNLOADED) { icon -> DownloadsTabIcon(active, icon) } else null
             )
         }
@@ -1092,7 +1093,7 @@ fun DownloadsTab(
     val chips: @Composable () -> Unit = {
         val pills = rememberPills()
         // Home's pills: the same row, the same glass
-        if (channels.size > 1 || cachedSorted.isNotEmpty() || hasPi) PillStrip { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
+        if (channels.size > 1 || cachedSorted.isNotEmpty() || hasPi) HeaderPills { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
             item { Pill("Všetko", channel == null, { onChannel(null) }, pills, glass = true) }
             items(channels) { c -> Pill(c, channel == c, { onChannel(c) }, pills, glass = true) }
         } }
@@ -1221,7 +1222,7 @@ private fun DownloadsList(
                         val face = remember(file) { cardFace(file.showName, file.title, channelLabel(file)) }
                         FeedCard(
                             episode, face.title, face.channel, face.logo,
-                            file.takeIf { active == null }, active, cards, actions, meta = active?.note, onLift = null
+                            file.takeIf { active == null }, active, cards, actions, meta = active?.note, casts = active == null, onLift = null
                         ) { at, _ ->
                             when {
                                 open -> onOpenRow(null)

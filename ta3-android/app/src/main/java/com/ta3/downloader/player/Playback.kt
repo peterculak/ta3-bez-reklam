@@ -596,14 +596,31 @@ object Playback {
         return item.mediaMetadata.extras?.getString(EXTRA_EPISODE)?.let { PlaybackPositions.resumeAt(context, it) } ?: 0L
     }
 
+    /** What [forTv] starts goes to the TV: it isn't heard on the phone first, and its page stays closed. */
+    private var toTv = false
+    private var tvGot = false
+
+    /** Runs [begin], which plays something as a tap on its card does, for a TV instead. False: it started nothing. */
+    internal fun forTv(begin: () -> Unit): Boolean {
+        toTv = true
+        tvGot = false
+        try { begin() } finally { toTv = false }
+        return tvGot
+    }
+
     private fun start(context: Context, items: List<MediaItem>, index: Int, open: Boolean = true, play: Boolean = true, downloads: Boolean = false, at: Long? = null, unasked: Boolean = false, sound: Boolean = true) {
+        val forTv = toTv
+        if (forTv) tvGot = true
         if (!unasked) CardPreview.lifted = null
         val i = index.coerceIn(0, items.lastIndex)
         withController(context) { c ->
+            // no TV yet: it is laid ready, and plays once the TV has taken it over
+            val play = play && (!forTv || Tv.device != null)
             val sameQueue = at == null && c.mediaItemCount == items.size &&
                 items.indices.all { c.getMediaItemAt(it).mediaId == items[it].mediaId }
             val loaded = sameQueue && c.currentMediaItemIndex == i
-            if (play && !loaded) VideoSwap.begin(fromDownloads = downloads)
+            if (forTv && !play && !loaded) c.pause()
+            if ((play || forTv) && !loaded) VideoSwap.begin(fromDownloads = downloads)
             if (loaded) {
                 // already loaded: just carry on
                 if (c.playbackState == Player.STATE_IDLE) c.prepare()
@@ -619,7 +636,7 @@ object Playback {
             Playback.unasked = unasked && !sound
             if (play) c.play()
         }
-        if (open) PlayerPage.open = true
+        if (open && !forTv) PlayerPage.open = true
     }
 
     /** Full screen for a page's player; it closes again, back to the page, when full screen ends. */

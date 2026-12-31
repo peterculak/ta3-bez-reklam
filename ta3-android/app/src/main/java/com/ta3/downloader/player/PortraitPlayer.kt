@@ -667,13 +667,7 @@ internal fun PortraitPlayer(
                 com.ta3.downloader.ui.PictureGroup {
                 CaptionButton(captions, touch)
                 if (!acts) VideoAudioButton(picture, touch)
-                val speed = c.playbackParameters.speed
-                if (!live) TextButton(onClick = {
-                    touch()
-                    c.setPlaybackSpeed(SPEEDS[(SPEEDS.indexOfFirst { it >= speed - 0.01f }.coerceAtLeast(0) + 1) % SPEEDS.size])
-                }) {
-                    Text(if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x", color = Color.White, fontSize = 16.sp)
-                }
+                if (!live) SpeedButton(c, touch)
                 }
             }
 

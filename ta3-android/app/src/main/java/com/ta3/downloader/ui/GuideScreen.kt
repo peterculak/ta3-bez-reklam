@@ -94,12 +94,12 @@ internal fun GuideScreen(state: UiState, vm: MainViewModel, pad: Modifier) {
     HeadedPage(pad, header = {
         LibraryTitle("TV program", pages = Dest.GUIDE, onPage = { vm.goTo(it) })
         val channelPills = rememberPills()
-        PillStrip { m, sides -> LazyRow(m, state = LocalScroll.current.list("guide:channels"), contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
+        HeaderPills { m, sides -> LazyRow(m, state = LocalScroll.current.list("guide:channels"), contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
             item(key = "timers") { Pill(if (timers.isEmpty()) "Naplánované" else "Naplánované ${timers.size}", channel == null, { GuidePlace.channel = null }, channelPills, glass = true) }
             items(LIVE_CHANNELS, key = { it.key }) { c -> Pill(c.label, channel === c, { GuidePlace.channel = c }, channelPills, glass = true) }
         } }
         val dayPills = rememberPills()
-        if (channel != null) PillStrip { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
+        if (channel != null) HeaderPills { m, sides -> LazyRow(m, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
             items((0..DAYS).map { today.plusDays(it) }, key = { it.toString() }) { d -> Pill(dayName(d, today), d == day, { GuidePlace.day = d }, dayPills, glass = true) }
         } }
     }) { top ->

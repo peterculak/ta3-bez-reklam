@@ -82,6 +82,15 @@ object Joj24Scraper {
         } catch (e: Exception) { contentUrl }
     }
 
+    /** For a TV: the 1080p file of the video at [url] when there is one. Any other address comes back as it is. */
+    fun largest(url: String): String {
+        val big = largestOf(url) ?: return url
+        return try {
+            if (client.newCall(Request.Builder().url(big).head().header("User-Agent", UA).build()).execute().use { it.isSuccessful }) big else url
+        } catch (e: java.io.IOException) { url }
+    }
+    internal fun largestOf(url: String): String? = Regex("""^(https?://[^/]*\bjoj\.sk/.*)-(?:360|480|720)p\.mp4$""").find(url)?.let { "${it.groupValues[1]}-1080p.mp4" }
+
     /** The video file of the article at [url]. */
     suspend fun videoOf(url: String, showName: String): String = withContext(Dispatchers.IO) {
         parseArticle(url, get(url), showName)?.directUrl ?: throw Exception("No video in $url")

@@ -10,17 +10,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.util.UnstableApi
-import com.google.android.gms.cast.Cast
-import com.google.android.gms.cast.HlsSegmentFormat
-import com.google.android.gms.cast.HlsVideoSegmentFormat
-import com.google.android.gms.cast.MediaInfo
-import com.google.android.gms.cast.MediaLoadRequestData
-import com.google.android.gms.cast.MediaMetadata
-import com.google.android.gms.cast.MediaSeekOptions
-import com.google.android.gms.cast.MediaStatus
-import com.google.android.gms.cast.framework.CastSession
-import com.google.android.gms.cast.framework.media.RemoteMediaClient
-import com.google.android.gms.common.images.WebImage
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.ta3.downloader.AppLogger
@@ -34,7 +23,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 /**
  * The TV as the app's player: [PlaybackService] puts it in place of the phone's while casting, so every screen, the
@@ -46,7 +34,7 @@ import kotlin.math.roundToInt
  * and downloads whose original is gone.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-class TvPlayer(private val context: Context, private var cast: CastSession) : SimpleBasePlayer(Looper.getMainLooper()) {
+class TvPlayer(private val context: Context, private var link: TvLink) : SimpleBasePlayer(Looper.getMainLooper()) {
     private class Entry(val item: MediaItem, val uid: Any = Any())
 
     /** IDLE: nothing asked for. LOADING: looking up the stream, or the TV opening it. HALTED: failed or stopped on the TV. */
@@ -78,24 +66,19 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
     private val wifi = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
         .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ta3:tv").apply { setReferenceCounted(false) }
 
-    private val client: RemoteMediaClient? get() = cast.remoteMediaClient
-
-    private val status = object : RemoteMediaClient.Callback() {
-        override fun onStatusUpdated() = onTvStatus()
-        override fun onMetadataUpdated() = invalidateState()
-    }
-    private val progress = RemoteMediaClient.ProgressListener { at, total ->
-        if (phase == Phase.ON_TV && at > 0) {
-            lastPosition = at
-            if (total > 0 && total - at < FETCH_AHEAD_MS) fetchNext()
+    private val reports = object : TvLink.Listener {
+        override fun onStatus() = onTvStatus()
+        override fun onOther() = invalidateState()
+        override fun onProgress(at: Long, total: Long) {
+            if (phase == Phase.ON_TV && at > 0) {
+                lastPosition = at
+                if (total > 0 && total - at < FETCH_AHEAD_MS) fetchNext()
+            }
         }
-    }
-    private val volume = object : Cast.Listener() {
-        override fun onVolumeChanged() = invalidateState()
     }
 
     init {
-        listen()
+        link.listen(reports)
         addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
                 val busy = player.playWhenReady && (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
@@ -109,43 +92,30 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
         if (wifi.isHeld) wifi.release()
     }
 
-    private fun listen() {
-        client?.registerCallback(status)
-        client?.addProgressListener(progress, 1_000)
-        cast.addCastListener(volume)
-    }
-
-    private fun unlisten() {
-        client?.unregisterCallback(status)
-        client?.removeProgressListener(progress)
-        cast.removeCastListener(volume)
-    }
-
     /** The connection is back after a drop, perhaps as a new session. */
-    fun attach(session: CastSession) {
-        unlisten()
-        cast = session
-        listen()
+    fun attach(again: TvLink) {
+        link.unlisten()
+        link = again
+        link.listen(reports)
         invalidateState()
     }
 
     // ─── What the app sees ────────────────────────────────────────────────────
 
-    private fun position(): Long = target ?: client?.takeIf { phase == Phase.ON_TV && it.hasMediaSession() }
-        ?.approximateStreamPosition?.takeIf { it > 0 } ?: lastPosition
+    private fun position(): Long = target ?: link.takeIf { phase == Phase.ON_TV }?.position?.takeIf { it > 0 } ?: lastPosition
 
     private fun durationMs(item: MediaItem): Long =
-        client?.takeIf { phase == Phase.ON_TV }?.streamDuration?.takeIf { it > 0 } ?: PlaybackPositions.lengthOf(context, item.mediaId)
+        link.takeIf { phase == Phase.ON_TV }?.duration?.takeIf { it > 0 } ?: PlaybackPositions.lengthOf(context, item.mediaId)
 
     override fun getState(): State {
         val b = State.Builder()
-            .setAvailableCommands(COMMANDS)
+            .setAvailableCommands(if (link.speeds) COMMANDS else COMMANDS.buildUpon().remove(Player.COMMAND_SET_SPEED_AND_PITCH).build())
             .setPlayWhenReady(wanted, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackParameters(PlaybackParameters(speed))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .setDeviceInfo(DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMaxVolume(VOLUME_STEPS).build())
-            .setDeviceVolume(volumeStep())
+            .setDeviceVolume(link.volume)
             .setPlaylist(queue.mapIndexed { i, e ->
                 val ms = if (i == index) durationMs(e.item) else 0L
                 MediaItemData.Builder(e.uid).setMediaItem(e.item).setIsSeekable(true)
@@ -158,10 +128,7 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
             Phase.LOADING -> Player.STATE_BUFFERING
             Phase.HALTED -> Player.STATE_READY
             Phase.ENDED -> Player.STATE_ENDED
-            Phase.ON_TV -> when (client?.playerState) {
-                MediaStatus.PLAYER_STATE_BUFFERING, MediaStatus.PLAYER_STATE_LOADING -> Player.STATE_BUFFERING
-                else -> Player.STATE_READY
-            }
+            Phase.ON_TV -> if (link.state("$sent") == TvLink.State.BUFFERING) Player.STATE_BUFFERING else Player.STATE_READY
         })
         if (advanced) {
             advanced = false
@@ -192,20 +159,16 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
                 failed(onItsOwn, "Nepodarilo sa prehrať na TV: ${entry.item.mediaMetadata.title}")
                 return@launch
             }
-            val c = client ?: return@launch
             passing = stream.passed
             AppLogger.i(TAG, "To the TV: ${entry.item.mediaMetadata.title} from ${target ?: 0} ms, ${stream.mime}: ${stream.url.take(80)}")
             val from = target ?: 0L
-            c.load(
-                MediaLoadRequestData.Builder().setMediaInfo(infoFor(id, queue.getOrNull(index)?.item ?: entry.item, stream))
-                    .setAutoplay(wanted).setCurrentTime(from).setPlaybackRate(speed.toDouble()).build()
-            ).setResultCallback { r ->
-                if (id != "$sent" || phase != Phase.LOADING) return@setResultCallback
-                if (!r.status.isSuccess) {
-                    AppLogger.e(TAG, "The TV refused it: ${r.status.statusCode} ${r.mediaError?.reason} ${r.mediaError?.detailedErrorCode}")
-                    if (passing) { fetchInstead(onItsOwn); return@setResultCallback }
+            link.load(TvLink.Load(id, queue.getOrNull(index)?.item ?: entry.item, stream.url, stream.mime, stream.fragmented, from, wanted, speed)) { error ->
+                if (id != "$sent" || phase != Phase.LOADING) return@load
+                if (error != null) {
+                    AppLogger.e(TAG, "The TV refused it: $error")
+                    if (passing) { fetchInstead(onItsOwn); return@load }
                     failed(onItsOwn, "TV toto video neprehrá: ${entry.item.mediaMetadata.title}")
-                    return@setResultCallback
+                    return@load
                 }
                 failures = 0
                 phase = Phase.ON_TV
@@ -213,8 +176,8 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
                 val at = target
                 target = null
                 if (at != null && at != from) seekOnTv(at)
-                val playing = client?.isPaused == false
-                if (wanted && !playing) client?.play() else if (!wanted && playing) client?.pause()
+                val playing = link.state(id) != TvLink.State.PAUSED
+                if (wanted && !playing) link.play() else if (!wanted && playing) link.pause()
                 onTvStatus()
             }
         }
@@ -259,7 +222,9 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
     private suspend fun passedOn(url: String): Stream? {
         if (TvVideos.refused) return null
         return try {
-            Stream(files.share(url, TvVideos.tracks(url).await()), "application/dash+xml", fragmented = false, passed = true)
+            val tracks = TvVideos.tracks(url).await()
+            if (!link.fragments) return withContext(Dispatchers.IO) { Stream(files.share(Repack.ofYoutube(url, tracks, Dlna.http, context.cacheDir)), "application/x-mpegURL", fragmented = false, passed = true) }
+            Stream(files.share(url, tracks), "application/dash+xml", fragmented = false, passed = true)
         } catch (e: Exception) {
             kotlin.coroutines.coroutineContext.ensureActive()
             AppLogger.w(TAG, "Can't pass the video on (${e.message}), fetching it")
@@ -280,24 +245,30 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
         val item = entry.item
         val episode = Playback.tvEpisodeOf(item) ?: throw Exception("no source")
         val minutes = (PlaybackPositions.lengthOf(context, item.mediaId) / 60_000).toInt()
-        val url = Playback.streamOf(item)
+        val found = Playback.streamOf(item)
             ?: PlayResolver.resolve(if (episode.durationSeconds > 0) episode else episode.copy(durationSeconds = minutes * 60))
+        // the phone does with 720p, a TV doesn't
+        val url = withContext(Dispatchers.IO) { com.ta3.downloader.Joj24Scraper.largest(found) }
         if (Playback.isPending(item)) {
-            queue = queue.map { if (it === entry) Entry(Playback.resolved(item, url), entry.uid) else it }
+            queue = queue.map { if (it === entry) Entry(Playback.resolved(item, found), entry.uid) else it }
             invalidateState()
         }
         val path = url.substringBefore('?').lowercase()
         val hls = url.contains(".m3u8")
+        if (hls && !link.fragments) withContext(Dispatchers.IO) {
+            try { Repack.of(url, Dlna.http, context.cacheDir) } catch (e: java.io.IOException) { AppLogger.w(TAG, "Can't look into the stream: ${e.message}"); null }
+        }?.let { return Stream(files.share(it), "application/x-mpegURL", fragmented = false) }
+        val mime = when {
+            hls -> "application/x-mpegURL"
+            url.contains(".mpd") -> "application/dash+xml"
+            path.endsWith(".mp3") -> "audio/mpeg"
+            path.endsWith(".m4a") -> "audio/mp4"
+            path.endsWith(".mkv") -> "video/x-matroska"
+            else -> "video/mp4"
+        }
+        if (!hls && link.needsLeave) return withContext(Dispatchers.IO) { files.relay(url, mime) }.let { (at, kind) -> Stream(at, kind, fragmented = false) }
         return Stream(
-            url,
-            when {
-                hls -> "application/x-mpegURL"
-                url.contains(".mpd") -> "application/dash+xml"
-                path.endsWith(".mp3") -> "audio/mpeg"
-                path.endsWith(".m4a") -> "audio/mp4"
-                path.endsWith(".mkv") -> "video/x-matroska"
-                else -> "video/mp4"
-            },
+            url, mime,
             fragmented = hls && withContext(Dispatchers.IO) { isFragmented(url) }
         )
     }
@@ -314,30 +285,12 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
         list.any { it.startsWith("#EXT-X-MAP") }
     } catch (e: Exception) { false }
 
-    private fun infoFor(id: String, item: MediaItem, stream: Stream): MediaInfo {
-        val md = item.mediaMetadata
-        val about = MediaMetadata(if (stream.mime.startsWith("audio/")) MediaMetadata.MEDIA_TYPE_MUSIC_TRACK else MediaMetadata.MEDIA_TYPE_MOVIE)
-        md.title?.let { about.putString(MediaMetadata.KEY_TITLE, it.toString()) }
-        md.subtitle?.let {
-            about.putString(if (stream.mime.startsWith("audio/")) MediaMetadata.KEY_ARTIST else MediaMetadata.KEY_SUBTITLE, readable(it.toString()))
-        }
-        md.artworkUri?.takeIf { it.scheme == "http" || it.scheme == "https" }?.let { about.addImage(WebImage(it)) }
-        return MediaInfo.Builder(id)
-            .setContentUrl(stream.url).setContentType(stream.mime).setStreamType(MediaInfo.STREAM_TYPE_BUFFERED).setMetadata(about)
-            .apply {
-                if (stream.fragmented) {
-                    setHlsSegmentFormat(HlsSegmentFormat.FMP4)
-                    setHlsVideoSegmentFormat(HlsVideoSegmentFormat.FMP4)
-                }
-            }
-            .build()
-    }
-
     /** Nothing to play here: carry on with the next one when the queue got here by itself, else wait for the listener. */
     private fun failed(onItsOwn: Boolean, message: String) {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         if (onItsOwn && ++failures < 3 && index + 1 < queue.size) { index++; load(0, onItsOwn = true); return }
         failures = 0
+        link.stop() // it may still be at the one before
         halt()
     }
 
@@ -349,24 +302,19 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
     }
 
     private fun onTvStatus() {
-        val c = client
-        val s = c?.mediaStatus
-        if (phase == Phase.ON_TV && s != null && (s.mediaInfo == null || s.mediaInfo?.contentId == "$sent")) {
-            when (s.playerState) {
-                MediaStatus.PLAYER_STATE_IDLE -> when (s.idleReason) {
-                    MediaStatus.IDLE_REASON_FINISHED -> { finished(); return }
-                    MediaStatus.IDLE_REASON_ERROR -> {
-                        AppLogger.e(TAG, "The TV gave up on ${queue.getOrNull(index)?.item?.mediaMetadata?.title}")
-                        if (passing) { fetchInstead(false); return }
-                        failed(false, "TV toto video neprehrá: ${queue.getOrNull(index)?.item?.mediaMetadata?.title}")
-                        return
-                    }
-                    MediaStatus.IDLE_REASON_CANCELED -> { halt(); return }
-                }
-                // the TV's own remote plays and pauses too
-                MediaStatus.PLAYER_STATE_PLAYING -> wanted = true
-                MediaStatus.PLAYER_STATE_PAUSED -> wanted = false
+        val title = queue.getOrNull(index)?.item?.mediaMetadata?.title
+        if (phase == Phase.ON_TV) when (link.state("$sent")) {
+            TvLink.State.FINISHED -> { finished(); return }
+            TvLink.State.FAILED -> {
+                AppLogger.e(TAG, "The TV gave up on $title")
+                if (passing) fetchInstead(false) else failed(false, "TV toto video neprehrá: $title")
+                return
             }
+            TvLink.State.STOPPED -> { halt(); return }
+            // the TV's own remote plays and pauses too
+            TvLink.State.PLAYING -> wanted = true
+            TvLink.State.PAUSED -> wanted = false
+            TvLink.State.BUFFERING, null -> {}
         }
         invalidateState()
     }
@@ -385,7 +333,7 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
 
     private fun seekOnTv(to: Long) {
         target = to
-        client?.seek(MediaSeekOptions.Builder().setPosition(to).build())?.setResultCallback {
+        link.seek(to) {
             if (target == to) { target = null; lastPosition = to }
             invalidateState()
         }
@@ -456,7 +404,7 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         wanted = playWhenReady
         when {
-            phase == Phase.ON_TV -> if (playWhenReady) client?.play() else client?.pause()
+            phase == Phase.ON_TV -> if (playWhenReady) link.play() else link.pause()
             phase == Phase.HALTED && playWhenReady -> load(target ?: 0)
         }
         return done()
@@ -477,8 +425,8 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
     }
 
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
-        speed = playbackParameters.speed.coerceIn(0.5f, 2f)
-        if (phase == Phase.ON_TV) client?.setPlaybackRate(speed.toDouble())
+        speed = if (link.speeds) playbackParameters.speed.coerceIn(0.5f, 2f) else 1f
+        if (phase == Phase.ON_TV) link.speed(speed)
         return done()
     }
 
@@ -488,14 +436,14 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
         target = position()
         loading?.cancel()
         sent++
-        if (phase == Phase.ON_TV || phase == Phase.LOADING) client?.stop()
+        if (phase == Phase.ON_TV || phase == Phase.LOADING) link.stop()
         prepared = false
         phase = Phase.IDLE
     }
 
     override fun handleRelease(): ListenableFuture<*> {
         scope.cancel()
-        unlisten()
+        link.unlisten()
         files.close()
         TvVideos.only(emptySet())
         Tv.fetched = null
@@ -504,23 +452,21 @@ class TvPlayer(private val context: Context, private var cast: CastSession) : Si
     }
 
     // The phone's volume buttons turn the TV's volume
-    private fun volumeStep(): Int = try { (cast.volume * VOLUME_STEPS).roundToInt().coerceIn(0, VOLUME_STEPS) } catch (e: Exception) { 0 }
-
     override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
-        try { cast.volume = deviceVolume.coerceIn(0, VOLUME_STEPS) / VOLUME_STEPS.toDouble() } catch (e: Exception) { AppLogger.w(TAG, "Volume: ${e.message}") }
+        link.volume = deviceVolume.coerceIn(0, VOLUME_STEPS)
         return done()
     }
 
-    override fun handleIncreaseDeviceVolume(flags: Int) = handleSetDeviceVolume(volumeStep() + 1, flags)
-    override fun handleDecreaseDeviceVolume(flags: Int) = handleSetDeviceVolume(volumeStep() - 1, flags)
+    override fun handleIncreaseDeviceVolume(flags: Int) = handleSetDeviceVolume(link.volume + 1, flags)
+    override fun handleDecreaseDeviceVolume(flags: Int) = handleSetDeviceVolume(link.volume - 1, flags)
 
-    private companion object {
-        const val TAG = "TvPlayer"
+    internal companion object {
+        private const val TAG = "TvPlayer"
         /** As TVs count it, so one press of a volume button is one step on the TV. */
         const val VOLUME_STEPS = 100
         /** How long before the end the next YouTube video is fetched. */
-        const val FETCH_AHEAD_MS = 180_000L
-        val COMMANDS: Player.Commands = Player.Commands.Builder().addAll(
+        private const val FETCH_AHEAD_MS = 180_000L
+        private val COMMANDS: Player.Commands = Player.Commands.Builder().addAll(
             Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP, Player.COMMAND_RELEASE,
             Player.COMMAND_SEEK_TO_DEFAULT_POSITION, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_MEDIA_ITEM,
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,

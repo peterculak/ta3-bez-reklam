@@ -281,7 +281,7 @@ internal fun LiveCard(onAir: OnAir, nowMs: Long, cards: PageCards, stills: Map<S
     Column(Modifier.fillMaxWidth().padding(bottom = if (compact) 12.dp else FEED_GAP).clickable(touch, GlassPress, onClick = onPlay)
         .then(if (video != null) Modifier.underFinger(cards, LiveTv.idOf(onAir.channel)) else Modifier)) {
         LivePicture(onAir, nowMs, cards, video, picture, compact, Modifier.zIndex(1f).fillMaxWidth().aspectRatio(16f / 9f))
-        LiveText(onAir, picture, compact, even = even)
+        LiveText(onAir, picture, compact, even = even, onPlay = onPlay)
     }
 }
 
@@ -311,7 +311,7 @@ private fun LivePicture(onAir: OnAir, nowMs: Long, cards: PageCards, video: com.
 /** What a live card says under its picture: the programme, the channel with the times, what comes next. [panel]: on Home's coloured panel.
  * [even]: as tall as the most it can say, so that swiping from channel to channel moves nothing under the card. */
 @Composable
-private fun LiveText(onAir: OnAir, picture: String?, compact: Boolean, panel: Boolean = true, modifier: Modifier = Modifier, even: Boolean = false) {
+private fun LiveText(onAir: OnAir, picture: String?, compact: Boolean, panel: Boolean = true, modifier: Modifier = Modifier, even: Boolean = false, onPlay: (() -> Unit)? = null) {
     val now = onAir.now
     val next = onAir.next
     val channel = onAir.channel
@@ -335,23 +335,17 @@ private fun LiveText(onAir: OnAir, picture: String?, compact: Boolean, panel: Bo
             }
         } else Box(Modifier.fillMaxWidth()) {
             if (even) WideText(f.copy(title = "Ág\nÁg", after = "Ág"), panel, Modifier.alpha(0f).clearAndSetSemantics {})
-            WideText(f, panel)
+            WideText(f, panel, onPlay = onPlay)
         }
     }
 }
 
 @Composable
-private fun WideText(f: Face, panel: Boolean, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 11.7.dp, bottom = if (panel) 15.3.dp else 4.dp)) {
-    Text(f.title, fontSize = 18.sp, lineHeight = 19.8.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Yt.Light)
-    Spacer(Modifier.height(6.2.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ChannelCircle(f.channel.logo, f.channel.label, null)
-        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            MetaLine(f.meta)
-            if (f.off) MetaLine("Nevysielame na internete", Yt.Light)
-            else if (f.after != null) MetaLine(f.after)
-        }
-    }
+private fun WideText(f: Face, panel: Boolean, modifier: Modifier = Modifier, onPlay: (() -> Unit)? = null) = CardText(
+    f.title, f.channel.logo, f.channel.label, null, f.meta, if (f.off) "Nevysielame na internete" else f.after, modifier,
+    secondColor = if (f.off) Yt.Light else Yt.Grey, foot = if (panel) CARD_FOOT else 4.dp
+) {
+    if (onPlay != null) com.ta3.downloader.player.CardCastButton(com.ta3.downloader.player.rememberCardTv(remember(f.channel) { listOf(LiveTv.idOf(f.channel)) }) { send -> send(onPlay) })
 }
 
 /** The red NAŽIVO tag of a live card and the live player ([on] false: the dark ČOSKORO one, nothing on yet). */

@@ -211,6 +211,19 @@ internal class SidewaysHold {
 
 internal val SPEEDS = listOf(1f, 1.25f, 1.5f, 2f)
 
+/** How fast it plays; each tap the next of [SPEEDS]. Not there while a TV plays that can't change it. */
+@Composable
+internal fun SpeedButton(c: androidx.media3.session.MediaController, touch: () -> Unit) {
+    if (!c.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return
+    val speed = c.playbackParameters.speed
+    TextButton(onClick = {
+        touch()
+        c.setPlaybackSpeed(SPEEDS[(SPEEDS.indexOfFirst { it >= speed - 0.01f }.coerceAtLeast(0) + 1) % SPEEDS.size])
+    }) {
+        Text(if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x", color = Color.White, fontSize = 16.sp)
+    }
+}
+
 internal fun formatTime(ms: Long): String {
     val s = (ms.coerceAtLeast(0) / 1000).toInt()
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
@@ -415,13 +428,7 @@ private fun VideoArea(
                     Spacer(Modifier.weight(1f))
                     CaptionButton(captions, touch)
                     VideoAudioButton(picture, touch)
-                    val speed = c.playbackParameters.speed
-                    if (!live) TextButton(onClick = {
-                        touch()
-                        c.setPlaybackSpeed(SPEEDS[(SPEEDS.indexOfFirst { it >= speed - 0.01f }.coerceAtLeast(0) + 1) % SPEEDS.size])
-                    }) {
-                        Text(if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    }
+                    if (!live) SpeedButton(c, touch)
                 }
                 // Middle: -10 s · play/pause · +10 s
                 Row(

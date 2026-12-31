@@ -6,7 +6,9 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -73,7 +75,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import com.ta3.downloader.ui.BottomTabs
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -100,8 +104,8 @@ internal val PillSwell = spring<Float>(dampingRatio = .69f, stiffness = 380f, vi
 private val Swell = 16.dp
 private val LensRoom = 34.dp
 
-/** [picture]: drawn as it is instead of the icon; [around]: what goes round the icon */
-class GlassTab(val label: String, val icon: ImageVector, val picture: (@Composable () -> Unit)? = null, val around: (@Composable (@Composable (Modifier) -> Unit) -> Unit)? = null)
+/** [icon] turns into [on] as the highlight comes over it; [picture]: drawn as it is instead of the icon; [around]: what goes round the icon */
+class GlassTab(val label: String, val icon: ImageVector, val on: ImageVector, val picture: (@Composable () -> Unit)? = null, val around: (@Composable (@Composable (Modifier) -> Unit) -> Unit)? = null)
 
 internal class Inks(val dark: Boolean) {
     val plain = if (dark) Color.White else Color(0xFF15181B)
@@ -155,6 +159,8 @@ internal class Highlight(private val scope: CoroutineScope, private val count: I
     private var goal by mutableFloatStateOf(start.toFloat())
     var held by mutableStateOf(false)
         private set
+    /** The choice it is at or on its way to. */
+    val towards get() = goal.roundToInt()
     /** Lifted while held, and until it has all but arrived. */
     val airborne get() = held || abs(spot.value - goal) > .12f
 
@@ -288,6 +294,10 @@ private fun Tabs(tabs: List<GlassTab>, chosen: Int, inks: Inks, onTab: (Int) -> 
     val current by rememberUpdatedState(chosen)
     val choose by rememberUpdatedState(onTab)
     val density = LocalDensity.current.density
+    // the one under the finger gives way a little, as in the classic bar
+    var under by remember { mutableStateOf(-1) }
+    LaunchedEffect(touch, tabs.size) { snapshotFlow { if (touch.down) highlight.towards else -1 }.collect { under = it } }
+    val presses = tabs.indices.map { i -> animateFloatAsState(if (under == i) .84f else 1f, tween(if (under == i) 100 else 200), label = "tabPress") }
     Box(
         Modifier.fillMaxSize().graphicsLayer { touch.grow(this) }
             .choosing(tabs.size, { current }, touch, highlight) { choose(it) }
@@ -297,7 +307,7 @@ private fun Tabs(tabs: List<GlassTab>, chosen: Int, inks: Inks, onTab: (Int) -> 
             Box(Modifier.fillMaxSize().then(if (through) Modifier else Modifier.clip(CircleShape))) {
                 tabs.forEachIndexed { i, tab ->
                     val near = { if (through) 1f else if (lensed()) 0f else (1f - abs(highlight.spot.value - i)).coerceIn(0f, 1f) }
-                    TabFace(tab, { size -> highlight.at(i, size, density) }, near, { if (through) 1f + .17f * highlight.lift.value else 1f }, through, inks)
+                    TabFace(tab, { size -> highlight.at(i, size, density) }, near, { if (through) 1f + .17f * highlight.lift.value else 1f }, { presses[i].value }, through, inks)
                 }
             }
         }
@@ -312,21 +322,27 @@ private fun Tabs(tabs: List<GlassTab>, chosen: Int, inks: Inks, onTab: (Int) -> 
 }
 
 @Composable
-private fun TabFace(tab: GlassTab, middle: (Size) -> Float, near: () -> Float, grown: () -> Float, through: Boolean, inks: Inks) {
+private fun TabFace(tab: GlassTab, middle: (Size) -> Float, near: () -> Float, grown: () -> Float, press: () -> Float, through: Boolean, inks: Inks) {
     val blend = if (through) BlendMode.SrcOver else inks.blend
     val ink = { lerp(inks.plain, if (through) inks.lensed else inks.accent, near()) }
-    fun GraphicsLayerScope.put(y: Float) {
+    // As the bar goes down its faces go half as far, so they stay in the middle of what is left of it, and shrink to nothing there.
+    fun GraphicsLayerScope.put(y: Float, press: Float = 1f) {
+        val s = grown() * BottomTabs.iconScale()
         translationX = size.width * (middle(size) - .5f)
-        translationY = y * grown()
-        scaleX = grown(); scaleY = grown()
+        translationY = y * s - size.height * BottomTabs.down.value / 2f
+        scaleX = s * press; scaleY = s * press
     }
-    fun GraphicsLayerScope.placeIcon() = put(-7.dp.toPx())
+    fun GraphicsLayerScope.placeIcon() = put(-7.dp.toPx(), press())
+    val face = @Composable { ink: () -> Color ->
+        if (tab.icon === tab.on) Inked(tab.icon, ink = ink)
+        else Box { Inked(tab.icon, { 1f - near() }, ink); Inked(tab.on, near, ink) }
+    }
     // A little shade first, so the added blue stays blue over bright photos.
-    if (inks.dark && !through && tab.picture == null && tab.around == null) Box(Modifier.fillMaxSize().graphicsLayer { placeIcon(); alpha = .45f * near() }, Alignment.Center) { Inked(tab.icon) { Color.Black } }
+    if (inks.dark && !through && tab.picture == null && tab.around == null) Box(Modifier.fillMaxSize().graphicsLayer { placeIcon(); alpha = .45f * near() }, Alignment.Center) { Inked(tab.on) { Color.Black } }
     Box(Modifier.fillMaxSize().blended(if (tab.picture == null) blend else BlendMode.SrcOver).graphicsLayer { placeIcon() }, Alignment.Center) {
         if (tab.picture != null) tab.picture.invoke()
-        else if (tab.around != null) tab.around.invoke { m -> Box(m) { Inked(tab.icon, ink) } }
-        else Inked(tab.icon, ink)
+        else if (tab.around != null) tab.around.invoke { m -> Box(m) { face(ink) } }
+        else face(ink)
     }
     Box(Modifier.fillMaxSize().blended(blend).graphicsLayer { put(14.dp.toPx()) }, Alignment.Center) {
         BasicText(
@@ -349,10 +365,10 @@ private fun Modifier.blended(mode: BlendMode): Modifier {
 }
 
 @Composable
-private fun Inked(icon: ImageVector, ink: () -> Color) {
+private fun Inked(icon: ImageVector, there: () -> Float = { 1f }, ink: () -> Color) {
     // Coloured while drawing, so it changes in the same frame as the lens above it.
     val painter = rememberVectorPainter(icon)
-    Box(Modifier.size(icon.defaultWidth, icon.defaultHeight).drawBehind { with(painter) { draw(size, colorFilter = ColorFilter.tint(ink())) } })
+    Box(Modifier.size(icon.defaultWidth, icon.defaultHeight).drawBehind { with(painter) { draw(size, alpha = there(), colorFilter = ColorFilter.tint(ink())) } })
 }
 
 /**

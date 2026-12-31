@@ -12,7 +12,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import com.google.android.gms.cast.framework.CastSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -148,10 +147,10 @@ class PlaybackService : MediaSessionService() {
 
     /** Casting began or ended: the session, and with it every screen and the notification, moves to the other player. */
     private val tvSessions = object : Tv.Sessions {
-        override fun onTv(cast: CastSession) {
-            tv?.let { it.attach(cast); return } // the same TV, back after a dropped connection
+        override fun onTv(link: TvLink) {
+            tv?.let { it.attach(link); return } // the same TV, back after a dropped connection
             val from = phone ?: return
-            val to = TvPlayer(this@PlaybackService, cast)
+            val to = TvPlayer(this@PlaybackService, link)
             to.addListener(listenerFor(to))
             tv = to
             Playback.setSound(from, true) // on the TV it is heard

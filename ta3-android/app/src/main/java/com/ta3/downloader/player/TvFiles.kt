@@ -25,7 +25,9 @@ import kotlin.concurrent.thread
  */
 internal class TvFiles(private val context: Context) {
     private var server: ServerSocket? = null
-    private class Shared(val file: File? = null, val text: String? = null, val track: Track? = null)
+    private class Shared(val file: File? = null, val text: String? = null, val track: Track? = null, val repack: Repack? = null, val relay: Relay? = null)
+    /** A file elsewhere, for a TV that skips only in files whose server says it may ([Dlna.FEATURES]). */
+    private class Relay(val url: String, val mime: String)
     /** A track of a YouTube video; its address runs out after some hours and is then looked up anew. */
     private class Track(val video: String, @Volatile var url: String, val mime: String, val pick: (YouTubeScraper.TvTracks) -> YouTubeScraper.TvTrack?)
     private val shared = ConcurrentHashMap<String, Shared>()
@@ -56,6 +58,20 @@ internal class TvFiles(private val context: Context) {
         return "$base/${codes.last()}.mpd"
     }
 
+    /** The address the TV gets the file at [url] at, through the phone; and what kind it is, by its own server if it says. */
+    fun relay(url: String, mime: String): Pair<String, String> {
+        val said = try {
+            http.newCall(okhttp3.Request.Builder().url(url).head().build()).execute().use { it.header("Content-Type")?.substringBefore(';')?.trim() }
+        } catch (e: java.io.IOException) { null }
+        val kind = said?.takeIf { it.startsWith("video/") || it.startsWith("audio/") } ?: mime
+        val ending = when (kind) { "video/x-matroska" -> "mkv"; "audio/mpeg" -> "mp3"; "audio/mp4" -> "m4a"; else -> "mp4" }
+        return synchronized(this) { "${base()}/${give(listOf(Shared(relay = Relay(url, kind)))).first()}.$ending" } to kind
+    }
+
+    /** The address of a stream packed anew for the TV; its pieces are beside it, "<code>_<number>.ts". */
+    @Synchronized
+    fun share(repack: Repack): String = "${base()}/${give(listOf(Shared(repack = repack))).first()}.m3u8"
+
     private fun base(): String {
         val ip = LanHttp.wifiAddress(context) ?: throw Exception("The phone is not on Wi-Fi")
         val running = server?.takeIf { !it.isClosed && it.inetAddress == ip } ?: start(ip)
@@ -65,7 +81,7 @@ internal class TvFiles(private val context: Context) {
     private fun give(things: List<Shared>): List<String> {
         val codes = things.map { t -> UUID.randomUUID().toString().also { shared[it] = t } }
         given.addLast(codes)
-        while (given.size > 2) given.removeFirst().forEach(shared::remove)
+        while (given.size > 2) given.removeFirst().forEach { shared.remove(it)?.repack?.close() }
         return codes
     }
 
@@ -73,6 +89,7 @@ internal class TvFiles(private val context: Context) {
     fun close() {
         try { server?.close() } catch (_: Exception) {}
         server = null
+        shared.values.forEach { it.repack?.close() }
         shared.clear()
         given.clear()
     }
@@ -97,14 +114,28 @@ internal class TvFiles(private val context: Context) {
         socket.soTimeout = 15_000
         val r = LanHttp.read(socket) ?: return
         val out = socket.getOutputStream()
-        val it = shared[r.path.removePrefix("/").substringBeforeLast('.')]
+        val name = r.path.removePrefix("/").substringBeforeLast('.')
+        val it = shared[name.substringBefore('_')]
         when {
             it?.text != null -> LanHttp.text(out, r.method, "200 OK", "application/dash+xml", it.text)
+            it?.repack != null && '_' in name -> LanHttp.file(out, r.method, name.substringAfter('_').toLongOrNull()?.let(it.repack::piece), r.range, "video/mp2t")
+            it?.repack != null -> LanHttp.text(out, r.method, "200 OK", "application/vnd.apple.mpegurl", it.repack.playlist { n -> "${name}_$n.ts" })
             it?.track != null && (r.method == "GET" || r.method == "HEAD") -> pass(it.track, r.range, r.method, out)
+            it?.relay != null && (r.method == "GET" || r.method == "HEAD") -> pass(it.relay, r.range, r.method, out)
             r.method == "OPTIONS" -> LanHttp.head(out, "204 No Content", emptyList())
-            else -> LanHttp.file(out, r.method, it?.file, r.range)
+            else -> LanHttp.file(out, r.method, it?.file, r.range, more = DLNA)
         }
         out.flush()
+    }
+
+    private fun pass(file: Relay, range: String?, method: String, out: OutputStream) = http.newCall(
+        okhttp3.Request.Builder().url(file.url).method(method, null).header("Accept-Encoding", "identity").apply { if (range != null) header("Range", range) }.build()
+    ).execute().use { a ->
+        if (!a.isSuccessful) AppLogger.e("TvFiles", "HTTP ${a.code} for the TV's $range")
+        LanHttp.head(out, "${a.code} ${a.message.ifEmpty { "OK" }}", listOfNotNull(
+            "Content-Type: ${file.mime}", a.header("Content-Length")?.let { "Content-Length: $it" }, a.header("Content-Range")?.let { "Content-Range: $it" }
+        ) + DLNA)
+        if (method == "GET") a.body?.byteStream()?.copyTo(out, 128 * 1024)
     }
 
     /** Passes the bytes asked for on from YouTube as they come. */
@@ -132,6 +163,8 @@ internal class TvFiles(private val context: Context) {
     }
 
     companion object {
+        private val DLNA = listOf("transferMode.dlna.org: Streaming", "contentFeatures.dlna.org: ${Dlna.FEATURES}")
+
         /** A DASH playlist of [tracks], found at [names] beside it (the pictures in order, then the sound). */
         internal fun playlistOf(tracks: YouTubeScraper.TvTracks, names: List<String>): String {
             fun track(t: YouTubeScraper.TvTrack, i: Int, more: String) =

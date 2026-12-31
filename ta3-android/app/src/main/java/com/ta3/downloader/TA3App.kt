@@ -37,7 +37,7 @@ class TA3App : Application(), coil.ImageLoaderFactory {
         com.ta3.downloader.player.OnlineVideo.start(this)
         com.ta3.downloader.ui.HomeSections.start(this)
         com.ta3.downloader.ui.LiveProgressSettings.start(this)
-        Thread { StaleTempCleaner.run(this); com.ta3.downloader.player.TvVideos.clear(this) }.start()
+        Thread { StaleTempCleaner.run(this); com.ta3.downloader.player.TvVideos.clear(this); com.ta3.downloader.player.Repack.clear(this.cacheDir) }.start()
         CoroutineScope(Dispatchers.IO).launch { Subtitles.clean(this@TA3App, DownloadManager(this@TA3App).loadRegistry().map { it.episodeUrl }) }
         Thread { CustomChannelManager.handOver() }.start()
         AppLogger.isEnabled = AppSettings(this).loggingEnabled

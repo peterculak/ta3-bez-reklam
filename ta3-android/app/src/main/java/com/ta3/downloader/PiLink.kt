@@ -208,6 +208,10 @@ object PiLink {
         return "http://${reach(p.lan, p.vpn) ?: throw PiException("Raspberry neodpovedá. Mimo domu zapnite Tailscale.")}/media/$id"
     }
 
+    /** Where a TV at home gets the film from: it knows nothing of Tailscale. */
+    fun homeAddress(context: Context, id: String): String =
+        "http://${(load(context) ?: throw PiException("Raspberry nie je pripojené.", removed = true)).lan}/media/$id"
+
     /**
      * Whether [url] ([address]) goes straight over the home Wi-Fi: not to the Pi's Tailscale address, nor to its home
      * one through the tunnel, which shows in the phone's own end of the connection.

@@ -1316,9 +1316,13 @@ class DownloadManager(private val context: Context) {
 
     /** A YouTube video as one file the TV can play from anywhere in it; not one of the listener's downloads. */
     suspend fun fetchYouTubeForTv(url: String, outFile: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
-        val (videoUrl, audioUrl, durationMs) = YouTubeScraper.resolveVideoAndAudio(url, maxHeight = 1080)
-        // faststart: the index at the front, so the TV starts without reading the end first
-        muxYouTube(videoUrl, audioUrl, durationMs, outFile, outFile.nameWithoutExtension, "-movflags +faststart ", onProgress)
+        // YouTube refuses some of the addresses it gives; looked up again, the video mostly comes
+        for (go in 1..3) try {
+            val (videoUrl, audioUrl, durationMs) = YouTubeScraper.resolveVideoAndAudio(url, maxHeight = 1080)
+            // faststart: the index at the front, so the TV starts without reading the end first
+            muxYouTube(videoUrl, audioUrl, durationMs, outFile, outFile.nameWithoutExtension, "-movflags +faststart ", onProgress)
+            break
+        } catch (e: Exception) { ensureActive(); if (go == 3) throw e }
     }
 
     /** Downloads the picture and the sound and joins them into [outFile]; [options] go to ffmpeg. */

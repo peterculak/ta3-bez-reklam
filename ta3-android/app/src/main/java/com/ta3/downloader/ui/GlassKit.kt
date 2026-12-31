@@ -105,7 +105,13 @@ internal fun HeaderGroup(modifier: Modifier = Modifier, content: @Composable Row
     }
 }
 
-/** A row of pills on a header; it scrolls inside one long piece of glass. [row] gets its size and its sides' padding. */
+/** The pills on a page's header, from edge to edge: the names lie on the header itself, and in glass the chosen one is a piece of it. [row] as in [PillStrip]. */
+@Composable
+internal fun HeaderPills(row: @Composable (Modifier, PaddingValues) -> Unit) = CompositionLocalProvider(LocalGlassChip provides Look.glass) {
+    row(Modifier.fillMaxWidth().height(48.dp), PaddingValues(horizontal = 16.dp))
+}
+
+/** The pills under a playing video; in glass they scroll inside one long piece of it. [row] gets its size and its sides' padding. */
 @Composable
 internal fun PillStrip(row: @Composable (Modifier, PaddingValues) -> Unit) {
     val page = LocalPageGlass.current
@@ -118,6 +124,9 @@ internal fun PillStrip(row: @Composable (Modifier, PaddingValues) -> Unit) {
         }
     }
 }
+
+/** The pills lie on no strip of their own: the chosen one is itself a piece of glass, with an edge. */
+internal val LocalGlassChip = compositionLocalOf { false }
 
 /** Inside a glass strip a pill is only its name, and the chosen one a lighter place in the glass. */
 internal val LocalInStrip = compositionLocalOf { false }

@@ -221,7 +221,7 @@ fun SearchScreen(state: UiState, vm: MainViewModel, modifier: Modifier = Modifie
             val pills = rememberPills()
             LaunchedEffect(filter) { pillRow.animateScrollToItem((filters.indexOf(filter) - 1).coerceAtLeast(0)) } // the chosen one whole
             // Home's pills: the same row, the same glass
-            PillStrip { m, sides -> LazyRow(m, state = pillRow, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
+            HeaderPills { m, sides -> LazyRow(m, state = pillRow, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) {
                 items(filters, key = { it.name }) { f ->
                     Pill(f.label, filter == f, { filter = f; keyboard?.hide() }, pills, glass = true)
                 }

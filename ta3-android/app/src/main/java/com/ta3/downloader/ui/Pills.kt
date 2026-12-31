@@ -69,6 +69,7 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
     }
     LaunchedEffect(slide) { slide.way.animateTo(1f, Motion.move()) }
     val text = animateColorAsState(if (selected && !glass && !Look.glass) MaterialTheme.colorScheme.background else light, Motion.change(), label = "pill")
+    val glassChip = LocalGlassChip.current
     val round = if (glass) 18.dp else if (Look.glass) 16.dp else 8.dp
     Text(
         label, fontSize = if (glass) 16.sp else 14.sp, lineHeight = if (glass) 20.sp else 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -85,7 +86,17 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit, row: Pills, modi
                 val r = slide.now(Rect(Offset.Zero, size))
                 val there = if (slide.from == null) slide.way.value else 1f
                 if (!glass) { drawRoundRect(light, r.topLeft, r.size, corner, alpha = if (Look.glass) 0.24f * there else there); return@drawBehind }
-                if (Look.glass) { drawRoundRect(Color.White, r.topLeft, r.size, corner, alpha = 0.2f * there); return@drawBehind }
+                if (Look.glass) {
+                    drawRoundRect(Color.White, r.topLeft, r.size, corner, alpha = (if (glassChip) 0.12f else 0.2f) * there)
+                    if (glassChip) {
+                        val w = 1.dp.toPx()
+                        drawRoundRect(
+                            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.22f)), r.top, r.bottom),
+                            r.topLeft + Offset(w / 2, w / 2), Size(r.width - w, r.height - w), corner, alpha = there, style = Stroke(w)
+                        )
+                    }
+                    return@drawBehind
+                }
                 drawRoundRect(Brush.horizontalGradient(0f to Yt.PillGlow, 0.35f to Yt.Glass, startX = r.left, endX = r.right), r.topLeft, r.size, corner, alpha = there)
                 val w = 1.dp.toPx()
                 drawRoundRect(

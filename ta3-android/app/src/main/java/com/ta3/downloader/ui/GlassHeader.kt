@@ -86,7 +86,7 @@ internal fun GlassHeader(backdrop: Backdrop, lift: () -> Float, statusTop: Int, 
             val rise = LocalTabRise.current
             Row(Modifier.fillMaxWidth().graphicsLayer { translationY = -rise() }.height(48.dp), verticalAlignment = Alignment.CenterVertically, content = top)
             val row = rememberPills()
-            PillStrip { m, sides -> LazyRow(m, state = at, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) { pills(row) } }
+            HeaderPills { m, sides -> LazyRow(m, state = at, contentPadding = sides, verticalAlignment = Alignment.CenterVertically) { pills(row) } }
         }
         }
     }
