@@ -154,7 +154,7 @@ private fun Follow(captions: Captions, track: Subtitles.Track?, silent: () -> Bo
 }
 
 /** Cards show the picture smaller than the player, and their subtitles with it. */
-private const val CARD_SCALE = 0.79f   // 11.5 sp
+internal const val CARD_SCALE = 0.79f   // 11.5 sp
 
 /** The subtitles of the card whose video plays in its place, and CC under its speaker ([CardSigns]). */
 @Composable

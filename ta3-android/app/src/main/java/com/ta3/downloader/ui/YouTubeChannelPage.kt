@@ -43,6 +43,7 @@ fun YouTubeChannelPage(page: YtPage, state: UiState, vm: MainViewModel, modifier
     val nameShown by remember(list) { derivedStateOf { nameFade(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, nameAt) } }
     val chips = rememberPills()
     val under = rememberBackdrop()
+    var followMenu by remember { mutableStateOf(false) }
     Box(modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().seenByGlass(under).cardsPage(cards), state = list, contentPadding = PaddingValues(top = bar + 8.dp, bottom = 24.dp + LocalUnderTabs.current)) {
             item(key = "banner") {
@@ -52,6 +53,18 @@ fun YouTubeChannelPage(page: YtPage, state: UiState, vm: MainViewModel, modifier
                 Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                     PageHeader(avatar, ref.name.ifBlank { "YouTube" }, listOfNotNull(ref.at.ifBlank { null }, page.info?.subscribers).joinToString(" · ").ifBlank { "\u200B" })
                     Spacer(Modifier.height(16.dp))
+                    // Odoberané: a tap opens the menu with Zrušiť odber (as on a video's page); not followed, Odoberať is white
+                    val followed = state.ytFollowed.any { it.id == ref.id }
+                    if (followed) Box(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp)).background(Yt.Glass).clickable { followMenu = true }, contentAlignment = Alignment.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(YtIcons.BellOn, null, tint = Yt.Light, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                            Text("Odoberané", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Yt.Light, maxLines = 1)
+                            Icon(YtIcons.Down, null, tint = Yt.Light, modifier = Modifier.padding(start = 6.dp).size(18.dp))
+                        }
+                        GlassMenu(followMenu, { followMenu = false }, listOf(MenuAction(YtIcons.PersonOff, "Zrušiť odber") { vm.setYtSubscribed(ref, false) }))
+                    }
+                    else PillButton("Odoberať") { vm.setYtSubscribed(ref, true) }
+                    Spacer(Modifier.height(8.dp))
                     if (rules.isEmpty()) PillButton("Sťahovať nové videá", icon = {
                         Icon(YtIcons.Download, null, tint = Color.Black, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
                     }) { vm.editYtRule(ref) }

@@ -612,7 +612,8 @@ internal fun PortraitPlayer(
             // above the time and the buttons while they are on the picture (in cinema mode they are under it), and the still picture's label
             if (onPage && !floating) CaptionText(
                 captions, large = false, up = if (controlsVisible && !focused) 21.5.dp else if (still != null) 16.dp else 0.dp,
-                Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = if (small() > 0f) 0f else 1f }
+                Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = if (small() > 0f) 0f else 1f },
+                scale = CARD_SCALE   // as on the cards: 11.5 sp
             )
             if (onPage) BoxWithConstraints(Modifier.fillMaxSize()) {
                 val half = constraints.maxWidth / 2f
