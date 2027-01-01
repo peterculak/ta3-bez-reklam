@@ -55,4 +55,18 @@ object PlayResolver {
             else -> resolveShow(episode)
         }
     }
+
+    /**
+     * The web page of [episode], to share: it opens in its site's app or in a browser, and doesn't run out as the stream's address
+     * does. Null when it has none (a recording).
+     */
+    suspend fun pageOf(episode: Episode): String? = when {
+        com.ta3.downloader.player.Playback.isSeriesKey(episode.url) -> PrehrajScraper.episodePages(
+            episode.directUrl.orEmpty().lines().filter { it.isNotBlank() },
+            com.ta3.downloader.player.Playback.codeOf(episode.url),
+            episode.durationSeconds / 60
+        ).firstOrNull()
+        episode.url.startsWith("http") -> episode.url
+        else -> null
+    }
 }

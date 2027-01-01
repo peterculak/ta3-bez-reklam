@@ -199,7 +199,7 @@ class RecordingService : Service() {
         private const val CHANNEL = "recording"
         private const val NOTIF_ID = 8770
         private const val EXTRA_STOP = "stop"
-        private const val MAX_HEIGHT = 720
+        private const val MAX_HEIGHT = 1080
 
         private fun open(context: Context, path: String?, code: Int): PendingIntent = PendingIntent.getActivity(
             context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).apply {

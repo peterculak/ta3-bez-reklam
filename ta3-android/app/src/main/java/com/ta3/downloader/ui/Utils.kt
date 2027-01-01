@@ -195,17 +195,18 @@ fun agoInSlovak(text: String?): String? {
     return if (n == 1) "pred $one" else "pred $n $many"
 }
 
-/** Offers the address of [episode]'s video to other apps. */
+/** Offers the web page of [episode] to other apps. */
 suspend fun shareVideo(context: android.content.Context, episode: com.ta3.downloader.Episode) {
-    android.widget.Toast.makeText(context, "Získavam URL videa…", android.widget.Toast.LENGTH_SHORT).show()
     try {
-        val url = com.ta3.downloader.PlayResolver.resolve(episode)
+        // only a series episode's page has to be looked for
+        if (com.ta3.downloader.player.Playback.isSeriesKey(episode.url)) android.widget.Toast.makeText(context, "Hľadám adresu videa…", android.widget.Toast.LENGTH_SHORT).show()
+        val url = com.ta3.downloader.PlayResolver.pageOf(episode) ?: throw Exception("Toto video nemá stránku na webe")
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(android.content.Intent.EXTRA_SUBJECT, episode.title)
             putExtra(android.content.Intent.EXTRA_TEXT, url)
         }
-        context.startActivity(android.content.Intent.createChooser(intent, "Zdieľať URL videa"))
+        context.startActivity(android.content.Intent.createChooser(intent, "Zdieľať"))
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {

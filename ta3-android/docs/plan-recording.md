@@ -18,7 +18,7 @@ Like a tape recorder: record a live channel now, at a set time, or every episode
 - Saved by `DownloadManager.saveRecording` as mp4 without re-encoding, in Download/Nahrávky/<channel>, source "manual": never
   cleaned up by itself, because it can't be fetched again.
 - Its show name is `<channel>:<title>`, the form Markíza's and STVR's archive shows have, so step 3 can match them.
-- Wi-Fi only, unless videos on mobile data are allowed in Nastavenia. Up to 720p.
+- Wi-Fi only, unless videos on mobile data are allowed in Nastavenia. Up to 1080p (only JOJ and JOJ24 have more than 640p).
 
 Measured 2026-12-26: the sites keep only the last 12 s (TA3) or 20 s (the others) of a live stream. So nothing from before ●
 can be had, and a longer break in the connection is a gap. TA3's "720p" is really 856×480.
